@@ -1,0 +1,174 @@
+"""Keep each CFD run in its own folder under `runs/`.
+
+A run folder holds `request.json` (room, scenario, mesh), `status.json`, the
+OpenFOAM `case/`, and once it succeeds, `summary.json` and `slices.json.gz`.
+"""
+
+import json
+import os
+import shutil
+import uuid
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel
+
+from simulation.case.mesh_grid import MeshPreset
+from simulation.room import Room, Scenario
+
+RUNS_DIR = Path(__file__).resolve().parent.parent / "runs"
+
+RunState = Literal["queued", "running", "succeeded", "failed", "stopped"]
+FINISHED: tuple[RunState, ...] = ("succeeded", "failed", "stopped")
+
+
+class RunRequest(BaseModel):
+    """What to simulate."""
+
+    room: Room
+    scenario: Scenario
+    mesh: MeshPreset = "coarse"
+
+
+class StageTime(BaseModel):
+    """When one stage of a run started and finished."""
+
+    name: str
+    started_at: str
+    finished_at: str | None = None
+
+
+class RunStatus(BaseModel):
+    """Where a run is up to."""
+
+    id: str
+    room_name: str
+    mesh: MeshPreset
+    state: RunState = "queued"
+    stage: str = "Queued"
+    progress: float = 0.0
+    iteration: int = 0
+    error: str | None = None
+    stages: list[StageTime] = []
+    created_at: str
+    updated_at: str
+    finished_at: str | None = None
+
+
+def runs_dir_or_default(runs_dir: Path | None) -> Path:
+    """Return `runs_dir`, or the demo's `runs/` folder when it's None."""
+    return runs_dir if runs_dir is not None else RUNS_DIR
+
+
+def utc_now() -> str:
+    """Return the current time as an ISO 8601 string."""
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def create_run(
+    request: RunRequest, runs_dir: Path | None = None, state: RunState = "queued"
+) -> RunStatus:
+    """Make a run folder with its request and status.
+
+    A run started from the command line is created `running`, so the page's
+    queue, which picks up `queued` runs when it starts, never runs it as well.
+    """
+    run_id = f"{datetime.now(UTC):%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}"
+    folder = runs_dir_or_default(runs_dir) / run_id
+    folder.mkdir(parents=True)
+    (folder / "request.json").write_text(request.model_dump_json(indent=2))
+    now = utc_now()
+    status = RunStatus(
+        id=run_id,
+        room_name=request.room.name,
+        mesh=request.mesh,
+        state=state,
+        created_at=now,
+        updated_at=now,
+    )
+    write_status(folder, status)
+    return status
+
+
+def read_request(folder: Path) -> RunRequest:
+    """Return a run's request."""
+    return RunRequest.model_validate_json((folder / "request.json").read_text())
+
+
+def read_status(folder: Path) -> RunStatus:
+    """Return a run's status."""
+    return RunStatus.model_validate_json((folder / "status.json").read_text())
+
+
+def write_status(folder: Path, status: RunStatus) -> None:
+    """Replace a run's status in one step, so readers never see half a file."""
+    partial = folder / "status.json.partial"
+    partial.write_text(status.model_dump_json(indent=2))
+    os.replace(partial, folder / "status.json")
+
+
+def update_status(folder: Path, **changes: object) -> RunStatus:
+    """Change some status fields and stamp `updated_at`."""
+    status = read_status(folder).model_copy(update={**changes, "updated_at": utc_now()})
+    if status.state in FINISHED and status.finished_at is None:
+        status = status.model_copy(update={"finished_at": status.updated_at})
+    write_status(folder, status)
+    return status
+
+
+def begin_stage(folder: Path, name: str, **changes: object) -> RunStatus:
+    """Finish the current stage, if any, and start the next one."""
+    now = utc_now()
+    stages = [
+        s if s.finished_at else s.model_copy(update={"finished_at": now})
+        for s in read_status(folder).stages
+    ]
+    stages.append(StageTime(name=name, started_at=now))
+    return update_status(folder, stage=name, stages=stages, **changes)
+
+
+def finish_stages(folder: Path, **changes: object) -> RunStatus:
+    """Finish the current stage and record the run's final state."""
+    now = utc_now()
+    stages = [
+        s if s.finished_at else s.model_copy(update={"finished_at": now})
+        for s in read_status(folder).stages
+    ]
+    return update_status(folder, stages=stages, **changes)
+
+
+def read_summary(folder: Path) -> dict | None:
+    """Return a run's summary, or None before it succeeds."""
+    path = folder / "summary.json"
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+def list_runs(runs_dir: Path | None = None) -> list[RunStatus]:
+    """Return every run, newest first."""
+    runs_dir = runs_dir_or_default(runs_dir)
+    if not runs_dir.exists():
+        return []
+    statuses = [
+        read_status(folder)
+        for folder in runs_dir.iterdir()
+        if (folder / "status.json").exists()
+    ]
+    return sorted(statuses, key=lambda s: s.created_at, reverse=True)
+
+
+def run_folder(run_id: str, runs_dir: Path | None = None) -> Path:
+    """Return a run's folder.
+
+    Raises:
+        KeyError: No run has this id.
+    """
+    folder = runs_dir_or_default(runs_dir) / run_id
+    if not run_id.replace("-", "").isalnum() or not (folder / "status.json").exists():
+        raise KeyError(run_id)
+    return folder
+
+
+def delete_run(run_id: str, runs_dir: Path | None = None) -> None:
+    """Delete a run's folder."""
+    shutil.rmtree(run_folder(run_id, runs_dir))

@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hybrid cooling mockup</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --panel: #ffffff; --ink: #1d2433; --muted: #5d6677; --line: #dde1e8;
+    --accent: #1f6feb; --accent-ink: #ffffff; --chip: #eef1f5; --warn: #b45309; --ok: #15803d;
+    --room: #fafbfc; --wall: #7a8394;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0f1218; --panel: #171b23; --ink: #e6e9ef; --muted: #9aa3b2; --line: #2a303b;
+      --accent: #4c8dff; --accent-ink: #0b0e14; --chip: #222833; --warn: #f59e0b; --ok: #4ade80;
+      --room: #1c212b; --wall: #8b94a5;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0f1218; --panel: #171b23; --ink: #e6e9ef; --muted: #9aa3b2; --line: #2a303b;
+    --accent: #4c8dff; --accent-ink: #0b0e14; --chip: #222833; --warn: #f59e0b; --ok: #4ade80;
+    --room: #1c212b; --wall: #8b94a5;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1680px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .lede { color: var(--muted); margin: 0 0 20px; max-width: 760px; }
+  .frames { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
+  .frame-label { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 8px; }
+  .desktop { flex: 1 1 900px; min-width: 0; }
+  .mobile { flex: 0 0 360px; max-width: 100%; }
+  .screen { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .bar { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .bar strong { font-size: 15px; margin-right: auto; }
+  select, input { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; }
+  input { width: 72px; text-align: right; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+  .seg button { font: inherit; border: 0; background: transparent; color: var(--ink); padding: 4px 10px; cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+  .body { display: grid; grid-template-columns: 300px 1fr; }
+  .form { border-right: 1px solid var(--line); padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+  .form h3, .main h3 { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 4px 0 0; }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .row label { color: var(--muted); }
+  .estimate { background: var(--chip); border-radius: 8px; padding: 10px; display: grid; gap: 4px; }
+  .estimate b { font-size: 18px; }
+  .verdict { color: var(--warn); }
+  .btn { font: inherit; border: 0; border-radius: 8px; padding: 10px 14px; background: var(--accent); color: var(--accent-ink); cursor: pointer; font-weight: 600; }
+  .btn.ghost { background: var(--chip); color: var(--ink); }
+  .main { padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .controls { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+  .viewer { background: var(--room); border: 1px solid var(--line); border-radius: 8px; position: relative; }
+  .viewer svg { display: block; width: 100%; height: auto; }
+  .tag { position: absolute; top: 8px; left: 10px; font-size: 12px; color: var(--muted); }
+  .legend { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+  .legend .ramp { height: 10px; flex: 1; border-radius: 3px; max-width: 360px; }
+  .cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .card { background: var(--chip); border-radius: 8px; padding: 8px 10px; }
+  .card span { display: block; font-size: 12px; color: var(--muted); }
+  .card b { font-size: 16px; }
+  .runs { border-top: 1px solid var(--line); }
+  .run { display: grid; grid-template-columns: 16px 1fr auto auto; gap: 10px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--line); }
+  .run:last-child { border-bottom: 0; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; }
+  .muted { color: var(--muted); }
+  .link { color: var(--accent); cursor: pointer; }
+  .progress { height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; width: 80px; }
+  .progress i { display: block; height: 100%; width: 62%; background: var(--accent); }
+  /* mobile frame */
+  .phone { width: 360px; max-width: 100%; border-radius: 22px; padding: 8px; background: var(--line); }
+  .phone .screen { border-radius: 16px; display: flex; flex-direction: column; min-height: 720px; }
+  .phone .main { padding: 10px 12px; gap: 8px; flex: 1; }
+  .phone .cards { grid-template-columns: 1fr 1fr; }
+  .pinned { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); }
+  .sheet-note { font-size: 12px; color: var(--muted); padding: 0 12px 10px; }
+  .notes { margin-top: 24px; max-width: 900px; color: var(--muted); }
+  .notes li { margin: 4px 0; }
+  @media (max-width: 760px) {
+    .body { grid-template-columns: 1fr; }
+    .form { border-right: 0; border-bottom: 1px solid var(--line); }
+    .cards { grid-template-columns: 1fr 1fr; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Hybrid cooling simulation: demo mockup</h1>
+  <p class="lede">Desktop and mobile layouts for <code>resources/simulation/index.html</code>. Field and height
+    buttons work. The slice data is invented to show the layout. It is not a simulation result.</p>
+
+  <div class="frames">
+    <section class="desktop" aria-label="Desktop layout">
+      <p class="frame-label">Desktop, ≥ 900 px</p>
+      <div class="screen">
+        <div class="bar">
+          <strong>Hybrid cooling simulation</strong>
+          <label class="muted">Scene <select><option>Reference room</option><option>Reduced supply</option><option>Fans off</option><option>Peak occupancy</option><option>Custom</option></select></label>
+          <span class="muted">Mesh</span>
+          <div class="seg"><button aria-pressed="true">coarse</button><button aria-pressed="false">fine</button></div>
+        </div>
+        <div class="body">
+          <aside class="form">
+            <h3>Scenario</h3>
+            <div class="row"><label>Supply flow</label><span><input value="2780"> m³/h</span></div>
+            <div class="row"><label>Supply temp</label><span><input value="15"> °C</span></div>
+            <div class="row"><label>Fans on</label><span><input value="4"> of 4</span></div>
+            <div class="row"><label>Flow per fan</label><span><input value="1200"> m³/h</span></div>
+            <div class="row"><label>People</label><span><input value="24"></span></div>
+            <div class="row"><label>Lights</label><span><input value="823"> W</span></div>
+            <div class="row"><label>Outdoor</label><span><input value="33"> °C</span></div>
+            <div class="row"><label>Humidity</label><span><input value="60"> %</span></div>
+            <div class="row"><label>Clothing</label><span><input value="0.5"> clo</span></div>
+            <h3>Instant estimate</h3>
+            <div class="estimate">
+              <div>Room ≈ <b>18.6 °C</b></div>
+              <div>PMV <b>−0.9</b> still air · <b>−1.2</b> in fan zone</div>
+              <div>Spare capacity <b>6.9 kW</b></div>
+              <div class="verdict">Cool. Supply could be reduced.</div>
+            </div>
+            <button class="btn">Run CFD</button>
+            <span class="muted" style="font-size:12px">coarse ≈ 5 min · fine ≈ 40 min (to measure)</span>
+          </aside>
+          <div class="main">
+            <div class="controls">
+              <div class="seg" data-group="field">
+                <button data-field="temp" aria-pressed="true">Temperature</button>
+                <button data-field="speed" aria-pressed="false">Air speed</button>
+                <button data-field="pmv" aria-pressed="false">PMV</button>
+                <button data-field="pmva" aria-pressed="false">PMV adjusted</button>
+              </div>
+              <div class="seg" data-group="height">
+                <button data-h="0.6" aria-pressed="false">0.6</button>
+                <button data-h="1.2" aria-pressed="true">1.2</button>
+                <button data-h="1.8" aria-pressed="false">1.8</button>
+                <button data-h="2.5" aria-pressed="false">2.5 m</button>
+              </div>
+            </div>
+            <div class="viewer">
+              <span class="tag">3D room (three.js, drag to orbit). Slice shown at the chosen height.</span>
+              <svg id="desk3d" viewBox="0 0 760 420" role="img" aria-label="Isometric room with coloured slice plane"></svg>
+            </div>
+            <div class="legend"><span id="lgLo">15 °C</span><span class="ramp" id="ramp1"></span><span id="lgHi">30 °C</span></div>
+            <div class="cards" id="cards1"></div>
+            <div class="runs">
+              <h3>Runs</h3>
+              <div class="run"><span class="dot" style="background:var(--ok)"></span><span>Reference room · fine <span class="muted">· 1.31 M cells · 31 min</span></span><span class="link">View</span><span class="muted">✕</span></div>
+              <div class="run"><span class="dot" style="background:var(--accent)"></span><span>Supply 1,800 m³/h · coarse <span class="muted">· solving</span></span><span class="progress"><i></i></span><span class="link">Stop</span></div>
+              <div class="run"><span class="dot" style="background:var(--line)"></span><span>Fans off · coarse <span class="muted">· queued</span></span><span></span><span class="link">Cancel</span></div>
+              <div class="run"><span class="dot" style="background:var(--warn)"></span><span>Peak occupancy · coarse <span class="muted">· not converged, check</span></span><span class="link">View</span><span class="muted">✕</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="mobile" aria-label="Mobile layout">
+      <p class="frame-label">Mobile, &lt; 900 px</p>
+      <div class="phone">
+        <div class="screen">
+          <div class="bar"><strong>Hybrid cooling simulation</strong>
+            <select style="width:100%"><option>Reference room</option></select></div>
+          <div class="main">
+            <div class="seg" data-group="field" style="align-self:flex-start">
+              <button data-field="temp" aria-pressed="true">Temp</button>
+              <button data-field="speed" aria-pressed="false">Speed</button>
+              <button data-field="pmv" aria-pressed="false">PMV</button>
+              <button data-field="pmva" aria-pressed="false">Adj.</button>
+            </div>
+            <div class="seg" data-group="height" style="align-self:flex-start">
+              <button data-h="0.6" aria-pressed="false">0.6</button>
+              <button data-h="1.2" aria-pressed="true">1.2</button>
+              <button data-h="1.8" aria-pressed="false">1.8</button>
+              <button data-h="2.5" aria-pressed="false">2.5 m</button>
+            </div>
+            <div class="viewer">
+              <svg id="mobile2d" viewBox="0 0 336 230" role="img" aria-label="Top-view heatmap of the slice"></svg>
+            </div>
+            <div class="legend"><span class="lo">15 °C</span><span class="ramp" id="ramp2"></span><span class="hi">30 °C</span></div>
+            <div class="cards" id="cards2"></div>
+            <div class="estimate" style="font-size:13px">Estimate 18.6 °C · PMV −0.9 · <span class="verdict">supply could be reduced</span></div>
+            <div class="runs">
+              <div class="run"><span class="dot" style="background:var(--ok)"></span><span>Reference · fine</span><span class="link">View</span><span></span></div>
+              <div class="run"><span class="dot" style="background:var(--accent)"></span><span>Supply 1,800</span><span class="progress"><i></i></span><span class="link">Stop</span></div>
+            </div>
+          </div>
+          <div class="pinned"><button class="btn ghost">Scenario</button><button class="btn">Run CFD</button></div>
+          <div class="sheet-note">Scenario opens the form as a bottom sheet.</div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <ul class="notes">
+    <li>Desktop draws the slice inside the 3D room box (three.js). Mobile draws the same slice as a flat top-view heatmap (ECharts), since orbiting on a phone is awkward.</li>
+    <li>Markers: ◇ diffuser, ◎ fans, ▪ people, grey blocks for tables. The glazed external wall is the bottom edge.</li>
+    <li>"PMV adjusted" applies the ASHRAE 55 cooling effect above 0.1 m/s. The report's plain PMV stays next to it for comparison.</li>
+  </ul>
+</main>
+
+<script>
+(() => {
+  // Invented field for layout only: 12 × 8 m room, 0.25 m cells.
+  const W = 12, D = 8, step = 0.25, nx = W / step, ny = D / step;
+  const diffuser = [6, 4];
+  const fans = [[3, 2], [9, 2], [3, 6], [9, 6]];
+  const people = [];
+  for (const [cx, cy] of [[2.2, 3.2], [5, 1.6], [7, 6.3], [9.8, 3.6]])
+    for (let i = 0; i < 6; i++) people.push([cx + (i % 3) * 0.8, cy + Math.floor(i / 3) * 0.9]);
+  const tables = [[1.8, 2.8, 2.4, 1.0], [4.6, 1.2, 2.4, 1.0], [6.6, 5.9, 2.4, 1.0], [9.4, 3.2, 2.4, 1.0]];
+  const g = (x, y, cx, cy, s) => Math.exp(-((x - cx) ** 2 + (y - cy) ** 2) / s);
+  const hFactor = { "0.6": 0.85, "1.2": 1, "1.8": 1.1, "2.5": 1.3 };
+
+  function field(kind, h) {
+    const f = hFactor[h], out = [];
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      const x = (i + 0.5) * step, y = (j + 0.5) * step;
+      let t = 19.2 + (h - 0.6) * 0.9 + 2.6 * Math.exp(-y / 1.4) - 3.2 * g(x, y, ...diffuser, 3.5);
+      let v = 0.08 + 0.35 * g(x, y, ...diffuser, 2.0);
+      for (const p of fans) { v += (h === "2.5" ? 2.6 : 0.95 * f) * g(x, y, ...p, h === "2.5" ? 0.35 : 1.1); t -= 0.6 * g(x, y, ...p, 1.5); }
+      for (const p of people) t += 0.5 * g(x, y, ...p, 0.15);
+      const pmv = Math.max(-3, Math.min(3, 0.33 * (t - 24.8)));
+      const pmva = Math.max(-3, Math.min(3, pmv - 0.9 * Math.max(0, v - 0.1)));
+      out.push({ temp: t, speed: v, pmv, pmva }[kind]);
+    }
+    return out;
+  }
+
+  const scales = {
+    temp: { lo: 15, hi: 30, unit: "°C", stops: ["#2c7bb6", "#abd9e9", "#ffffbf", "#fdae61", "#d7191c"] },
+    speed: { lo: 0, hi: 2, unit: "m/s", stops: ["#f7fbff", "#9ecae1", "#4292c6", "#08519c", "#08306b"] },
+    pmv: { lo: -3, hi: 3, unit: "PMV", stops: ["#2166ac", "#92c5de", "#f7f7f7", "#f4a582", "#b2182b"] },
+  };
+  scales.pmva = scales.pmv;
+  const hex = c => [1, 3, 5].map(k => parseInt(c.slice(k, k + 2), 16));
+  function colour(kind, val) {
+    const s = scales[kind], u = Math.max(0, Math.min(1, (val - s.lo) / (s.hi - s.lo))) * (s.stops.length - 1);
+    const k = Math.min(s.stops.length - 2, Math.floor(u)), r = u - k;
+    const a = hex(s.stops[k]), b = hex(s.stops[k + 1]);
+    return `rgb(${a.map((c, n) => Math.round(c + (b[n] - c) * r)).join(",")})`;
+  }
+
+  const state = { kind: "temp", h: "1.2" };
+  const NS = "http://www.w3.org/2000/svg";
+  const el = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent && parent.appendChild(e); return e; };
+
+  // Isometric projection for the desktop "3D" view.
+  const iso = (x, y, z) => [380 + (x - y) * 26, 70 + (x + y) * 13 + (3 - z) * 40];
+  const poly = pts => pts.map(p => iso(...p).join(",")).join(" ");
+
+  function drawDesk(vals) {
+    const svg = document.getElementById("desk3d"); svg.innerHTML = "";
+    const z = +state.h, wall = "var(--wall)";
+    el("polygon", { points: poly([[0, 0, 0], [W, 0, 0], [W, D, 0], [0, D, 0]]), fill: "none", stroke: wall, "stroke-width": 1 }, svg);
+    el("polygon", { points: poly([[0, 0, 0], [0, D, 0], [0, D, 3], [0, 0, 3]]), fill: "var(--line)", opacity: .35, stroke: wall }, svg);
+    el("polygon", { points: poly([[0, 0, 0], [W, 0, 0], [W, 0, 3], [0, 0, 3]]), fill: "var(--line)", opacity: .2, stroke: wall }, svg);
+    for (const [x, y, w, d] of tables) el("polygon", { points: poly([[x, y, .75], [x + w, y, .75], [x + w, y + d, .75], [x, y + d, .75]]), fill: "var(--muted)", opacity: .35 }, svg);
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      const x = i * step, y = j * step;
+      el("polygon", { points: poly([[x, y, z], [x + step, y, z], [x + step, y + step, z], [x, y + step, z]]), fill: colour(state.kind, vals[j * nx + i]), opacity: .92 }, svg);
+    }
+    for (const [x, y] of people) { const [a, b] = iso(x, y, z); el("rect", { x: a - 2, y: b - 2, width: 4, height: 4, fill: "var(--ink)", opacity: .7 }, svg); }
+    for (const [x, y] of fans) { const [a, b] = iso(x, y, 2.5); el("circle", { cx: a, cy: b, r: 7, fill: "none", stroke: "var(--ink)", "stroke-width": 1.5 }, svg); el("circle", { cx: a, cy: b, r: 2.5, fill: "var(--ink)" }, svg); }
+    const [dx, dy] = iso(...diffuser, 3);
+    el("polygon", { points: `${dx},${dy - 7} ${dx + 10},${dy} ${dx},${dy + 7} ${dx - 10},${dy}`, fill: "var(--accent)" }, svg);
+    for (const p of [[W, 0, 0], [W, 0, 3], [W, D, 3], [0, D, 3], [0, 0, 3]].reduce((a, p, k, arr) => (k && a.push([arr[k - 1], p]), a), [])) {
+      const [a, b] = iso(...p[0]), [c, d] = iso(...p[1]); el("line", { x1: a, y1: b, x2: c, y2: d, stroke: wall, "stroke-dasharray": "3 3" }, svg);
+    }
+    const t = el("text", { x: 20, y: 404, fill: "var(--muted)", "font-size": 12 }, svg); t.textContent = `Slice at ${state.h} m · 12 × 8 × 3 m · glazed wall at front left`;
+  }
+
+  function drawMobile(vals) {
+    const svg = document.getElementById("mobile2d"); svg.innerHTML = "";
+    const pad = 12, cw = (336 - 2 * pad) / nx, ch = (230 - 2 * pad - 14) / ny;
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++)
+      el("rect", { x: pad + i * cw, y: pad + (ny - 1 - j) * ch, width: cw + .3, height: ch + .3, fill: colour(state.kind, vals[j * nx + i]) }, svg);
+    const X = x => pad + x / step * cw, Y = y => pad + (ny - y / step) * ch;
+    for (const [x, y, w, d] of tables) el("rect", { x: X(x), y: Y(y + d), width: w / step * cw, height: d / step * ch, fill: "none", stroke: "var(--ink)", opacity: .4 }, svg);
+    for (const [x, y] of people) el("rect", { x: X(x) - 2, y: Y(y) - 2, width: 4, height: 4, fill: "var(--ink)", opacity: .7 }, svg);
+    for (const [x, y] of fans) el("circle", { cx: X(x), cy: Y(y), r: 6, fill: "none", stroke: "var(--ink)", "stroke-width": 1.5 }, svg);
+    el("polygon", { points: `${X(6)},${Y(4) - 6} ${X(6) + 8},${Y(4)} ${X(6)},${Y(4) + 6} ${X(6) - 8},${Y(4)}`, fill: "var(--accent)" }, svg);
+    el("rect", { x: pad, y: pad, width: nx * cw, height: ny * ch, fill: "none", stroke: "var(--wall)" }, svg);
+    el("line", { x1: pad, y1: pad + ny * ch, x2: pad + nx * cw, y2: pad + ny * ch, stroke: "var(--accent)", "stroke-width": 3 }, svg);
+    const t = el("text", { x: pad, y: 226, fill: "var(--muted)", "font-size": 10 }, svg); t.textContent = `Top view at ${state.h} m · glazed wall at bottom`;
+  }
+
+  function cards(vals) {
+    const s = scales[state.kind], mean = vals.reduce((a, b) => a + b, 0) / vals.length;
+    const min = Math.min(...vals), max = Math.max(...vals);
+    const within = Math.round(100 * vals.filter(v => Math.abs(v) <= 0.5).length / vals.length);
+    const fmt = v => (state.kind === "temp" ? v.toFixed(1) : v.toFixed(2));
+    const items = state.kind.startsWith("pmv")
+      ? [["Mean", fmt(mean)], ["Min", fmt(min)], ["Max", fmt(max)], ["Within ±0.5", within + "%"]]
+      : [["Mean", fmt(mean) + " " + s.unit], ["Min", fmt(min) + " " + s.unit], ["Max", fmt(max) + " " + s.unit], ["Cells", (nx * ny).toLocaleString()]];
+    for (const id of ["cards1", "cards2"]) document.getElementById(id).innerHTML = items.map(([k, v]) => `<div class="card"><span>${k}</span><b>${v}</b></div>`).join("");
+  }
+
+  function render() {
+    const vals = field(state.kind, state.h), s = scales[state.kind];
+    drawDesk(vals); drawMobile(vals); cards(vals);
+    const ramp = `linear-gradient(90deg, ${s.stops.join(",")})`;
+    for (const id of ["ramp1", "ramp2"]) document.getElementById(id).style.background = ramp;
+    const lo = `${s.lo} ${s.unit === "PMV" ? "" : s.unit}`.trim(), hi = `${s.hi > 0 && s.unit === "PMV" ? "+" : ""}${s.hi} ${s.unit === "PMV" ? "" : s.unit}`.trim();
+    document.getElementById("lgLo").textContent = lo; document.getElementById("lgHi").textContent = hi;
+    document.querySelectorAll(".lo").forEach(e => e.textContent = lo); document.querySelectorAll(".hi").forEach(e => e.textContent = hi);
+    document.querySelectorAll("[data-field]").forEach(b => b.setAttribute("aria-pressed", b.dataset.field === state.kind));
+    document.querySelectorAll("[data-h]").forEach(b => b.setAttribute("aria-pressed", b.dataset.h === state.h));
+  }
+
+  document.addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.field) { state.kind = b.dataset.field; render(); }
+    if (b.dataset.h) { state.h = b.dataset.h; render(); }
+  });
+  render();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+.venv/
+.env
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+runs/
+deploy/.terraform/
+deploy/*.tfstate*
+deploy/.terraform.lock.hcl

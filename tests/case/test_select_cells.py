@@ -1,0 +1,46 @@
+import numpy as np
+
+from simulation.case.mesh_grid import grid_for_room
+from simulation.case.select_cells import select_cells
+from simulation.loads import resolve_loads
+
+
+def _select(room):
+    loads = resolve_loads(room, room.default_scenario())
+    grid = grid_for_room(room, "coarse")
+    return grid, select_cells(room, loads, grid, [500.0])
+
+
+def test_obstacle_cells_are_not_air(box_room):
+    grid, selection = _select(box_room)
+    centres = grid.centres()[selection.fluid]
+    in_table = (
+        (np.abs(centres[:, 0] - 2) < 0.5)
+        & (np.abs(centres[:, 1] - 1.5) < 0.5)
+        & (centres[:, 2] < 0.8)
+    )
+    assert not in_table.any()
+    assert len(selection.fluid) == grid.cell_count - 4 * 4 * 3
+
+
+def test_every_source_has_air_cells(box_room):
+    _, selection = _select(box_room)
+    fluid = set(selection.fluid.tolist())
+    names = [z.name for z in selection.heat]
+    assert names[-1] == "wall_0"
+    for zone in [*selection.heat, *selection.fans]:
+        assert len(zone.labels)
+        assert set(zone.labels.tolist()) <= fluid
+
+
+def test_small_source_grows_to_a_cell(box_room):
+    _, selection = _select(box_room)
+    laptop = next(z for z in selection.heat if z.watts == 60)
+    assert len(laptop.labels) >= 1
+
+
+def test_fan_velocity_carries_its_flow(box_room):
+    _, selection = _select(box_room)
+    fan = selection.fans[0]
+    speed = -fan.velocity[2]
+    assert speed * fan.cross_section_m2 == fan.flow_m3_s

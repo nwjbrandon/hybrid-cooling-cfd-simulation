@@ -1,0 +1,1055 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hybrid cooling simulation</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --panel: #ffffff; --ink: #1d2433; --muted: #5d6677; --line: #dde1e8;
+    --accent: #1f6feb; --accent-ink: #ffffff; --chip: #eef1f5; --warn: #b45309; --ok: #15803d;
+    --bad: #b91c1c; --room: #fafbfc; --wall: #7a8394;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0f1218; --panel: #171b23; --ink: #e6e9ef; --muted: #9aa3b2; --line: #2a303b;
+      --accent: #4c8dff; --accent-ink: #0b0e14; --chip: #222833; --warn: #f59e0b; --ok: #4ade80;
+      --bad: #f87171; --room: #1c212b; --wall: #8b94a5;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0f1218; --panel: #171b23; --ink: #e6e9ef; --muted: #9aa3b2; --line: #2a303b;
+    --accent: #4c8dff; --accent-ink: #0b0e14; --chip: #222833; --warn: #f59e0b; --ok: #4ade80;
+    --bad: #f87171; --room: #1c212b; --wall: #8b94a5;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; }
+  body { background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  button, input, select { font: inherit; color: inherit; }
+  .app { max-width: 1600px; margin: 0 auto; padding: 12px 16px 96px; }
+  header.bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+  header.bar h1 { font-size: 16px; margin: 0 auto 0 0; }
+  select, input { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; }
+  input[type="number"] { width: 90px; text-align: right; }
+  .btn { border: 0; border-radius: 8px; padding: 8px 12px; background: var(--chip); cursor: pointer; }
+  .btn.primary { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .link { background: none; border: 0; color: var(--accent); cursor: pointer; padding: 2px 4px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; flex-wrap: wrap; }
+  .seg button { border: 0; background: transparent; padding: 4px 10px; cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+  .seg button:disabled { opacity: .4; cursor: default; }
+  .layout { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 12px; margin-top: 12px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .panel h2 { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 6px 0 8px; }
+  .desc { color: var(--muted); font-size: 13px; margin: 0 0 8px; }
+  .facts { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .facts span { background: var(--chip); border-radius: 999px; padding: 2px 8px; font-size: 12px; }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 5px 0; }
+  .row label { color: var(--muted); }
+  .row .unit { color: var(--muted); font-size: 12px; min-width: 34px; display: inline-block; }
+  .estimate { background: var(--chip); border-radius: 8px; padding: 10px; display: grid; gap: 4px; }
+  .estimate b { font-size: 17px; }
+  .verdict { font-weight: 600; }
+  .verdict.cool { color: var(--accent); } .verdict.warm { color: var(--warn); } .verdict.ok { color: var(--ok); }
+  .gains { display: flex; height: 8px; border-radius: 4px; overflow: hidden; margin-top: 4px; }
+  .gains i { display: block; height: 100%; }
+  .gain-key { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; color: var(--muted); }
+  .gain-key span::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; background: var(--c); }
+  .run-box { display: grid; gap: 8px; margin-top: 10px; }
+  .muted { color: var(--muted); }
+  .small { font-size: 12px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+  .viewer { position: relative; background: var(--room); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .viewer canvas { display: block; width: 100%; }
+  #view3d { height: 460px; }
+  #view2d { touch-action: pan-y; }
+  .viewer .note { position: absolute; left: 10px; top: 8px; font-size: 12px; color: var(--muted); pointer-events: none; }
+  .viewer .empty { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 20px; color: var(--muted); pointer-events: none; }
+  .legend { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); margin: 8px 0; }
+  .legend .ramp { height: 10px; flex: 1; max-width: 380px; border-radius: 3px; }
+  .cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .card { background: var(--chip); border-radius: 8px; padding: 8px 10px; }
+  .card span { display: block; font-size: 12px; color: var(--muted); }
+  .card b { font-size: 16px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0 0; }
+  .chip { font-size: 12px; border-radius: 999px; padding: 2px 8px; background: var(--chip); }
+  .chip.ok { color: var(--ok); } .chip.warn { color: var(--warn); }
+  .runs { margin-top: 12px; }
+  .run { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+  .run.active { background: var(--chip); border-radius: 6px; padding-left: 6px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--line); }
+  .dot.succeeded { background: var(--ok); } .dot.running { background: var(--accent); } .dot.failed { background: var(--bad); } .dot.stopped { background: var(--muted); }
+  .run .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .progress { height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; margin-top: 4px; max-width: 220px; }
+  .progress i { display: block; height: 100%; background: var(--accent); }
+  .banner { display: none; background: var(--bad); color: #fff; border-radius: 8px; padding: 8px 12px; margin-top: 10px; }
+  .error { color: var(--bad); font-size: 12px; white-space: pre-wrap; }
+  .viewing { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; margin-bottom: 8px; }
+  .pinned { display: none; }
+  .stepper { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; margin-bottom: 8px; }
+  .step { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 6px 8px; text-align: left; cursor: pointer; min-width: 0; }
+  .step:disabled { cursor: default; opacity: .5; }
+  .step[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .step .n { font-size: 11px; color: var(--muted); display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .step b { font-size: 13px; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .step.done .n::before { content: "✓ "; color: var(--ok); }
+  .step.current .n::before { content: "● "; color: var(--accent); }
+  .step-info { background: var(--chip); border-radius: 8px; padding: 8px 12px; font-size: 13px; margin-bottom: 8px; }
+  .step-info p { margin: 0 0 4px; }
+  .step-info table { border-collapse: collapse; font-size: 12px; margin-top: 4px; }
+  .step-info td { padding: 1px 10px 1px 0; }
+  .player { display: flex; gap: 10px; align-items: center; margin: 8px 0; flex-wrap: wrap; }
+  .player input[type="range"] { flex: 1; min-width: 160px; }
+  #chart { width: 100%; height: 170px; display: block; }
+  .kind-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--muted); margin: 8px 0; }
+  .kind-legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; background: var(--c); }
+  pre.log { max-height: 320px; overflow: auto; background: var(--bg); padding: 8px; border-radius: 6px; font-size: 11px; }
+  dialog { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); max-width: min(900px, 94vw); }
+  @media (max-width: 899px) {
+    .layout { grid-template-columns: 1fr; }
+    #scenario { display: none; }
+    #scenario.open { display: block; position: fixed; inset: auto 0 0 0; max-height: 82vh; overflow: auto; z-index: 10; border-radius: 14px 14px 0 0; box-shadow: 0 -8px 24px rgba(0,0,0,.25); }
+    .cards { grid-template-columns: 1fr 1fr; }
+    .stepper { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    #view3d { height: 340px; }
+    .pinned { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; position: fixed; left: 0; right: 0; bottom: 0; padding: 10px 16px; background: var(--panel); border-top: 1px solid var(--line); z-index: 11; }
+    header.bar h1 { width: 100%; }
+    header.bar select { flex: 1; min-width: 0; }
+  }
+</style>
+<script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    }
+  }
+</script>
+</head>
+<body>
+<div class="app">
+  <header class="bar">
+    <h1>Hybrid cooling simulation</h1>
+    <label class="muted" for="roomPick">Room</label>
+    <select id="roomPick" aria-label="Room"></select>
+    <button class="btn" id="uploadBtn" title="Load a room from a JSON file">Load room file…</button>
+    <button class="btn" id="downloadBtn" title="Save this room as JSON">Download room</button>
+    <input type="file" id="uploadInput" accept="application/json,.json" hidden>
+  </header>
+  <div class="banner" id="banner"></div>
+
+  <div class="layout">
+    <aside class="panel" id="scenario">
+      <p class="desc" id="roomDesc"></p>
+      <div class="facts" id="roomFacts"></div>
+      <h2>Scenario</h2>
+      <form id="form" autocomplete="off"></form>
+      <button class="btn" id="resetBtn" type="button">Reset to the room's values</button>
+      <h2>Instant estimate</h2>
+      <div class="estimate" id="estimate"><span class="muted">Loading…</span></div>
+      <div class="run-box">
+        <h2>CFD run</h2>
+        <div class="seg" id="meshSeg">
+          <button data-mesh="coarse" aria-pressed="true">Coarse</button>
+          <button data-mesh="medium" aria-pressed="false">Medium</button>
+          <button data-mesh="fine" aria-pressed="false">Fine</button>
+        </div>
+        <span class="muted small" id="meshNote"></span>
+        <button class="btn primary" id="runBtn">Run CFD</button>
+      </div>
+    </aside>
+
+    <main class="panel">
+      <div class="viewing" id="viewing"></div>
+      <div class="stepper" id="stepper" hidden></div>
+      <div class="step-info" id="stepInfo" hidden></div>
+      <div class="controls">
+        <div class="seg" id="viewSeg">
+          <button data-view="3d" aria-pressed="true">3D</button>
+          <button data-view="top" aria-pressed="false">Top view</button>
+          <button data-view="section" aria-pressed="false">Section</button>
+        </div>
+        <div class="seg" id="fieldSeg">
+          <button data-field="temp" aria-pressed="true">Temperature</button>
+          <button data-field="speed" aria-pressed="false">Air speed</button>
+          <button data-field="pmv" aria-pressed="false">PMV</button>
+          <button data-field="pmv_adjusted" aria-pressed="false">PMV adjusted</button>
+        </div>
+        <div class="seg" id="heightSeg"></div>
+        <label class="small muted"><input type="checkbox" id="arrows" checked> Arrows</label>
+      </div>
+      <div class="viewer" id="viewer">
+        <div id="view3d"></div>
+        <canvas id="view2d" hidden></canvas>
+        <span class="note" id="viewNote"></span>
+        <div class="empty" id="emptyNote" hidden></div>
+      </div>
+      <div class="player" id="player" hidden>
+        <button class="btn" id="playBtn" aria-label="Play">▶</button>
+        <input type="range" id="snapSlider" min="0" max="0" value="0" aria-label="Iteration">
+        <span class="small" id="snapLabel"></span>
+        <label class="small muted" id="followLabel"><input type="checkbox" id="follow" checked> Follow the run</label>
+      </div>
+      <div class="legend" id="rampLegend"><span id="lgLo"></span><span class="ramp" id="ramp"></span><span id="lgHi"></span></div>
+      <div class="kind-legend" id="kindLegend" hidden></div>
+      <canvas id="chart" hidden></canvas>
+      <div class="cards" id="cards"></div>
+      <div class="chips" id="chips"></div>
+      <div class="runs">
+        <h2 class="muted small">RUNS</h2>
+        <div id="runList"><span class="muted small">No runs yet.</span></div>
+      </div>
+    </main>
+  </div>
+</div>
+<div class="pinned">
+  <button class="btn" id="sheetBtn">Scenario</button>
+  <button class="btn primary" id="runBtnMobile">Run CFD</button>
+</div>
+<dialog id="logDialog"><h3 id="logTitle">Log</h3><pre class="log" id="logText"></pre><form method="dialog"><button class="btn">Close</button></form></dialog>
+
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+
+const CELL = { coarse: 0.25, medium: 0.15, fine: 0.1 };
+const HEIGHTS = [0.6, 1.2, 1.8, 2.5];
+const FIELDS = {
+  temp: { label: "Temperature", unit: "°C", lo: 15, hi: 30, stops: ["#2c7bb6", "#abd9e9", "#ffffbf", "#fdae61", "#d7191c"] },
+  speed: { label: "Air speed", unit: "m/s", lo: 0, hi: 2, stops: ["#f7fbff", "#9ecae1", "#4292c6", "#08519c", "#08306b"] },
+  pmv: { label: "PMV", unit: "", lo: -3, hi: 3, stops: ["#2166ac", "#92c5de", "#f7f7f7", "#f4a582", "#b2182b"] },
+  pmv_adjusted: { label: "PMV adjusted", unit: "", lo: -3, hi: 3, stops: ["#2166ac", "#92c5de", "#f7f7f7", "#f4a582", "#b2182b"] },
+};
+const SCENARIO_FIELDS = [
+  ["supply_flow_m3_h", "Supply air, total", "m³/h", 100, 0],
+  ["supply_c", "Supply temperature", "°C", 0.5, 5, 30],
+  ["fans_on", "Fans on", "", 1, 0],
+  ["fan_flow_m3_h", "Flow per fan", "m³/h", 100, 0],
+  ["people", "People", "", 1, 0],
+  ["watts_per_person", "Heat per person", "W", 5, 0],
+  ["lights_w", "Lights", "W", 50, 0],
+  ["equipment_w", "Equipment", "W", 50, 0],
+  ["outdoor_c", "Outdoor", "°C", 0.5, -10, 50],
+  ["rh_pct", "Humidity", "%", 5, 0, 100],
+  ["met", "Activity", "met", 0.1, 0.8, 4],
+  ["clo", "Clothing", "clo", 0.05, 0, 2],
+];
+const GAIN_COLOURS = { people: "#e76f51", lights: "#e9c46a", equipment: "#8e7dbe", fan: "#2a9d8f", envelope: "#f4a261" };
+
+const state = {
+  rooms: [], room: null, defaults: null, scenario: null, mesh: "coarse",
+  view: matchMedia("(max-width: 899px)").matches ? "top" : "3d",
+  field: "temp", height: 1.2, runs: [], viewed: null, slices: null, summary: null, viewedRoom: null,
+  /* A viewed run's steps: its status, mesh preview, history and snapshots. */
+  step: "comfort", runStatus: null, meshPreview: null, history: null,
+  snapshotIterations: [], snapIndex: 0, snapshot: null, snapshotCache: new Map(), follow: true, playing: false,
+};
+
+/* The pipeline, in order. `stage` is the run stage each step belongs to. */
+const STEPS = [
+  { key: "room", title: "Room and loads", stage: "Planning" },
+  { key: "grid", title: "Grid", stage: "Planning" },
+  { key: "cells", title: "Air cells and sources", stage: "Planning" },
+  { key: "mesh", title: "Mesh and openings", stage: "Meshing" },
+  { key: "solve", title: "Solve", stage: "Solving" },
+  { key: "comfort", title: "Comfort", stage: "Scoring comfort" },
+];
+/* Cell kinds in the mesh preview, by code: removed, air, people, lights, equipment, fan motor, wall, fan. */
+const KIND_COLOURS = [null, "#cfd8e3", "#e76f51", "#e9c46a", "#8e7dbe", "#2a9d8f", "#f4a261", "#2a9d8f"];
+const $ = (id) => document.getElementById(id);
+
+async function api(path, options = {}) {
+  const response = await fetch(path, { headers: { "Content-Type": "application/json" }, ...options });
+  if (!response.ok) {
+    let message = `${response.status} ${response.statusText}`;
+    try { const body = await response.json(); message = formatError(body.detail) || message; } catch {}
+    throw new Error(message);
+  }
+  if (response.status === 204) return null;
+  const type = response.headers.get("content-type") || "";
+  return type.includes("json") ? response.json() : response.text();
+}
+function formatError(detail) {
+  if (!detail) return "";
+  if (typeof detail === "string") return detail;
+  return detail.map((d) => `${(d.loc || []).slice(1).join(".")}: ${d.msg}`).join("\n");
+}
+function banner(message) { const b = $("banner"); b.textContent = message || ""; b.style.display = message ? "block" : "none"; }
+const fmt = (v, d = 1) => (v === null || v === undefined || Number.isNaN(v) ? "–" : Number(v).toFixed(d));
+const kw = (w) => `${fmt(w / 1000, 1)} kW`;
+
+/* ---------- rooms and scenario ---------- */
+
+async function loadRooms() {
+  state.rooms = await api("/api/rooms");
+  const pick = $("roomPick");
+  pick.innerHTML = state.rooms.map((r, i) => `<option value="${i}">${escapeHtml(r.room.name)}</option>`).join("");
+  const remembered = safeGet("room");
+  const index = Math.max(0, state.rooms.findIndex((r) => r.room.id === remembered));
+  pick.value = String(index);
+  selectRoom(state.rooms[index].room, state.rooms[index].scenario);
+}
+
+function selectRoom(room, scenario) {
+  state.room = room;
+  state.defaults = structuredClone(scenario);
+  state.scenario = structuredClone(scenario);
+  safeSet("room", room.id);
+  $("roomDesc").textContent = room.description || "";
+  const area = polygonArea(room.footprint);
+  $("roomFacts").innerHTML = [
+    `${fmt(area, 0)} m² × ${fmt(room.height_m, 1)} m`,
+    `${room.supplies.length} supply`, `${room.returns.length} return`,
+    `${room.fans.length} fan${room.fans.length === 1 ? "" : "s"}`,
+    `${room.external_walls.length} external wall${room.external_walls.length === 1 ? "" : "s"}`,
+  ].map((f) => `<span>${f}</span>`).join("");
+  buildForm();
+  updateMeshNote();
+  buildHeights();
+  if (!state.viewed) drawScene();
+  requestEstimate();
+}
+
+function buildForm() {
+  const form = $("form");
+  form.innerHTML = SCENARIO_FIELDS.map(([key, label, unit, step, min, max]) => {
+    const disabled = (key === "fans_on" || key === "fan_flow_m3_h") && !state.room.fans.length;
+    const maxAttr = key === "fans_on" ? state.room.fans.length : max;
+    return `<div class="row"><label for="f_${key}">${label}</label><span><input type="number" id="f_${key}" name="${key}" step="${step}" min="${min}" ${maxAttr !== undefined ? `max="${maxAttr}"` : ""} value="${state.scenario[key]}" ${disabled ? "disabled" : ""}> <span class="unit">${unit}</span></span></div>`;
+  }).join("");
+}
+
+$("form").addEventListener("input", (event) => {
+  const input = event.target;
+  const value = Number(input.value);
+  if (input.value === "" || Number.isNaN(value)) return;
+  state.scenario[input.name] = input.name === "fans_on" ? Math.round(value) : value;
+  requestEstimate();
+});
+$("resetBtn").addEventListener("click", () => { state.scenario = structuredClone(state.defaults); buildForm(); requestEstimate(); });
+
+$("roomPick").addEventListener("change", (e) => {
+  const r = state.rooms[Number(e.target.value)];
+  clearViewed();
+  selectRoom(r.room, r.scenario);
+});
+
+$("uploadBtn").addEventListener("click", () => $("uploadInput").click());
+$("uploadInput").addEventListener("change", async (event) => {
+  const file = event.target.files[0];
+  event.target.value = "";
+  if (!file) return;
+  try {
+    const checked = await api("/api/rooms/check", { method: "POST", body: await file.text() });
+    state.rooms.push({ room: checked.room, scenario: checked.scenario });
+    const option = document.createElement("option");
+    option.value = String(state.rooms.length - 1);
+    option.textContent = `${checked.room.name} (uploaded)`;
+    $("roomPick").append(option);
+    $("roomPick").value = option.value;
+    clearViewed();
+    selectRoom(checked.room, checked.scenario);
+    banner("");
+  } catch (error) {
+    banner(`That room file isn't valid:\n${error.message}`);
+  }
+});
+$("downloadBtn").addEventListener("click", () => {
+  const blob = new Blob([JSON.stringify(state.viewedRoom || state.room, null, 2)], { type: "application/json" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = `${(state.viewedRoom || state.room).id}.json`;
+  link.click();
+  URL.revokeObjectURL(link.href);
+});
+
+let estimateTimer = 0;
+function requestEstimate() {
+  clearTimeout(estimateTimer);
+  estimateTimer = setTimeout(async () => {
+    try {
+      const e = await api("/api/estimate", { method: "POST", body: JSON.stringify({ room: state.room, scenario: state.scenario }) });
+      renderEstimate(e);
+    } catch (error) {
+      $("estimate").innerHTML = `<span class="error">${escapeHtml(error.message)}</span>`;
+    }
+  }, 300);
+}
+
+function renderEstimate(e) {
+  const total = Object.values(e.gains_w).reduce((a, b) => a + Math.max(0, b), 0) || 1;
+  const tone = e.verdict.startsWith("Comfortable") ? "ok" : e.verdict.includes("cool") || e.verdict.includes("Cool") ? "cool" : "warm";
+  $("estimate").innerHTML = `
+    <div>Room ≈ <b>${fmt(e.room_c)} °C</b> <span class="muted small">radiant ${fmt(e.radiant_c)} °C</span></div>
+    <div>PMV <b>${fmt(e.pmv_still, 2)}</b> in still air${e.pmv_fans === null ? "" : ` · <b>${fmt(e.pmv_fans, 2)}</b> near fans`}</div>
+    <div>Cooling capacity to 26 °C <b>${kw(e.capacity_w)}</b> · spare <b>${kw(e.spare_w)}</b></div>
+    <div class="verdict ${tone}">${escapeHtml(e.verdict)}</div>
+    <div class="gains">${Object.entries(e.gains_w).filter(([, w]) => w > 0).map(([k, w]) => `<i style="width:${(100 * w) / total}%;background:${GAIN_COLOURS[k]}" title="${k} ${kw(w)}"></i>`).join("")}</div>
+    <div class="gain-key">${Object.entries(e.gains_w).filter(([, w]) => w > 0).map(([k, w]) => `<span style="--c:${GAIN_COLOURS[k]}">${k} ${kw(w)}</span>`).join("")}</div>`;
+}
+
+/* ---------- mesh and runs ---------- */
+
+function gridFor(room, size) {
+  const xs = room.footprint.map((p) => p[0]), ys = room.footprint.map((p) => p[1]);
+  const ext = [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), room.height_m];
+  return ext.reduce((n, e) => n * Math.max(2, Math.ceil(e / size - 1e-9)), 1);
+}
+function updateMeshNote() {
+  const cells = gridFor(state.room, CELL[state.mesh]);
+  const minutes = state.mesh === "coarse" ? "about 1–5 min" : state.mesh === "medium" ? "about 5–20 min" : "about 15–60 min";
+  $("meshNote").textContent = `${CELL[state.mesh] * 100} cm cells · up to ${cells.toLocaleString()} cells · ${minutes} on 8 cores`;
+}
+$("meshSeg").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  state.mesh = b.dataset.mesh;
+  $("meshSeg").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === b));
+  updateMeshNote();
+});
+
+async function startRun() {
+  try {
+    await api("/api/runs", { method: "POST", body: JSON.stringify({ room: state.room, scenario: state.scenario, mesh: state.mesh }) });
+    $("scenario").classList.remove("open");
+    await refreshRuns();
+  } catch (error) { banner(`Couldn't start the run: ${error.message}`); }
+}
+$("runBtn").addEventListener("click", startRun);
+$("runBtnMobile").addEventListener("click", startRun);
+$("sheetBtn").addEventListener("click", () => $("scenario").classList.toggle("open"));
+
+let pollTimer = 0;
+async function refreshRuns() {
+  clearTimeout(pollTimer);
+  try {
+    state.runs = await api("/api/runs");
+    banner("");
+  } catch {
+    banner("Can't reach the simulation server.");
+    pollTimer = setTimeout(refreshRuns, 5000);
+    return;
+  }
+  renderRuns();
+  const active = state.runs.some((r) => r.status.state === "queued" || r.status.state === "running");
+  if (state.viewed && state.runStatus && !["succeeded", "failed", "stopped"].includes(state.runStatus.state)) {
+    await loadRunSteps(state.viewed).catch(() => {});
+  }
+  pollTimer = setTimeout(refreshRuns, active ? 3000 : 15000);
+}
+
+function renderRuns() {
+  if (!state.runs.length) { $("runList").innerHTML = `<span class="muted small">No runs yet. Pick a room, set the scenario and press Run CFD, then Watch.</span>`; return; }
+  $("runList").innerHTML = state.runs.map(({ status: s, summary }) => {
+    const live = s.state === "queued" || s.state === "running";
+    const detail = s.state === "succeeded" && summary
+      ? `${summary.cells.toLocaleString()} cells · ${summary.iterations} iterations · ${Math.round(summary.runtime_s / 60) || "<1"} min · occupied ${fmt(summary.occupied.air_c.mean)} °C`
+      : s.state === "running" ? `${s.stage} · iteration ${s.iteration}` : s.state === "failed" ? `<span class="error">${escapeHtml((s.error || "").split("\n")[0])}</span>` : s.stage;
+    return `<div class="run ${state.viewed === s.id ? "active" : ""}">
+      <span class="dot ${s.state}"></span>
+      <div><div class="title">${escapeHtml(s.room_name)} · ${s.mesh}</div><div class="muted small">${new Date(s.created_at).toLocaleString()} · ${detail}</div>
+        ${s.state === "running" ? `<div class="progress"><i style="width:${Math.round(s.progress * 100)}%"></i></div>` : ""}</div>
+      <div><button class="link" data-act="view" data-id="${s.id}">Watch</button>
+        ${live ? `<button class="link" data-act="stop" data-id="${s.id}">Stop</button>` : ""}
+        ${s.state !== "queued" ? `<button class="link" data-act="log" data-id="${s.id}">Log</button>` : ""}
+        ${!live ? `<button class="link" data-act="delete" data-id="${s.id}" aria-label="Delete run">✕</button>` : ""}</div>
+    </div>`;
+  }).join("");
+}
+
+$("runList").addEventListener("click", async (event) => {
+  const b = event.target.closest("button[data-act]"); if (!b) return;
+  const id = b.dataset.id;
+  try {
+    if (b.dataset.act === "view") await viewRun(id);
+    if (b.dataset.act === "stop") await api(`/api/runs/${id}/stop`, { method: "POST" });
+    if (b.dataset.act === "delete") { await api(`/api/runs/${id}`, { method: "DELETE" }); if (state.viewed === id) clearViewed(); }
+    if (b.dataset.act === "log") { $("logTitle").textContent = `Log · ${id}`; $("logText").textContent = await api(`/api/runs/${id}/log`); $("logDialog").showModal(); }
+  } catch (error) { banner(error.message); }
+  refreshRuns();
+});
+
+async function viewRun(id) {
+  if (state.viewed !== id) {
+    state.meshPreview = null; state.history = null; state.snapshotIterations = []; state.snapshot = null;
+    state.snapshotCache = new Map(); state.slices = null; state.summary = null; state.follow = true;
+  }
+  const detail = await api(`/api/runs/${id}`);
+  const first = state.viewed !== id;
+  state.viewed = id;
+  state.viewedRoom = detail.request.room;
+  $("viewing").innerHTML = `<span>Run ${id}: <b>${escapeHtml(detail.request.room.name)}</b>, ${detail.status.mesh} mesh. The form shows its scenario; edit it to try a what-if.</span>
+    <button class="link" id="closeBtn">Close</button>`;
+  $("closeBtn").onclick = () => { clearViewed(); drawScene(); };
+  if (first) showRunRoom(detail.request.room, detail.request.scenario);
+  await loadRunSteps(id, detail);
+  if (first) state.step = state.slices ? (state.requestedStep || "comfort") : currentStep();
+  state.requestedStep = null;
+  buildHeights();
+  renderRuns();
+  drawScene();
+}
+
+/* Fetch whatever a run has so far: status, mesh preview, history, snapshots, final result. */
+async function loadRunSteps(id, detail) {
+  detail = detail || (await api(`/api/runs/${id}`));
+  if (state.viewed !== id) return;
+  state.runStatus = detail.status;
+  state.summary = detail.summary;
+  const optional = (path) => api(path).catch(() => null);
+  if (!state.meshPreview || !state.meshPreview.patches) state.meshPreview = (await optional(`/api/runs/${id}/mesh`)) || state.meshPreview;
+  state.history = (await optional(`/api/runs/${id}/history`)) || state.history;
+  const iterations = (await optional(`/api/runs/${id}/snapshots`)) || [];
+  const grew = iterations.length !== state.snapshotIterations.length;
+  state.snapshotIterations = iterations;
+  if (detail.status.state === "succeeded" && !state.slices) state.slices = await optional(`/api/runs/${id}/slices`);
+  if (iterations.length && (state.follow || !state.snapshot)) state.snapIndex = iterations.length - 1;
+  if (iterations.length && (grew || !state.snapshot)) await loadSnapshot();
+  if (state.follow && state.viewed === id) state.step = state.slices ? state.step : currentStep();
+  if (state.viewed === id) drawScene();
+}
+
+async function loadSnapshot() {
+  const iteration = state.snapshotIterations[state.snapIndex];
+  if (iteration === undefined) return;
+  if (!state.snapshotCache.has(iteration)) {
+    state.snapshotCache.set(iteration, await api(`/api/runs/${state.viewed}/snapshots/${iteration}`));
+  }
+  state.snapshot = state.snapshotCache.get(iteration);
+}
+
+/* The step the run is in now, from its stage. */
+function currentStep() {
+  const s = state.runStatus;
+  if (!s || s.state === "queued") return "room";
+  if (s.state === "succeeded") return "comfort";
+  const stage = s.stages.length ? s.stages[s.stages.length - 1].name : "Planning";
+  if (stage === "Planning") return "cells";
+  return STEPS.find((x) => x.stage === stage)?.key || "room";
+}
+
+/* Put a run's room and scenario in the form, picking the library room when it matches. */
+function showRunRoom(room, scenario) {
+  let index = state.rooms.findIndex((r) => JSON.stringify(r.room) === JSON.stringify(room));
+  if (index < 0) {
+    state.rooms.push({ room, scenario });
+    index = state.rooms.length - 1;
+    const option = document.createElement("option");
+    option.value = String(index);
+    option.textContent = `${room.name} (from run)`;
+    $("roomPick").append(option);
+  }
+  $("roomPick").value = String(index);
+  selectRoom(room, state.rooms[index].scenario);
+  state.scenario = structuredClone(scenario);
+  buildForm();
+  requestEstimate();
+}
+
+function clearViewed() {
+  state.viewed = null; state.slices = null; state.summary = null; state.viewedRoom = null;
+  state.runStatus = null; state.meshPreview = null; state.history = null; state.snapshot = null;
+  state.snapshotIterations = []; state.playing = false;
+  $("viewing").innerHTML = "";
+  renderRuns();
+}
+
+/* ---------- view controls ---------- */
+
+function buildHeights() {
+  const room = state.viewedRoom || state.room;
+  const heights = HEIGHTS.filter((h) => h < room.height_m);
+  if (!heights.includes(state.height)) state.height = heights[1] ?? heights[0];
+  $("heightSeg").innerHTML = heights.map((h) => `<button data-h="${h}" aria-pressed="${h === state.height}">${h} m</button>`).join("");
+}
+$("heightSeg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; state.height = Number(b.dataset.h); buildHeights(); drawScene(); });
+$("fieldSeg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; state.field = b.dataset.field; drawScene(); });
+$("viewSeg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; state.view = b.dataset.view; drawScene(); });
+$("arrows").addEventListener("change", drawScene);
+addEventListener("resize", () => { if (state.view !== "3d") drawScene(); else resize3d(); });
+
+/* ---------- colour ---------- */
+
+const hex = (c) => [1, 3, 5].map((k) => parseInt(c.slice(k, k + 2), 16));
+function colour(field, value) {
+  const f = FIELDS[field];
+  const u = Math.max(0, Math.min(1, (value - f.lo) / (f.hi - f.lo))) * (f.stops.length - 1);
+  const k = Math.min(f.stops.length - 2, Math.floor(u)), r = u - k;
+  const a = hex(f.stops[k]), b = hex(f.stops[k + 1]);
+  return a.map((c, n) => Math.round(c + (b[n] - c) * r));
+}
+function paint(values, nx, ny, colourOf, flip) {
+  const canvas = document.createElement("canvas");
+  canvas.width = nx; canvas.height = ny;
+  const ctx = canvas.getContext("2d");
+  const image = ctx.createImageData(nx, ny);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const v = values[j * nx + i];
+    const row = flip ? ny - 1 - j : j;
+    const p = (row * nx + i) * 4;
+    const rgb = v === null || v === undefined ? null : colourOf(v);
+    if (!rgb) { image.data[p + 3] = 0; continue; }
+    const [r, g, b] = rgb;
+    image.data[p] = r; image.data[p + 1] = g; image.data[p + 2] = b; image.data[p + 3] = 235;
+  }
+  ctx.putImageData(image, 0, 0);
+  return canvas;
+}
+
+/* ---------- drawing ---------- */
+
+/* The layer to draw for one slice (`section` true for the vertical one): values on the
+   grid, how to colour them, and arrows. Null when the step has nothing to colour. */
+function layerFor(section) {
+  const key = section ? "section" : String(state.height);
+  const step = state.viewed ? state.step : "comfort";
+  const m = state.meshPreview;
+  if (step === "cells" || step === "mesh") {
+    if (!m || !m.layers[key]) return null;
+    const [nx, ny, nz] = m.grid.counts;
+    return { values: m.layers[key], nx, rows: section ? nz : ny, grid: m.grid, sectionY: m.section_y,
+      colourOf: (v) => (KIND_COLOURS[v] ? hex(KIND_COLOURS[v]) : null), label: "Cell kinds" };
+  }
+  const field = step === "solve" && state.field.startsWith("pmv") ? "temp" : state.field;
+  const source = step === "solve" ? state.snapshot : step === "comfort" ? state.slices : null;
+  const grid = state.slices?.grid || m?.grid;
+  if (!source || !grid) return null;
+  const fields = section ? source.section?.fields : source.plan?.[key];
+  if (!fields || !fields[field]) return null;
+  const [nx, ny, nz] = grid.counts;
+  return { values: fields[field], nx, rows: section ? nz : ny, grid, sectionY: source.section?.y,
+    colourOf: (v) => colour(field, v), ux: fields.ux, uv: section ? fields.uz : fields.uy,
+    label: `${FIELDS[field].label}${step === "solve" ? ` at iteration ${source.iteration}` : ""}`, field };
+}
+
+function drawScene() {
+  writeHash();
+  const step = state.viewed ? state.step : "comfort";
+  const solving = step === "solve";
+  $("viewSeg").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x.dataset.view === state.view));
+  $("fieldSeg").querySelectorAll("button").forEach((x) => {
+    x.disabled = solving && x.dataset.field.startsWith("pmv");
+    x.title = x.disabled ? "Comfort is scored once, on the final result" : "";
+    const shown = solving && state.field.startsWith("pmv") ? "temp" : state.field;
+    x.setAttribute("aria-pressed", x.dataset.field === shown);
+  });
+  $("fieldSeg").hidden = ["room", "grid", "cells", "mesh"].includes(step);
+  $("arrows").parentElement.hidden = $("fieldSeg").hidden;
+  $("heightSeg").style.display = state.view === "section" ? "none" : "";
+  renderStepper();
+  renderPlayer();
+  const layer = layerFor(state.view === "section");
+  const kinds = step === "cells" || step === "mesh";
+  $("rampLegend").hidden = kinds || !layer;
+  $("kindLegend").hidden = !kinds;
+  if (kinds && state.meshPreview) {
+    $("kindLegend").innerHTML = state.meshPreview.kinds.map((name, i) => (KIND_COLOURS[i] ? `<span style="--c:${KIND_COLOURS[i]}">${name}</span>` : "")).join("") + `<span style="--c:transparent;border:1px dashed var(--muted)">removed (blank)</span>`;
+  }
+  if (layer && !kinds) {
+    const f = FIELDS[layer.field];
+    $("ramp").style.background = `linear-gradient(90deg, ${f.stops.join(",")})`;
+    $("lgLo").textContent = `${f.lo}${f.unit ? " " + f.unit : ""}`;
+    $("lgHi").textContent = `${f.hi > 0 && !f.unit ? "+" : ""}${f.hi}${f.unit ? " " + f.unit : ""}`;
+  }
+  const empty = $("emptyNote");
+  const waiting = state.viewed && !layer && step !== "room" && step !== "grid";
+  empty.hidden = !!layer || (state.viewed && !waiting);
+  empty.textContent = waiting ? "Not reached yet: this step appears as the run gets to it." : "Showing the room's layout. Run CFD, then press Watch on a run to see it step by step. The estimate on the left updates as you edit.";
+  renderCards();
+  drawChart();
+  if (state.view === "3d") { $("view2d").hidden = true; $("view3d").hidden = false; draw3d(); }
+  else { $("view3d").hidden = true; $("view2d").hidden = false; draw2d(); }
+}
+
+/* ---------- steps ---------- */
+
+function stepState(step) {
+  const s = state.runStatus;
+  if (!s) return "pending";
+  const stage = s.stages.find((x) => x.name === step.stage);
+  if (s.state === "succeeded" || (stage && stage.finished_at)) return "done";
+  return stage ? "current" : "pending";
+}
+function stageSeconds(step) {
+  const stage = state.runStatus?.stages.find((x) => x.name === step.stage);
+  if (!stage) return "";
+  const end = stage.finished_at ? new Date(stage.finished_at) : new Date();
+  const seconds = Math.max(0, Math.round((end - new Date(stage.started_at)) / 1000));
+  return seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
+}
+function stepAvailable(key) {
+  const m = state.meshPreview;
+  if (key === "room") return true;
+  if (key === "grid" || key === "cells") return !!m;
+  if (key === "mesh") return !!m?.patches;
+  if (key === "solve") return state.snapshotIterations.length > 0 || !!state.history;
+  return !!state.slices;
+}
+
+function renderStepper() {
+  const shown = !!state.viewed;
+  $("stepper").hidden = !shown; $("stepInfo").hidden = !shown;
+  if (!shown) return;
+  $("stepper").innerHTML = STEPS.map((step, i) => `<button class="step ${stepState(step)}" data-step="${step.key}" aria-pressed="${state.step === step.key}" ${stepAvailable(step.key) ? "" : "disabled"}>
+      <span class="n">${i + 1} · ${step.stage}${stepState(step) !== "pending" ? " · " + stageSeconds(step) : ""}</span><b>${step.title}</b></button>`).join("");
+  $("stepInfo").innerHTML = stepInfo(state.step);
+}
+$("stepper").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-step]"); if (!b || b.disabled) return;
+  state.step = b.dataset.step;
+  state.follow = false; $("follow").checked = false;
+  drawScene();
+});
+
+function stepInfo(key) {
+  const m = state.meshPreview, room = state.viewedRoom || state.room, s = state.runStatus;
+  if (s && s.state === "failed") return `<p class="error">${escapeHtml(s.error || "The run failed.")}</p>`;
+  if (key === "room") {
+    const rows = (m?.sources || []).map((x) => `<tr><td>${escapeHtml(x.name)}</td><td>${x.kind}</td><td>${fmt(x.watts, 0)} W</td></tr>`).join("");
+    return `<p><b>The room and its loads.</b> The room file says where every diffuser, return, fan, obstacle and heat source is; the scenario sets the totals, spread over them. The heat balance puts the mixed room at ${fmt(m?.estimate_c ?? NaN)} °C, which sets the starting temperature and the heat through the external walls.</p>${rows ? `<table>${rows}</table>` : ""}`;
+  }
+  if (key === "grid") {
+    if (!m) return "<p>Waiting for the grid.</p>";
+    const [nx, ny, nz] = m.grid.counts;
+    return `<p><b>A uniform grid over the room's bounding box.</b> ${nx} × ${ny} × ${nz} = ${m.grid.cells.toLocaleString()} cubes of ${fmt(m.grid.spacing[0] * 100, 0)} cm. <code>blockMesh</code> builds it, numbering cells x first, then y, then z, so Python knows every cell's number from its position.</p>`;
+  }
+  if (key === "cells") {
+    if (!m) return "<p>Waiting for the cells.</p>";
+    return `<p><b>Which cells are air, and which carry sources.</b> ${m.air_cells.toLocaleString()} cells are air; ${m.removed_cells.toLocaleString()} are outside the footprint or inside obstacles and are removed. Each heat source is spread over the cells of its box (at least one), each external wall heats the layer of cells along it, and each fan holds the air in its disc at the speed that carries its flow${m.fans.length ? ` (${m.fans.map((f) => `${f.cells} cells at ${f.speed_m_s} m/s`).join(", ")})` : ""}.</p>`;
+  }
+  if (key === "mesh") {
+    if (!m?.patches) return "<p>Waiting for the mesh: <code>setsToZones</code>, <code>subsetMesh</code>, <code>topoSet</code> and <code>createPatch</code> are running.</p>";
+    const p = m.patches;
+    const openings = Object.entries(p).filter(([k]) => k.startsWith("supply") || k === "outlet").map(([k, v]) => `${k.replace("supply_", "supply ")}: ${v} faces`).join(" · ");
+    return `<p><b>The mesh and its openings.</b> <code>subsetMesh</code> keeps the air cells; faces next to removed cells become walls. <code>topoSet</code> and <code>createPatch</code> turn the wall, floor and ceiling faces under each diffuser and grille into openings: ${openings}. Walls: ${(p.floor || 0) + (p.ceiling || 0) + (p.walls || 0)} faces.</p>`;
+  }
+  if (key === "solve") {
+    const h = state.history, it = state.snapshot?.iteration;
+    const last = h ? h.iterations.length - 1 : -1;
+    const balance = h && last >= 0 ? `Outlet air ${fmt(h.outlet_c[last])} °C against ${fmt(h.estimate_c)} °C estimated; heat balance ${fmt(h.energy_error_pct[last], 1)}%.` : "";
+    return `<p><b>The solver.</b> Each SIMPLE iteration updates pressure, velocity, temperature and turbulence in every cell; heat sources ramp up over the first 300. ${it ? `Showing iteration ${it} of up to ${m?.max_iterations ?? "?"}.` : ""} ${balance} The run stops once the outlet temperature stays within ${h?.band_k ?? 0.5} K for ${h?.window ?? 400} iterations and the heat balances within 3%.</p>`;
+  }
+  return state.slices ? `<p><b>Comfort on the final result.</b> PMV and adjusted PMV are scored in every slice cell, with the room's mean radiant temperature. Pick a field and height below.</p>` : "<p>Waiting for the solver to finish.</p>";
+}
+
+/* ---------- iteration player and settling chart ---------- */
+
+function renderPlayer() {
+  const show = !!state.viewed && state.step === "solve" && state.snapshotIterations.length > 0;
+  $("player").hidden = !show;
+  if (!show) return;
+  const slider = $("snapSlider");
+  slider.max = String(state.snapshotIterations.length - 1);
+  slider.value = String(state.snapIndex);
+  $("snapLabel").textContent = `Iteration ${state.snapshotIterations[state.snapIndex]} · snapshot ${state.snapIndex + 1} of ${state.snapshotIterations.length}`;
+  $("playBtn").textContent = state.playing ? "⏸" : "▶";
+  const live = state.runStatus && ["queued", "running"].includes(state.runStatus.state);
+  $("followLabel").hidden = !live;
+}
+async function showSnapshot(index) {
+  state.snapIndex = Math.max(0, Math.min(index, state.snapshotIterations.length - 1));
+  await loadSnapshot();
+  drawScene();
+}
+$("snapSlider").addEventListener("input", (e) => { state.follow = false; $("follow").checked = false; showSnapshot(Number(e.target.value)); });
+$("follow").addEventListener("change", (e) => { state.follow = e.target.checked; if (state.follow) showSnapshot(state.snapshotIterations.length - 1); });
+$("playBtn").addEventListener("click", async () => {
+  state.playing = !state.playing; state.follow = false; $("follow").checked = false;
+  if (state.playing && state.snapIndex >= state.snapshotIterations.length - 1) state.snapIndex = -1;
+  while (state.playing && state.step === "solve") {
+    if (state.snapIndex >= state.snapshotIterations.length - 1) { state.playing = false; break; }
+    await showSnapshot(state.snapIndex + 1);
+    await new Promise((r) => setTimeout(r, 450));
+  }
+  renderPlayer();
+});
+
+function drawChart() {
+  const canvas = $("chart"), h = state.history;
+  const show = !!state.viewed && state.step === "solve" && h && h.iterations.length > 1;
+  canvas.hidden = !show;
+  if (!show) return;
+  const width = canvas.clientWidth || canvas.parentElement.clientWidth, height = 170, ratio = Math.min(devicePixelRatio, 2);
+  canvas.width = width * ratio; canvas.height = height * ratio;
+  const ctx = canvas.getContext("2d"); ctx.setTransform(ratio, 0, 0, ratio, 0, 0); ctx.clearRect(0, 0, width, height);
+  const style = getComputedStyle(document.documentElement);
+  const ink = style.getPropertyValue("--ink").trim(), muted = style.getPropertyValue("--muted").trim(), accent = style.getPropertyValue("--accent").trim(), line = style.getPropertyValue("--line").trim();
+  const left = 44, right = 12, top = 18, bottom = 24;
+  const xs = h.iterations, ys = h.outlet_c;
+  const xMax = Math.max(xs[xs.length - 1], 1);
+  const lo = Math.min(...ys, h.estimate_c) - 0.5, hi = Math.max(...ys, h.estimate_c) + 0.5;
+  const X = (x) => left + (x / xMax) * (width - left - right), Y = (y) => top + (1 - (y - lo) / (hi - lo)) * (height - top - bottom);
+  ctx.strokeStyle = line; ctx.lineWidth = 1; ctx.font = "11px system-ui"; ctx.fillStyle = muted;
+  for (let k = 0; k <= 4; k++) { const v = lo + ((hi - lo) * k) / 4; ctx.beginPath(); ctx.moveTo(left, Y(v)); ctx.lineTo(width - right, Y(v)); ctx.stroke(); ctx.fillText(`${v.toFixed(1)}°`, 4, Y(v) + 4); }
+  ctx.fillText("Outlet air temperature by iteration", left, 12);
+  ctx.fillText(`${xMax}`, width - right - 28, height - 6);
+  ctx.setLineDash([5, 4]); ctx.strokeStyle = muted; ctx.beginPath(); ctx.moveTo(left, Y(h.estimate_c)); ctx.lineTo(width - right, Y(h.estimate_c)); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillText(`estimate ${h.estimate_c.toFixed(1)} °C`, width - right - 110, Y(h.estimate_c) - 4);
+  ctx.strokeStyle = accent; ctx.lineWidth = 1.6; ctx.beginPath();
+  xs.forEach((x, i) => (i ? ctx.lineTo(X(x), Y(ys[i])) : ctx.moveTo(X(x), Y(ys[i])))); ctx.stroke();
+  const it = state.snapshot?.iteration;
+  if (it) { ctx.strokeStyle = ink; ctx.globalAlpha = 0.5; ctx.beginPath(); ctx.moveTo(X(it), top); ctx.lineTo(X(it), height - bottom); ctx.stroke(); ctx.globalAlpha = 1; }
+}
+
+function renderCards() {
+  const step = state.viewed ? state.step : "comfort";
+  if (step === "solve" && state.snapshot) {
+    const layer = layerFor(state.view === "section");
+    const speedLayer = state.view === "section" ? state.snapshot.section?.fields.speed : state.snapshot.plan[String(state.height)]?.speed;
+    const temps = (state.view === "section" ? state.snapshot.section?.fields.temp : state.snapshot.plan[String(state.height)]?.temp || []).filter((v) => v !== null);
+    const speeds = (speedLayer || []).filter((v) => v !== null);
+    const mean = temps.reduce((a, b) => a + b, 0) / (temps.length || 1);
+    const where = state.view === "section" ? "the section" : `${state.height} m`;
+    $("cards").innerHTML = [
+      [`Air at ${where}`, `${fmt(mean)} °C`, `${fmt(Math.min(...temps))}–${fmt(Math.max(...temps))}`],
+      ["Air speed", `${fmt(Math.max(...speeds), 2)} m/s max`, `mean ${fmt(speeds.reduce((a, b) => a + b, 0) / (speeds.length || 1), 2)}`],
+      ["Iteration", `${state.snapshot.iteration}`, `of up to ${state.meshPreview?.max_iterations ?? "?"}`],
+      ["Snapshot", `${state.snapIndex + 1} of ${state.snapshotIterations.length}`, layer ? "temperature and speed only" : ""],
+    ].map(([k, v, sub]) => `<div class="card"><span>${k}</span><b>${v}</b><span>${sub}</span></div>`).join("");
+    $("chips").innerHTML = "";
+    return;
+  }
+  if (step !== "comfort") { $("cards").innerHTML = ""; $("chips").innerHTML = ""; return; }
+  const s = state.summary;
+  if (!s) { $("cards").innerHTML = ""; $("chips").innerHTML = ""; return; }
+  const h = s.heights[String(state.height)] || s.occupied;
+  const where = state.view === "section" ? "occupied zone" : `${state.height} m`;
+  const block = state.view === "section" ? s.occupied : h;
+  const pmv = block.pmv_adjusted;
+  $("cards").innerHTML = [
+    [`Air at ${where}`, `${fmt(block.air_c.mean)} °C`, `${fmt(block.air_c.min)}–${fmt(block.air_c.max)}`],
+    ["Air speed", `${fmt(block.speed_m_s.max, 2)} m/s max`, `mean ${fmt(block.speed_m_s.mean, 2)}`],
+    ["PMV adjusted", fmt(pmv.mean, 2), `${fmt(pmv.min, 2)} to ${fmt(pmv.max, 2)} · plain ${fmt(block.pmv.mean, 2)}`],
+    ["Comfortable area", `${fmt(block.pct_pmv_adjusted_within_1, 0)}%`, `PMV within ±1 · ±0.5: ${fmt(block.pct_pmv_adjusted_within_0_5, 0)}%`],
+  ].map(([k, v, sub]) => `<div class="card"><span>${k}</span><b>${v}</b><span>${sub}</span></div>`).join("");
+  const energyOk = Math.abs(s.energy.error_pct) <= 5;
+  $("chips").innerHTML = [
+    `<span class="chip ${s.settled ? "ok" : "warn"}">${s.settled ? "Settled" : "Hit the iteration limit"} after ${s.iterations} iterations</span>`,
+    `<span class="chip ${energyOk ? "ok" : "warn"}">Energy balance ${s.energy.error_pct > 0 ? "+" : ""}${s.energy.error_pct}% (${kw(s.energy.removed_w)} removed, ${kw(s.energy.added_w)} added)</span>`,
+    `<span class="chip">Exhaust ${fmt(s.exhaust_c)} °C · radiant ${fmt(s.radiant_c)} °C</span>`,
+    `<span class="chip">${s.occupied.pct_above_target}% of occupied zone above 26 °C</span>`,
+  ].join("");
+}
+
+/* 3D view: z is up, to match the room's coordinates. */
+let three = null;
+function init3d() {
+  const host = $("view3d");
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  host.append(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 500);
+  camera.up.set(0, 0, 1);
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  scene.add(new THREE.AmbientLight(0xffffff, 1.6));
+  const sun = new THREE.DirectionalLight(0xffffff, 1.4); sun.position.set(10, -20, 30); scene.add(sun);
+  three = { renderer, scene, camera, controls, group: new THREE.Group(), framed: null };
+  scene.add(three.group);
+  (function loop() { requestAnimationFrame(loop); controls.update(); renderer.render(scene, camera); })();
+}
+function resize3d() {
+  if (!three) return;
+  const host = $("view3d");
+  const w = host.clientWidth, h = host.clientHeight;
+  three.renderer.setSize(w, h, false);
+  three.renderer.domElement.style.width = "100%"; three.renderer.domElement.style.height = "100%";
+  three.camera.aspect = w / h; three.camera.updateProjectionMatrix();
+}
+function cssColour(name) { return new THREE.Color(getComputedStyle(document.documentElement).getPropertyValue(name).trim() || "#888"); }
+
+function draw3d() {
+  if (!three) init3d();
+  resize3d();
+  const room = state.viewedRoom || state.room;
+  const g = three.group;
+  g.traverse((o) => { o.geometry?.dispose?.(); o.material?.map?.dispose?.(); o.material?.dispose?.(); });
+  g.clear();
+  const wall = cssColour("--wall");
+  const pts = room.footprint;
+  const H = room.height_m;
+  const outline = [];
+  pts.forEach((p, i) => { const q = pts[(i + 1) % pts.length]; outline.push(p[0], p[1], 0, q[0], q[1], 0, p[0], p[1], H, q[0], q[1], H, p[0], p[1], 0, p[0], p[1], H); });
+  const lines = new THREE.BufferGeometry(); lines.setAttribute("position", new THREE.Float32BufferAttribute(outline, 3));
+  g.add(new THREE.LineSegments(lines, new THREE.LineBasicMaterial({ color: wall })));
+  const shape = new THREE.Shape(pts.map((p) => new THREE.Vector2(p[0], p[1])));
+  const floor = new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshBasicMaterial({ color: wall, transparent: true, opacity: 0.12, side: THREE.DoubleSide }));
+  g.add(floor);
+  room.external_walls.forEach((w) => {
+    const a = pts[w.edge], b = pts[(w.edge + 1) % pts.length];
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const glass = new THREE.Mesh(new THREE.PlaneGeometry(len, H * Math.max(0.15, w.window_fraction)), new THREE.MeshBasicMaterial({ color: 0x7fb8ff, transparent: true, opacity: 0.25, side: THREE.DoubleSide }));
+    glass.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, H / 2);
+    glass.rotation.set(Math.PI / 2, 0, Math.atan2(b[1] - a[1], b[0] - a[0]));
+    g.add(glass);
+  });
+  const box = (item, colour, opacity, wire = false) => {
+    const size = item.size.map((s) => Math.max(s, 0.05));
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), new THREE.MeshStandardMaterial({ color: colour, transparent: opacity < 1, opacity, wireframe: wire }));
+    mesh.position.set(...item.centre); g.add(mesh);
+  };
+  room.obstacles.forEach((o) => box(o, 0x9aa3b2, 1));
+  room.supplies.forEach((s) => box(s, 0x1f6feb, 1));
+  room.returns.forEach((r) => box(r, 0x6b7280, 1));
+  room.people.forEach((p) => box(p, 0xe76f51, 0.12));
+  room.heat_sources.forEach((h) => box(h, h.kind === "lights" ? 0xe9c46a : 0x8e7dbe, h.kind === "lights" ? 0.08 : 0.35));
+  room.fans.forEach((f) => {
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(f.diameter_m / 2, f.diameter_m / 2, 0.08, 32), new THREE.MeshStandardMaterial({ color: 0x2a9d8f }));
+    disc.position.set(...f.centre);
+    disc.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(...f.direction).normalize());
+    g.add(disc);
+  });
+  addSlice3d(g);
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), H);
+  const key = `${room.id}|${span}`;
+  if (three.framed !== key) {
+    three.framed = key;
+    three.controls.target.set(cx, cy, H / 3);
+    three.camera.position.set(cx - span * 0.55, cy - span * 1.05, H + span * 0.75);
+  }
+  const shown = layerFor(false);
+  $("viewNote").textContent = shown ? `${shown.label} at ${state.height} m, and the section · drag to orbit, scroll to zoom` : "Drag to orbit · blue: supply · grey: return · teal: fans · red: people";
+}
+
+function addSlice3d(g) {
+  const flat = layerFor(false), section = layerFor(true);
+  const layer = flat || section;
+  if (!layer) return;
+  const [dx, dy, dz] = layer.grid.spacing, [x0, y0] = layer.grid.origin, nx = layer.nx;
+  const plane = (l, opacity) => {
+    const texture = new THREE.CanvasTexture(paint(l.values, l.nx, l.rows, l.colourOf, true));
+    texture.magFilter = THREE.NearestFilter; texture.colorSpace = THREE.SRGBColorSpace;
+    return new THREE.MeshBasicMaterial({ map: texture, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false });
+  };
+  if (flat) {
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(nx * dx, flat.rows * dy), plane(flat, 1));
+    mesh.position.set(x0 + (nx * dx) / 2, y0 + (flat.rows * dy) / 2, state.height);
+    g.add(mesh);
+  }
+  if (section) {
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(nx * dx, section.rows * dz), plane(section, 0.55));
+    mesh.position.set(x0 + (nx * dx) / 2, section.sectionY, (section.rows * dz) / 2);
+    mesh.rotation.x = Math.PI / 2;
+    g.add(mesh);
+  }
+}
+
+/* Top view and section: a canvas heatmap with the layout drawn over it. */
+function draw2d() {
+  const canvas = $("view2d");
+  const room = state.viewedRoom || state.room;
+  const pts = room.footprint;
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+  const section = state.view === "section";
+  const W = maxX - minX, D = section ? room.height_m : maxY - minY;
+  const cssWidth = canvas.parentElement.clientWidth;
+  const pad = 24, scale = (cssWidth - 2 * pad) / W;
+  const cssHeight = Math.min(D * scale + 2 * pad + 18, section ? 9999 : 9999);
+  const ratio = Math.min(devicePixelRatio, 2);
+  canvas.width = cssWidth * ratio; canvas.height = cssHeight * ratio; canvas.style.height = `${cssHeight}px`;
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.clearRect(0, 0, cssWidth, cssHeight);
+  const X = (x) => pad + (x - minX) * scale;
+  const Y = (y) => pad + (D - (y - (section ? 0 : minY))) * scale;
+  const style = getComputedStyle(document.documentElement);
+  const ink = style.getPropertyValue("--ink").trim(), wall = style.getPropertyValue("--wall").trim(), muted = style.getPropertyValue("--muted").trim();
+  const layer = layerFor(section);
+  if (layer) {
+    const nx = layer.nx, rows = layer.rows, [dx, dy, dz] = layer.grid.spacing, [x0, y0] = layer.grid.origin;
+    const img = paint(layer.values, nx, rows, layer.colourOf, true);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(img, X(x0), Y(section ? rows * dz : y0 + rows * dy), nx * dx * scale, rows * (section ? dz : dy) * scale);
+    if ($("arrows").checked && layer.ux && layer.uv) {
+      const stepCells = Math.max(1, Math.round(0.6 / dx));
+      ctx.strokeStyle = ink; ctx.globalAlpha = 0.55; ctx.lineWidth = 1;
+      for (let j = Math.floor(stepCells / 2); j < rows; j += stepCells) for (let i = Math.floor(stepCells / 2); i < nx; i += stepCells) {
+        const a = layer.ux[j * nx + i], b = layer.uv[j * nx + i];
+        if (a === null || b === null) continue;
+        const speed = Math.hypot(a, b); if (speed < 0.03) continue;
+        const len = Math.min(1, speed / 1.5) * stepCells * dx * scale * 0.9;
+        const cx = X(x0 + (i + 0.5) * dx), cy = section ? Y((j + 0.5) * dz) : Y(y0 + (j + 0.5) * dy);
+        const ex = cx + (a / speed) * len, ey = cy - (b / speed) * len;
+        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(ex, ey);
+        const ang = Math.atan2(ey - cy, ex - cx);
+        ctx.lineTo(ex - 4 * Math.cos(ang - 0.5), ey - 4 * Math.sin(ang - 0.5));
+        ctx.moveTo(ex, ey); ctx.lineTo(ex - 4 * Math.cos(ang + 0.5), ey - 4 * Math.sin(ang + 0.5));
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
+  }
+  const m = state.meshPreview;
+  if (state.viewed && state.step === "grid" && m) {
+    const [nx, ny, nz] = m.grid.counts, [dx, dy, dz] = m.grid.spacing, [x0, y0] = m.grid.origin;
+    const rows = section ? nz : ny, dr = section ? dz : dy, r0 = section ? 0 : y0;
+    ctx.strokeStyle = muted; ctx.globalAlpha = 0.45; ctx.lineWidth = 0.6; ctx.beginPath();
+    for (let i = 0; i <= nx; i++) { ctx.moveTo(X(x0 + i * dx), Y(r0)); ctx.lineTo(X(x0 + i * dx), Y(r0 + rows * dr)); }
+    for (let j = 0; j <= rows; j++) { ctx.moveTo(X(x0), Y(r0 + j * dr)); ctx.lineTo(X(x0 + nx * dx), Y(r0 + j * dr)); }
+    ctx.stroke(); ctx.globalAlpha = 1;
+  }
+  const s = layer;
+  ctx.lineWidth = 1.5; ctx.strokeStyle = wall;
+  if (section) {
+    ctx.strokeRect(X(minX), Y(room.height_m), W * scale, room.height_m * scale);
+    const y = layerFor(true)?.sectionY ?? state.meshPreview?.section_y ?? room.supplies[0].centre[1];
+    const near = (item, reach) => Math.abs(item.centre[1] - y) <= item.size[1] / 2 + reach;
+    const rect = (item, fill) => { ctx.fillStyle = fill; ctx.fillRect(X(item.centre[0] - item.size[0] / 2), Y(item.centre[2] + item.size[2] / 2), Math.max(2, item.size[0] * scale), Math.max(3, item.size[2] * scale)); };
+    room.obstacles.filter((o) => near(o, 0.1)).forEach((o) => rect(o, muted));
+    room.supplies.filter((o) => near(o, 0.4)).forEach((o) => rect(o, "#1f6feb"));
+    room.returns.filter((o) => near(o, 0.4)).forEach((o) => rect(o, "#6b7280"));
+    room.fans.filter((f) => Math.abs(f.centre[1] - y) < f.diameter_m + 0.5).forEach((f) => { ctx.fillStyle = "#2a9d8f"; ctx.fillRect(X(f.centre[0] - f.diameter_m / 2), Y(f.centre[2]) - 2, f.diameter_m * scale, 4); });
+    ctx.fillStyle = muted; ctx.font = "11px system-ui"; ctx.fillText(`Vertical section at y = ${fmt(y, 2)} m, through the first supply`, pad, cssHeight - 6);
+  } else {
+    ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(X(p[0]), Y(p[1])) : ctx.moveTo(X(p[0]), Y(p[1])))); ctx.closePath(); ctx.stroke();
+    room.external_walls.forEach((w) => { const a = pts[w.edge], b = pts[(w.edge + 1) % pts.length]; ctx.strokeStyle = "#7fb8ff"; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(X(a[0]), Y(a[1])); ctx.lineTo(X(b[0]), Y(b[1])); ctx.stroke(); });
+    const rect = (item, stroke, fill) => { const x = X(item.centre[0] - item.size[0] / 2), y = Y(item.centre[1] + item.size[1] / 2), w = Math.max(3, item.size[0] * scale), h = Math.max(3, item.size[1] * scale); if (fill) { ctx.fillStyle = fill; ctx.fillRect(x, y, w, h); } ctx.strokeStyle = stroke; ctx.lineWidth = state.viewed && state.step === "mesh" && fill === stroke ? 4 : 1.2; ctx.strokeRect(x, y, w, h); };
+    ctx.setLineDash([4, 3]); room.people.forEach((p) => rect(p, "#e76f51")); ctx.setLineDash([]);
+    room.obstacles.forEach((o) => rect(o, muted, s ? null : muted + "55"));
+    room.supplies.forEach((o) => rect(o, "#1f6feb", "#1f6feb"));
+    room.returns.forEach((o) => rect(o, "#6b7280", "#6b7280"));
+    room.fans.forEach((f) => { ctx.strokeStyle = "#2a9d8f"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(X(f.centre[0]), Y(f.centre[1]), Math.max(5, (f.diameter_m / 2) * scale), 0, 7); ctx.stroke(); });
+    ctx.fillStyle = muted; ctx.font = "11px system-ui";
+    ctx.fillText(s ? `${s.label} at ${state.height} m · blue edge: external wall` : "Layout · blue: supply · grey: return · teal: fans · dashed: people", pad, cssHeight - 6);
+  }
+  $("viewNote").textContent = "";
+}
+
+/* ---------- helpers ---------- */
+
+function polygonArea(p) { let a = 0; for (let i = 0; i < p.length; i++) { const q = p[(i + 1) % p.length]; a += p[i][0] * q[1] - q[0] * p[i][1]; } return Math.abs(a) / 2; }
+function escapeHtml(text) { return String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]); }
+function safeGet(key) { try { return localStorage.getItem(`hcs.${key}`); } catch { return null; } }
+function safeSet(key, value) { try { localStorage.setItem(`hcs.${key}`, value); } catch {} }
+
+/* A link like #run=ID&view=top&field=pmv_adjusted&height=1.2 opens that run. */
+function readHash() {
+  const params = new URLSearchParams(location.hash.slice(1));
+  if (params.get("view") in { "3d": 1, top: 1, section: 1 }) state.view = params.get("view");
+  if (params.get("field") in FIELDS) state.field = params.get("field");
+  if (params.get("height")) state.height = Number(params.get("height"));
+  if (STEPS.some((s) => s.key === params.get("step"))) state.requestedStep = params.get("step");
+  return params.get("run");
+}
+function writeHash() {
+  const params = new URLSearchParams({ view: state.view, field: state.field, height: state.height });
+  if (state.viewed) { params.set("run", state.viewed); params.set("step", state.step); }
+  history.replaceState(null, "", `#${params}`);
+}
+
+const linkedRun = readHash();
+loadRooms()
+  .then(async () => {
+    if (linkedRun) await viewRun(linkedRun).catch(() => banner(`Run ${linkedRun} isn't available.`));
+    drawScene();
+    await refreshRuns();
+  })
+  .catch((error) => banner(`Couldn't load the rooms: ${error.message}`));
+</script>
+</body>
+</html>

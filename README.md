@@ -1,0 +1,281 @@
+# Hybrid cooling simulation
+
+This demo simulates how a room is cooled by supply air diffusers and fans, and how comfortable
+people in it feel. Pick a room, change the scenario (supply air, fans, people, lights, weather),
+and you get:
+
+- an instant estimate of the room's temperature and comfort, as you type;
+- a full CFD (computational fluid dynamics) run on request: temperature, air speed and PMV
+  comfort on slices through the room, in 3D, from above and as a vertical section.
+
+It runs OpenFOAM in one container, on your laptop or on one EC2 instance. How the simulation
+works is in [How the simulation works](how-it-works.md). Where this project came from, and how it
+could join the EngDevt DT console, is in [Notes on the original repository](repo-notes.md). The plan it
+was built from is in [plans/](plans/hybrid-cooling-simulation/README.md).
+
+## Before you begin
+
+1. Install Docker Desktop and give it at least 4 CPUs and 8 GB of memory (**Settings** >
+   **Resources**). More CPUs make CFD runs faster.
+2. To run the tests or change the code, install [uv](https://docs.astral.sh/uv/).
+3. To deploy to AWS, install the AWS CLI, its
+   [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html)
+   and Terraform 1.6 or later.
+4. From the repository root, copy the settings file:
+
+   ```bash
+   cp .env.example .env
+   ```
+
+   | Variable | Default | What it sets |
+   | --- | --- | --- |
+   | `SIMULATION_MAX_CORES` | every core Docker gives the container | Most MPI ranks per CFD run; a run uses at most one per 2,000 cells |
+   | `SIMULATION_PORT` | `8090` | Port the page listens on, on `127.0.0.1` only |
+   | `AWS_PROFILE`, `AWS_REGION` | none, `ap-southeast-1` | Used by the AWS steps only |
+
+## Run it on your laptop
+
+1. Build and start the container from the repository root. The first build downloads the
+   OpenFOAM image, about 1 GB.
+
+   ```bash
+   docker compose up --build -d
+   ```
+
+2. Open <http://127.0.0.1:8090>.
+3. Stop it when you're done. Runs are kept in `runs/` for next time.
+
+   ```bash
+   docker compose down
+   ```
+
+The OpenFOAM image is built for both arm64 (Apple silicon) and x86-64, so it runs natively on
+either.
+
+## Use the page
+
+1. Pick a room from **Room**. Its description, size and devices show on the left, and the 3D view
+   shows its layout: blue supply diffusers, grey returns, teal fans, red people zones.
+2. Change the **Scenario** fields. The **Instant estimate** updates as you type: the room
+   temperature if the air were perfectly mixed, PMV in still air and near the fans, the cooling
+   capacity left, and where the heat comes from.
+3. Pick a mesh (**Coarse**, **Medium** or **Fine**) and press **Run CFD**. The run is queued and
+   shows its stage and progress under **Runs**. One run goes at a time.
+4. Press **Watch** on the run. The form switches to that run's room and scenario, and the view
+   follows the run step by step (see [Watch a run in steps](#watch-a-run-in-steps)); a finished
+   run opens at its final result.
+5. Explore the results:
+   - **3D**, **Top view** or **Section** (a vertical cut through the first supply diffuser).
+   - **Temperature**, **Air speed**, **PMV** or **PMV adjusted** (PMV with the ASHRAE 55
+     correction for moving air, which is the fairer score near fans).
+   - The height of the slice: 0.6 m (seated), 1.2 m (seated head), 1.8 m (standing head) or
+     2.5 m.
+   - **Arrows** shows the air's direction on the top view and section.
+6. Read the cards and chips under the view: the air temperature and speed at that height, the
+   share of the area where PMV is within ±1, whether the run settled, and whether the heat the
+   supply removed matches the heat put in.
+
+The address bar keeps the run, step, view, field and height, so you can send someone a link to
+exactly what you're looking at.
+
+## Watch a run in steps
+
+Every run can be followed through the six stages of the method, while it runs or afterwards.
+
+1. Start a run, then press **Watch** on it under **Runs**. Every run has **Watch**: a run that is
+   going is followed live, and a finished, stopped or failed run shows the steps it reached.
+2. The stepper above the view shows the six steps. A tick marks a finished stage, a dot the stage
+   in progress, and each shows how long it took. Click a step to see it:
+
+   | Step | What you see |
+   | --- | --- |
+   | **Room and loads** | The layout, and every heat source with its watts for this scenario |
+   | **Grid** | The uniform grid of cubes over the room, drawn over the top view or section |
+   | **Air cells and sources** | Which cells are air, removed, or carry people, lights, equipment, wall heat or a fan |
+   | **Mesh and openings** | The supply and return openings, and how many faces each became |
+   | **Solve** | Temperature and air speed every few hundred iterations, and the outlet temperature settling |
+   | **Comfort** | The final result with PMV and adjusted PMV |
+
+3. In **Solve**, press ▶ to play the snapshots, or drag the slider to step through them. While the
+   run is going, **Follow the run** keeps the view on the newest snapshot; untick it to look back.
+   The chart below shows the outlet air temperature by iteration against the estimate (dashed),
+   with a line at the snapshot on screen.
+
+Snapshots hold temperature and air speed only: comfort is scored once, on the final result. A
+coarse run keeps about 25 to 40 snapshots, under 1 MB.
+
+How long a run takes, with 8 cores on an Apple M-series laptop (measured on 2026-11-12):
+
+| Room | Coarse (25 cm) | Medium (15 cm) |
+| --- | --- | --- |
+| Meeting room, 4,440 cells | 15 s | not measured |
+| Office, 17,832 cells | 1 to 2.5 min | 7 min |
+| Gate holdroom, 129,264 cells | 6 to 9 min | not measured |
+
+[How the simulation works](how-it-works.md#validation) has every room's results.
+
+A fine mesh has about 15 times the cells of a coarse one and takes about 20 to 40 times as long.
+Use coarse for live demos and fine on the EC2 instance.
+
+## Run a room from the command line
+
+To run a simulation without the page, for example to prepare fine runs before a demo:
+
+```bash
+docker compose exec simulation simulate office-level-6 --mesh fine --cores 8
+```
+
+`simulate` takes a room id from `rooms/` or a path to a room file inside the container, and
+prints the run's summary when it finishes. The run also appears on the page.
+
+## Add a room
+
+Each room is one JSON file. Put it in `rooms/` to add it to the library (the folder is mounted
+into the container, so restart the page to see it), or press **Load room file…** on the page to
+try it without saving it. **Download room** saves the room you're looking at, so the easiest
+start is to download a library room and edit it.
+
+Coordinates are metres. `x` and `y` are on the floor, from a corner of the footprint, and `z` is
+up from the floor. Every object is a box given by its `centre` and `size`; give a diffuser or
+grille a size of 0 in the direction it faces, and put its centre on the surface.
+
+| Field | What it is |
+| --- | --- |
+| `id`, `name`, `description` | Unique id (the file name without `.json`), and what the page shows |
+| `footprint` | The floor outline, as `[x, y]` corners in order; any shape that doesn't cross itself |
+| `height_m` | Floor to ceiling |
+| `supplies` | Diffusers: `centre`, `size`, `flow_m3_h`, `temperature_c`, `throw` (`radial` for a 4-way ceiling diffuser, `straight` for a jet or wall grille) |
+| `returns` | Return or exhaust grilles: `centre`, `size`; at least one |
+| `fans` | `centre`, `diameter_m`, `flow_m3_h`, `direction` (default straight down `[0, 0, -1]`), `power_w` |
+| `obstacles` | Solid blocks air can't pass: tables, counters, columns |
+| `people` | Zones people are spread over: `centre`, `size`, `count` |
+| `heat_sources` | `kind` (`lights` or `equipment`), `centre`, `size`, `watts` |
+| `external_walls` | Footprint edges facing outdoors: `edge` (edge from corner `edge` to the next), `u_value`, `window_fraction`, `window_u_value`, `solar_w` |
+| `outdoor_c`, `rh_pct`, `met`, `clo` | Outdoor temperature, humidity, activity and clothing |
+
+Supplies and returns must sit on the floor, a wall or the ceiling, or the run stops and says
+which one. The page rejects a file that doesn't validate and shows why.
+
+## Deploy to AWS
+
+The deployment is one EC2 instance (`c7g.4xlarge`: Graviton, 16 vCPU, 32 GB) and one ECR
+repository, made by the Terraform in `deploy/`. The instance has no open ports: you reach the page
+through an SSM port forward, so only people with access to the AWS account can see it.
+
+### Before you begin
+
+1. Sign in to the AWS account with the CLI, and set the profile and region:
+
+   ```bash
+   export AWS_PROFILE=PROFILE_NAME
+   export AWS_REGION=ap-southeast-1
+   ```
+
+2. Check that the account has a default VPC in that region:
+
+   ```bash
+   aws ec2 describe-vpcs --filters Name=is-default,Values=true --query 'Vpcs[].VpcId'
+   ```
+
+### Create the instance and push the image
+
+1. Create the instance and repository. The Terraform state stays in `deploy/` on your machine;
+   keep it until you tear down.
+
+   ```bash
+   cd deploy
+   terraform init
+   terraform apply -var "region=$AWS_REGION"
+   ```
+
+2. Save the outputs for the next steps:
+
+   ```bash
+   INSTANCE_ID=$(terraform output -raw instance_id)
+   REPOSITORY=$(terraform output -raw ecr_repository_url)
+   cd ..
+   ```
+
+3. Build the image for arm64 and push it. On an Apple-silicon Mac the image is arm64 already; on
+   an x86-64 machine `--platform` cross-builds it, which is slower.
+
+   ```bash
+   aws ecr get-login-password | docker login --username AWS --password-stdin "${REPOSITORY%%/*}"
+   docker build --platform linux/arm64 -t "$REPOSITORY:latest" .
+   docker push "$REPOSITORY:latest"
+   ```
+
+4. Start the app on the instance. Wait 2 minutes after the first `apply` so that Docker is
+   installed, then run:
+
+   ```bash
+   aws ssm send-command --instance-ids "$INSTANCE_ID" \
+     --document-name AWS-RunShellScript \
+     --parameters 'commands=["/opt/simulation/start.sh"]'
+   ```
+
+5. Open the port forward and leave it running:
+
+   ```bash
+   aws ssm start-session --target "$INSTANCE_ID" \
+     --document-name AWS-StartPortForwardingSession \
+     --parameters '{"portNumber":["8090"],"localPortNumber":["8090"]}'
+   ```
+
+6. Open <http://127.0.0.1:8090>.
+
+To ship a code change, repeat steps 3 and 4. Runs on the instance are kept in
+`/opt/simulation/runs`.
+
+### Stop and start between demos
+
+A stopped instance costs only its disk, about USD 5 a month. A running `c7g.4xlarge` costs about
+USD 0.70 an hour in Singapore at on-demand prices (estimate; check the AWS price list).
+
+```bash
+aws ec2 stop-instances --instance-ids "$INSTANCE_ID"
+aws ec2 start-instances --instance-ids "$INSTANCE_ID"
+```
+
+The app restarts with the instance. Open the port forward again after a start.
+
+### Tear down
+
+This deletes the instance, its runs, the repository and its images:
+
+```bash
+cd deploy
+terraform destroy -var "region=$AWS_REGION"
+```
+
+## Test and lint
+
+The tests need no OpenFOAM and no stores:
+
+```bash
+uv sync
+uv run pytest
+./lint.sh
+```
+
+One end-to-end test solves a small sealed room in OpenFOAM and checks that its exhaust
+temperature matches the heat put in. It runs inside the container:
+
+```bash
+docker compose run --rm -v "$PWD/tests:/app/tests" simulation sh -c \
+  'cd /app && uv run --no-sync --with pytest python -m pytest -m openfoam tests/case/test_openfoam_smoke.py'
+```
+
+The image has no test dependencies, so `uv` adds pytest for this run.
+
+## Troubleshooting
+
+| What you see | What to do |
+| --- | --- |
+| `http://localhost:8090` shows a different app | Another program uses port 8090. Open `http://127.0.0.1:8090`, or set `SIMULATION_PORT` in `.env` and restart. |
+| **Can't reach the simulation server** | Start the container: `docker compose up -d`. Check `docker compose logs simulation`. |
+| A run fails with "doesn't touch a wall, floor or ceiling" | Move that supply or return so its centre is on a surface, with a size of 0 in that direction. |
+| A run fails in the solver | Press **Log** on the run. A floating point exception usually means a very strong heat source in a few cells; spread it over a bigger box. |
+| **Hit the iteration limit** chip | The flow kept moving: the results are a snapshot. Trust them if the energy balance is within about 5%. |
+| Docker runs out of memory | Fine meshes of big rooms need several GB: give Docker more memory, or use a medium or coarse mesh. |
+| A run stays queued | Another run is going. Stop it, or wait; one run goes at a time so it gets every core. |

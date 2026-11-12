@@ -1,0 +1,275 @@
+# How the simulation works
+
+This page explains how the demo turns a room into temperatures, air speeds and comfort scores. It
+covers the instant estimate, the CFD run, how comfort is scored, how a run is checked, and what
+the model leaves out. To run the demo, see the [README](README.md).
+
+There are two calculations:
+
+- **The instant estimate** treats the room as one well-mixed volume of air. It runs in
+  milliseconds on every change to the form, and says whether the cooling can cope.
+- **The CFD run** splits the room into thousands of cells and solves for the air's velocity and
+  temperature in each. It shows where it is warm, cold or draughty, which the estimate can't.
+
+```mermaid
+flowchart LR
+    R["Room JSON<br/>geometry, devices,<br/>heat sources"] --> L["Resolve loads<br/>(scenario totals<br/>spread over objects)"]
+    S["Scenario<br/>(the form)"] --> L
+    L --> E["Instant estimate<br/>heat balance + PMV"]
+    L --> G["Grid and cell zones<br/>(Python)"]
+    G --> M["Mesh<br/>blockMesh, subsetMesh,<br/>topoSet, createPatch"]
+    M --> F["Solve<br/>buoyantBoussinesqSimpleFoam<br/>on N cores"]
+    F --> P["Slices, comfort,<br/>summary"]
+    P --> V["Viewer<br/>3D, top view, section"]
+```
+
+The page's **Watch** view follows a run through the same stages: **Room and loads** is
+[the room and the scenario](#the-room-and-the-scenario), **Grid**, **Air cells and sources** and
+**Mesh and openings** are [the mesh](#the-mesh), **Solve** is [settling](#settling), and
+**Comfort** is [results](#results).
+
+## The room and the scenario
+
+A room file describes what is fixed: the footprint, the height, where each diffuser, return,
+fan, obstacle, group of people and heat source is, and which walls face outdoors. The scenario
+holds what you can change: the total supply flow and temperature, how many fans run and how
+hard, how many people, how many watts of lights and equipment, and the weather and clothing.
+
+`simulation/loads.py` applies the scenario to the room. Totals are spread over the room's objects
+in proportion to their own values: doubling the supply flow doubles every diffuser's flow, and
+60 people in a room drawn with groups of 10 and 30 become groups of 15 and 45. The first
+`fans_on` fans run, each at the scenario's flow per fan. Each external wall gets a conductance in
+W/K from its opaque and glazed areas:
+
+```text
+G = (A_wall - A_glass) × U_wall + A_glass × U_glass
+```
+
+## The instant estimate
+
+### Heat balance
+
+In a well-mixed room, air leaves at room temperature, so the supply removes heat at a rate of
+`ρ · cp · Q · (T_room - T_supply)`, where `ρ = 1.2 kg/m³`, `cp = 1006 J/kg·K` and `Q` is the
+supply flow in m³/s. In steady state that equals the heat coming in: people, lights,
+equipment, fan motors, the envelope `G · (T_out - T_room)`, and sun through the glass. Solving
+for the room temperature gives:
+
+```text
+            ρ·cp·Q·T_supply + G·T_out + internal gains + solar
+T_room  =  ---------------------------------------------------
+                          ρ·cp·Q + G
+```
+
+The capacity to hold 26 °C is `ρ · cp · Q · (26 - T_supply)`. The spare capacity is that, minus
+the heat that would come in at 26 °C. People give off 75 W of sensible heat each by default (ASHRAE,
+seated office work); the scenario can change it.
+
+### Mean radiant temperature
+
+People also exchange heat by radiation with the room's surfaces. The inside surface of an
+external wall or window sits between the air and outdoors:
+
+```text
+T_surface = T_air + (U / h_i) × (T_out - T_air),   h_i = 7.7 W/m²K (ISO 6946)
+```
+
+Internal surfaces sit at the air temperature. The mean radiant temperature is the area-weighted
+mean over the floor, ceiling and walls. Weighting by area instead of by view factor is a
+simplification: it gives one value for the room rather than one per seat.
+
+### Comfort at the mean condition
+
+The estimate scores comfort (below) at the room temperature twice: in still air (0.1 m/s), and
+near fans at a typical 0.8 m/s. Its verdict follows from those:
+
+| Condition | Verdict |
+| --- | --- |
+| Room above 26 °C | Too warm: the supply can't hold 26 °C |
+| PMV below -1 | Too cool: reduce the supply air |
+| PMV -1 to -0.5 | Cool: the supply air could be reduced |
+| PMV -0.5 to 0.5 | Comfortable |
+| PMV 0.5 to 1 | Slightly warm |
+| PMV above 1 | Too warm for comfort |
+
+## Comfort: PMV and adjusted PMV
+
+PMV (predicted mean vote, ISO 7730) predicts how a large group would rate the thermal
+environment on a 7-point scale from -3 (cold) through 0 (neutral) to +3 (hot). It comes from a
+heat balance of the human body using six inputs: air temperature, mean radiant temperature, air
+speed, humidity, activity (met) and clothing (clo). PPD, the predicted percentage dissatisfied,
+follows from PMV: 5% at PMV 0, about 26% at ±1. ISO 7730 category B, the usual office target, is
+PMV within ±0.5; most consultants accept ±1.
+
+The demo shows two versions:
+
+- **PMV** is ISO 7730 at the local air speed. This is what most CFD comfort studies report.
+- **PMV adjusted** follows ASHRAE 55 for air moving faster than 0.1 m/s. Plain PMV overstates how
+  cold moving air feels. ASHRAE 55 instead works out the *cooling effect*: how many degrees
+  cooler still air would have to be to feel the same, using the SET (standard effective
+  temperature) model. It subtracts that from the air and radiant temperatures and scores PMV in
+  still air.
+
+Air speed is converted to speed relative to the body first: `v + 0.3 × (met - 1)`. Both
+calculations use [pythermalcomfort](https://pythermalcomfort.readthedocs.io/), checked against
+the ISO 7730 Annex D table in the tests.
+
+## The CFD run
+
+### The equations
+
+The solver is OpenFOAM's `buoyantBoussinesqSimpleFoam`. It treats air as incompressible except
+for buoyancy, where density falls in proportion to temperature (the Boussinesq approximation,
+`β = 3.4 × 10⁻³ 1/K`). It solves for a steady state, with these equations in every cell:
+
+- **Continuity:** what flows into a cell flows out.
+- **Momentum:** the air's velocity responds to pressure, viscous and turbulent stresses, and
+  buoyancy `g · β · (T - T_ref)`.
+- **Energy:** temperature is carried by the flow, spread by turbulent mixing, and raised by heat
+  sources.
+- **Turbulence:** the RNG k-ε model, which suits mixed natural and forced convection indoors, with
+  wall functions at surfaces.
+
+SIMPLE iterations update pressure, velocity, temperature and turbulence in turn until they stop
+changing.
+
+### The mesh
+
+The mesh is a uniform grid of cubes over the room's bounding box: 25 cm (coarse), 15 cm (medium)
+or 10 cm (fine). Python decides which cells are air and which carry sources, then OpenFOAM's
+tools turn that into the mesh:
+
+1. `blockMesh` builds the grid. Its cells are numbered with x fastest, then y, then z, so Python
+   knows every cell's number from its position.
+2. Python picks the air cells (inside the footprint, outside obstacles) and the cells of every
+   source zone, and writes them as cell sets. A source smaller than a cell grows to one cell, so
+   none is lost.
+3. `setsToZones` turns the sets into zones. `subsetMesh` keeps only the air cells; the faces
+   that were next to removed cells become walls, so an L-shaped room or a table is cut out of the
+   grid in steps of one cell.
+4. `topoSet` picks the wall, floor and ceiling faces inside each diffuser's and grille's
+   rectangle, and `createPatch` makes them inlet and outlet patches.
+
+The grid's steps mean a slanted wall becomes a staircase, and anything smaller than a cell is
+represented by one cell.
+
+### Boundary conditions and sources
+
+| Item | How it is modelled |
+| --- | --- |
+| Walls, floor, ceiling | No slip; no heat flux through them (envelope heat is a source, below) |
+| Radial ceiling diffuser | `cylindricalInletVelocity`: downward speed `Q / A` so the flow is exact, and 2.5 times that outward, so air spreads along the ceiling |
+| Straight supply | `flowRateInletVelocity`: the flow normal to the face |
+| Supply temperature | Fixed at the scenario's supply temperature |
+| Returns | Fixed pressure; air leaves at whatever temperature reaches them |
+| People, lights, equipment, fan motors | Heat sources spread over the cells of their box: `Q / (ρ · cp)` K·m³/s |
+| External walls | A heat source in the layer of cells along the wall, sized from the heat balance's room temperature (below) |
+| Fans | The velocity in the fan's disc of cells is held at the speed that carries its rated flow: `Q / A_disc`, in its direction |
+
+Two of these are simplifications chosen for stability:
+
+- **Fans** hold a velocity instead of adding a force. A small fan's thrust, put on a few coarse
+  cells, made the solver diverge; holding the velocity carries the rated flow at any cell size.
+- **External walls** put their heat into the air next to them instead of through a wall boundary
+  condition. The wall gain uses the room temperature from the heat balance, so it is fixed
+  before the run rather than responding to the air next to each wall.
+
+### Settling
+
+Buoyant room flows rarely reach SIMPLE's residual targets: warm plumes wobble a little forever.
+So the run watches the flow-weighted outlet temperature every 10 iterations, and stops once,
+after at least 1,500 iterations:
+
+- the outlet temperature has stayed within 0.5 K over the last 400 iterations; and
+- the heat the supply removes, `ρ · cp · Q · (T_exhaust - T_supply)`, matches the heat put in
+  within 3%.
+
+Otherwise it stops at 5,000 (coarse), 6,000 (medium) or 8,000 (fine) iterations and reports that
+it hit the limit. The results are then the last iteration's fields, a snapshot of a slowly moving
+flow.
+
+Every `max(50, iterations ÷ 40)` iterations, an OpenFOAM `probes` function records the
+temperature and velocity at the centre of every air cell in the viewer's slices. The run turns
+each record into a snapshot, which is how the page plays the solve back. Probing only the slice
+cells keeps this small: about 6,000 cells for the office on the coarse mesh.
+
+Two things keep the first iterations stable while warm plumes start moving still air: low
+under-relaxation (pressure 0.3, velocity 0.3, temperature 0.5), and heat sources that ramp from
+zero to full over the first 300 iterations. Without the ramp, 12 kW of consoles in a thin layer of
+cells diverged within 25 iterations.
+
+The run is split across MPI ranks, at most one per 2,000 cells: below that, ranks spend more time
+exchanging data than solving.
+
+### Results
+
+After the solve, Python reads the temperature and velocity in every air cell and:
+
+1. cuts horizontal slices at 0.6, 1.2, 1.8 and 2.5 m, and a vertical section through the first
+   supply diffuser, each on the mesh's own grid;
+2. scores PMV and adjusted PMV in every slice cell, with one mean radiant temperature for the
+   room from the CFD's mean air temperature in the occupied zone;
+3. writes `slices.json.gz` for the viewer and `summary.json`: minimum, mean and maximum air
+   temperature, speed and PMV per height and over the occupied zone (0.1 to 1.8 m), the share of
+   the area with PMV within ±0.5 and ±1, the share above 26 °C, the exhaust temperature and the
+   energy balance.
+
+## Checking a run
+
+Every run checks itself. All heat enters as known sources and leaves only in the exhaust air, so
+the heat the supply removes must equal the heat put in. A run within about 5% has carried heat
+correctly; a bigger error means it stopped before the temperature field had settled.
+
+### Validation
+
+Every library room on the coarse mesh, and the office on the medium mesh, with the default
+scenario. Measured on 2026-11-12 on an Apple M-series laptop with 8 cores for Docker. The laptop
+was busy with other work at the time (load average 10 to 50), so times are upper bounds; the
+office ran in 54 s on 8 cores when it was idle.
+
+| Room | Air cells | Ranks | Iterations | Time | Exhaust | Estimate | Energy balance | Settled |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Meeting room | 4,440 | 1 | 1,962 | 16 s | 22.8 °C | 23.0 °C | -2.7% | yes |
+| Office, Level 6 Room 1 | 17,832 | 3 | 4,299 | 2.4 min | 22.1 °C | 22.3 °C | -3.0% | yes |
+| L-shaped lounge | 22,528 | 4 | 2,819 | 2.3 min | 21.9 °C | 22.1 °C | -2.8% | yes |
+| Control room | 36,768 | 7 | 4,065 | 1.9 min | 21.4 °C | 21.5 °C | -2.2% | yes |
+| Gate holdroom | 129,264 | 8 | 3,134 | 6.4 min | 21.7 °C | 21.9 °C | -3.0% | yes |
+| Office, medium mesh | 83,840 | 8 | 6,000 | 7.0 min | 22.1 °C | 22.3 °C | -3.4% | no |
+
+Every exhaust temperature is within 0.3 K of the heat balance's estimate, and every run carries
+its heat to within 3.4%.
+
+The coarse and medium office runs agree on what matters for comfort: mean occupied air
+22.5 °C against 22.4 °C, and mean adjusted PMV -1.41 against -1.45. They differ in the fan jets,
+where the medium mesh's smaller fan discs blow faster (3.6 m/s against 3.0 m/s).
+
+A sealed 2 × 2 × 2.5 m box with 500 W and 180 m³/h of 15 °C air must exhaust at
+`15 + 500 / (1.2 × 1006 × 0.05) = 23.3 °C`. That is the OpenFOAM test in `tests/case/`.
+
+### Against the consultant's study
+
+The office room reproduces the study this demo is based on: one 2,780 m³/h diffuser at 15 °C,
+four bladeless fans, 24 people and 829 W of lights, with 33 °C outdoors. The study doesn't give
+the room's size, the walls, the sun or the fans' flow, so the demo assumes a 12 × 8 × 3 m room,
+one west-facing wall with 40% glazing and 3.5 kW of afternoon sun, and 1,200 m³/h per fan.
+
+| | Study | Demo (coarse) |
+| --- | --- | --- |
+| Room below 26 °C | yes | yes: occupied zone 21.1–26.0 °C |
+| Highest speed at 1.2 m | 1.08 m/s | 2.6 m/s, in the fan jets |
+| Lowest PMV at 1.2 m | about -0.99 | -3.5 plain, -3.2 adjusted, in the fan jets |
+| Supply could be reduced | yes | yes: the estimate shows 3.6 kW spare and PMV -0.9 in still air |
+
+The demo's fans are stronger than the study's, which the study's 1.08 m/s suggests; lower
+**Flow per fan** to match. Both agree the room is cool and the supply could be reduced.
+
+## What the model leaves out
+
+- **Steady state only.** No pull-down after start-up, and no changes over a day.
+- **No radiation in the solve.** Sun is a heat source in the air by the glazing, not light
+  landing on the floor; the mean radiant temperature is one value per room.
+- **Simplified devices.** Fans hold a velocity in a disc of cells; diffusers have one throw angle;
+  people and lights are heat spread over a box, not bodies and fittings.
+- **Grid geometry.** Shapes follow the grid, in steps of one cell.
+- **Humidity is fixed.** It enters PMV only; there is no moisture in the air or condensation.
+- **Not calibrated against sensors.** The results show how a design behaves, not a measured room.

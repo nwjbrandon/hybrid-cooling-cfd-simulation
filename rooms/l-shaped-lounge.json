@@ -1,0 +1,280 @@
+{
+  "id": "l-shaped-lounge",
+  "name": "L-shaped lounge",
+  "description": "An airline lounge wrapped round a service core, with a buffet in one wing, sofas in the other, and two bladeless fans where the wings meet. Invented for the demo.",
+  "footprint": [
+    [
+      0,
+      0
+    ],
+    [
+      14,
+      0
+    ],
+    [
+      14,
+      5
+    ],
+    [
+      8,
+      5
+    ],
+    [
+      8,
+      10
+    ],
+    [
+      0,
+      10
+    ]
+  ],
+  "height_m": 3.2,
+  "supplies": [
+    {
+      "name": "Diffuser, sofa wing",
+      "centre": [
+        4,
+        7.5,
+        3.2
+      ],
+      "size": [
+        0.6,
+        0.6,
+        0
+      ],
+      "flow_m3_h": 1500,
+      "temperature_c": 15
+    },
+    {
+      "name": "Diffuser, corner",
+      "centre": [
+        4,
+        2.5,
+        3.2
+      ],
+      "size": [
+        0.6,
+        0.6,
+        0
+      ],
+      "flow_m3_h": 1500,
+      "temperature_c": 15
+    },
+    {
+      "name": "Diffuser, buffet wing",
+      "centre": [
+        11,
+        2.5,
+        3.2
+      ],
+      "size": [
+        0.6,
+        0.6,
+        0
+      ],
+      "flow_m3_h": 1800,
+      "temperature_c": 15
+    }
+  ],
+  "returns": [
+    {
+      "name": "Return grille, core",
+      "centre": [
+        8,
+        7.5,
+        2.9
+      ],
+      "size": [
+        0,
+        1.2,
+        0.4
+      ]
+    },
+    {
+      "name": "Kitchen extract",
+      "centre": [
+        13.4,
+        2.5,
+        3.2
+      ],
+      "size": [
+        0.6,
+        0.6,
+        0
+      ]
+    }
+  ],
+  "fans": [
+    {
+      "name": "Bladeless fan, corner",
+      "centre": [
+        6.5,
+        4,
+        2.8
+      ],
+      "diameter_m": 0.3,
+      "flow_m3_h": 1000,
+      "direction": [
+        0,
+        0,
+        -1
+      ],
+      "power_w": 40
+    },
+    {
+      "name": "Bladeless fan, sofas",
+      "centre": [
+        2.5,
+        8.5,
+        2.8
+      ],
+      "diameter_m": 0.3,
+      "flow_m3_h": 1000,
+      "direction": [
+        0,
+        0,
+        -1
+      ],
+      "power_w": 40
+    }
+  ],
+  "obstacles": [
+    {
+      "name": "Buffet counter",
+      "centre": [
+        11,
+        4.2,
+        0.45
+      ],
+      "size": [
+        4,
+        0.8,
+        0.9
+      ]
+    },
+    {
+      "name": "Bar",
+      "centre": [
+        7.2,
+        1.0,
+        0.55
+      ],
+      "size": [
+        1.2,
+        2,
+        1.1
+      ]
+    }
+  ],
+  "people": [
+    {
+      "name": "Sofas",
+      "centre": [
+        3.5,
+        7.5,
+        0.6
+      ],
+      "size": [
+        6,
+        4,
+        1.2
+      ],
+      "count": 14
+    },
+    {
+      "name": "Dining tables",
+      "centre": [
+        11,
+        2,
+        0.6
+      ],
+      "size": [
+        5,
+        2.5,
+        1.2
+      ],
+      "count": 12
+    },
+    {
+      "name": "Bar seats",
+      "centre": [
+        5.5,
+        1.5,
+        0.6
+      ],
+      "size": [
+        2,
+        2,
+        1.2
+      ],
+      "count": 4
+    }
+  ],
+  "heat_sources": [
+    {
+      "name": "Lights",
+      "kind": "lights",
+      "centre": [
+        7,
+        5,
+        3.1
+      ],
+      "size": [
+        13,
+        9,
+        0.2
+      ],
+      "watts": 900
+    },
+    {
+      "name": "Hot buffet",
+      "kind": "equipment",
+      "centre": [
+        11,
+        4.2,
+        1.0
+      ],
+      "size": [
+        3.6,
+        0.6,
+        0.2
+      ],
+      "watts": 2500
+    },
+    {
+      "name": "Coffee machines",
+      "kind": "equipment",
+      "centre": [
+        7.2,
+        1.0,
+        1.2
+      ],
+      "size": [
+        1,
+        1.5,
+        0.2
+      ],
+      "watts": 1200
+    }
+  ],
+  "external_walls": [
+    {
+      "edge": 0,
+      "u_value": 0.5,
+      "window_fraction": 0.6,
+      "window_u_value": 2.2,
+      "solar_w": 2500
+    },
+    {
+      "edge": 5,
+      "u_value": 0.5,
+      "window_fraction": 0.5,
+      "window_u_value": 2.2,
+      "solar_w": 800
+    }
+  ],
+  "outdoor_c": 33,
+  "rh_pct": 60,
+  "met": 1.1,
+  "clo": 0.6
+}

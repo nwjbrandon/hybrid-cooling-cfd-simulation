@@ -1,0 +1,136 @@
+"""Turn solved fields into slices, comfort scores and a summary."""
+
+from dataclasses import dataclass
+
+import numpy as np
+from numpy.typing import NDArray
+
+from simulation.case.slice_layers import SECTION, slice_layers, to_grid
+from simulation.case.steady_state import heat_removed_w
+from simulation.case.write_case import CasePlan
+from simulation.constants import (
+    OCCUPIED_ZONE_M,
+    TARGET_ROOM_C,
+)
+from simulation.mean_radiant import mean_radiant_c
+from simulation.room_comfort import room_comfort
+
+SLICE_FIELDS = ("temp", "speed", "pmv", "pmv_adjusted")
+
+
+@dataclass(frozen=True)
+class SolvedFields:
+    """Cell values on the air cells, in the order of `plan.selection.fluid`."""
+
+    air_c: NDArray[np.float64]
+    velocity: NDArray[np.float64]
+
+
+def summarise(
+    plan: CasePlan, fields: SolvedFields, exhaust_c: float
+) -> tuple[dict, dict]:
+    """Return the slices for the viewer and the run's summary.
+
+    Comfort uses one mean radiant temperature for the room, from its surfaces and
+    the mean air temperature in the occupied zone.
+    """
+    grid = plan.grid
+    centres = grid.centres()[plan.selection.fluid]
+    index = grid.indices(centres)
+    speed = np.linalg.norm(fields.velocity, axis=1)
+    occupied = (centres[:, 2] >= OCCUPIED_ZONE_M[0]) & (
+        centres[:, 2] <= OCCUPIED_ZONE_M[1]
+    )
+    radiant_c = mean_radiant_c(
+        plan.room, plan.scenario.outdoor_c, float(fields.air_c[occupied].mean())
+    )
+
+    def comfort(mask: NDArray[np.bool_]) -> dict[str, NDArray[np.float64]]:
+        scores = room_comfort(
+            fields.air_c[mask],
+            radiant_c,
+            speed[mask],
+            plan.scenario.rh_pct,
+            plan.scenario.met,
+            plan.scenario.clo,
+        )
+        return {
+            "temp": fields.air_c[mask],
+            "speed": speed[mask],
+            "pmv": scores.pmv,
+            "pmv_adjusted": scores.pmv_adjusted,
+        }
+
+    nx, ny, nz = grid.counts
+    slices: dict = {
+        "grid": {
+            "origin": list(grid.origin),
+            "spacing": list(grid.spacing),
+            "counts": [nx, ny, nz],
+        },
+        "plan": {},
+        "section": None,
+    }
+    heights: dict[str, dict] = {}
+    for layer in slice_layers(grid, plan.room):
+        mask, flat = layer.pick(index)
+        values = comfort(mask)
+        fields_out = {
+            name: to_grid(flat, values[name], layer.size) for name in SLICE_FIELDS
+        }
+        fields_out["ux"] = to_grid(flat, fields.velocity[mask, 0], layer.size)
+        if layer.key == SECTION:
+            fields_out["uz"] = to_grid(flat, fields.velocity[mask, 2], layer.size)
+            slices["section"] = {"y": layer.position, "fields": fields_out}
+        else:
+            fields_out["uy"] = to_grid(flat, fields.velocity[mask, 1], layer.size)
+            slices["plan"][layer.key] = fields_out
+            heights[layer.key] = _stats(values)
+
+    occupied_values = comfort(occupied)
+    removed = heat_removed_w(exhaust_c, plan.loads.supplies)
+    added = sum(zone.watts for zone in plan.selection.heat)
+    summary = {
+        "cells": len(plan.selection.fluid),
+        "cell_size_m": round(max(grid.spacing), 3),
+        "radiant_c": round(radiant_c, 2),
+        "exhaust_c": round(exhaust_c, 2),
+        "energy": {
+            "removed_w": round(removed),
+            "added_w": round(added),
+            "error_pct": round(100 * (removed - added) / added, 1) if added else 0.0,
+        },
+        "occupied": {
+            **_stats(occupied_values),
+            "pct_above_target": _pct(occupied_values["temp"] > TARGET_ROOM_C),
+        },
+        "heights": heights,
+    }
+    return slices, summary
+
+
+def _stats(values: dict[str, NDArray[np.float64]]) -> dict:
+    def spread(array: NDArray[np.float64]) -> dict[str, float]:
+        finite = array[np.isfinite(array)]
+        if not len(finite):
+            return {"min": 0.0, "mean": 0.0, "max": 0.0}
+        return {
+            "min": round(float(finite.min()), 2),
+            "mean": round(float(finite.mean()), 2),
+            "max": round(float(finite.max()), 2),
+        }
+
+    adjusted = values["pmv_adjusted"]
+    return {
+        "air_c": spread(values["temp"]),
+        "speed_m_s": spread(values["speed"]),
+        "pmv": spread(values["pmv"]),
+        "pmv_adjusted": spread(adjusted),
+        "pct_pmv_adjusted_within_0_5": _pct(np.abs(adjusted) <= 0.5),
+        "pct_pmv_adjusted_within_1": _pct(np.abs(adjusted) <= 1),
+        "pct_pmv_within_1": _pct(np.abs(values["pmv"]) <= 1),
+    }
+
+
+def _pct(mask: NDArray[np.bool_]) -> float:
+    return round(100 * float(mask.mean()), 1) if mask.size else 0.0

@@ -1,0 +1,45 @@
+import gzip
+import json
+
+import pytest
+
+from simulation.case.mesh_preview import (
+    AIR,
+    FAN,
+    MESH_FILE,
+    REMOVED,
+    cell_kinds,
+    write_mesh_preview,
+)
+from simulation.case.write_case import plan_case
+
+
+@pytest.fixture
+def plan(tmp_path, box_room):
+    return plan_case(tmp_path / "case", box_room, box_room.default_scenario(), "coarse")
+
+
+def test_cell_kinds(plan):
+    kinds = cell_kinds(plan)
+    assert (kinds[plan.selection.fluid] != REMOVED).all()
+    assert (kinds == REMOVED).sum() == plan.grid.cell_count - len(plan.selection.fluid)
+    assert (kinds[plan.selection.fans[0].labels] == FAN).all()
+    assert (kinds == AIR).any()
+
+
+def test_preview_before_and_after_meshing(tmp_path, plan):
+    write_mesh_preview(plan, tmp_path)
+    preview = _read_gz(tmp_path / MESH_FILE)
+    assert preview["patches"] is None
+    assert preview["grid"]["counts"] == [16, 12, 10]
+    assert set(preview["layers"]) == {"0.6", "1.2", "1.8", "section"}
+    assert len(preview["layers"]["1.2"]) == 16 * 12
+    assert [s["kind"] for s in preview["sources"]][-1] == "wall"
+    assert preview["fans"][0]["cells"] >= 1
+    write_mesh_preview(plan, tmp_path, {"supply_0": 4, "outlet": 4})
+    assert _read_gz(tmp_path / MESH_FILE)["patches"]["supply_0"] == 4
+
+
+def _read_gz(path):
+    with gzip.open(path, "rt") as file:
+        return json.load(file)

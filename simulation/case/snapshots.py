@@ -1,0 +1,144 @@
+"""Save what the flow looks like every few hundred iterations while it solves.
+
+OpenFOAM's `probes` function object writes the temperature and velocity at every
+cell in the viewer's slices (see `layer_cells`). Each poll reads the rows written
+since the last one and saves each as `snapshots/<iteration>.json.gz`. Snapshots
+hold temperature and air speed only: comfort is scored once, on the final
+result, because it needs the final mean radiant temperature.
+"""
+
+import gzip
+import json
+import re
+from pathlib import Path
+
+import numpy as np
+from numpy.typing import NDArray
+
+from simulation.case.slice_layers import SECTION, layer_cells, slice_layers, to_grid
+from simulation.case.steady_state import (
+    BAND_K,
+    KELVIN,
+    WINDOW_ITERATIONS,
+    energy_error_pct,
+)
+from simulation.case.write_case import CasePlan
+
+SNAPSHOTS_DIR = "snapshots"
+INDEX_FILE = "index.json"
+HISTORY_FILE = "history.json"
+PROBES_DIR = "postProcessing/slices/0"
+MAX_HISTORY_POINTS = 1000
+
+_NUMBER = r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?"
+_VECTOR = re.compile(rf"\(({_NUMBER}) ({_NUMBER}) ({_NUMBER})\)")
+
+
+class ProbeReader:
+    """Read new rows of the probe files on each call, from where the last left off."""
+
+    def __init__(self, case_dir: Path) -> None:
+        """Read the probe files of `case_dir`."""
+        self.folder = case_dir / PROBES_DIR
+        self._offsets = {"T": 0, "U": 0}
+        self._partial = {"T": "", "U": ""}
+        self._temperature: dict[int, NDArray[np.float64]] = {}
+        self._velocity: dict[int, NDArray[np.float64]] = {}
+
+    def read(self) -> list[tuple[int, NDArray[np.float64], NDArray[np.float64]]]:
+        """Return (iteration, temperature in K, velocity) for each complete new row."""
+        for line in self._new_lines("T"):
+            iteration, _, values = line.partition(" ")
+            self._temperature[int(float(iteration))] = np.array(
+                values.split(), dtype=float
+            )
+        for line in self._new_lines("U"):
+            iteration, _, values = line.partition(" ")
+            self._velocity[int(float(iteration))] = np.array(
+                _VECTOR.findall(values), dtype=float
+            ).reshape(-1, 3)
+        ready = sorted(set(self._temperature) & set(self._velocity))
+        return [(i, self._temperature.pop(i), self._velocity.pop(i)) for i in ready]
+
+    def _new_lines(self, field: str) -> list[str]:
+        path = self.folder / field
+        if not path.exists():
+            return []
+        with path.open("r") as file:
+            file.seek(self._offsets[field])
+            text = self._partial[field] + file.read()
+            self._offsets[field] = file.tell()
+        *lines, self._partial[field] = text.split("\n")
+        return [
+            " ".join(line.split())
+            for line in lines
+            if line.strip() and not line.lstrip().startswith("#")
+        ]
+
+
+class SnapshotWriter:
+    """Turn probe rows into snapshot files for the viewer."""
+
+    def __init__(self, plan: CasePlan, run_dir: Path) -> None:
+        """Map the probes, in label order, onto the viewer's layers."""
+        self.folder = run_dir / SNAPSHOTS_DIR
+        self.folder.mkdir(exist_ok=True)
+        cells = layer_cells(plan.grid, plan.room, plan.selection.fluid)
+        index = plan.grid.indices(plan.grid.centres()[cells])
+        self.layers = [
+            (layer, *layer.pick(index)) for layer in slice_layers(plan.grid, plan.room)
+        ]
+        self.probes = len(cells)
+        self.iterations: list[int] = []
+
+    def write(
+        self,
+        iteration: int,
+        temperature_k: NDArray[np.float64],
+        velocity: NDArray[np.float64],
+    ) -> None:
+        """Save one snapshot and add it to the index."""
+        if len(temperature_k) != self.probes or len(velocity) != self.probes:
+            return
+        air_c = temperature_k - KELVIN
+        speed = np.linalg.norm(velocity, axis=1)
+        snapshot: dict = {"iteration": iteration, "plan": {}, "section": None}
+        for layer, mask, flat in self.layers:
+            values = {
+                "temp": to_grid(flat, air_c[mask], layer.size, 2),
+                "speed": to_grid(flat, speed[mask], layer.size, 2),
+                "ux": to_grid(flat, velocity[mask, 0], layer.size, 2),
+            }
+            if layer.key == SECTION:
+                values["uz"] = to_grid(flat, velocity[mask, 2], layer.size, 2)
+                snapshot["section"] = {"y": layer.position, "fields": values}
+            else:
+                values["uy"] = to_grid(flat, velocity[mask, 1], layer.size, 2)
+                snapshot["plan"][layer.key] = values
+        with gzip.open(self.folder / f"{iteration}.json.gz", "wt") as file:
+            json.dump(snapshot, file, separators=(",", ":"))
+        self.iterations.append(iteration)
+        (self.folder / INDEX_FILE).write_text(json.dumps(sorted(self.iterations)))
+
+
+def write_history(plan: CasePlan, run_dir: Path, history: NDArray[np.float64]) -> None:
+    """Write the outlet temperature and energy balance by iteration, for the chart."""
+    if not len(history):
+        return
+    step = max(1, len(history) // MAX_HISTORY_POINTS)
+    rows = history[::step]
+    added = sum(zone.watts for zone in plan.selection.heat)
+    outlet_c = rows[:, 1] - KELVIN
+    payload = {
+        "iterations": rows[:, 0].astype(int).tolist(),
+        "outlet_c": np.round(outlet_c, 3).tolist(),
+        "energy_error_pct": [
+            round(energy_error_pct(t, plan.loads.supplies, added), 2)
+            for t in outlet_c.tolist()
+        ],
+        "estimate_c": round(plan.zone.room_c, 2),
+        "band_k": BAND_K,
+        "window": WINDOW_ITERATIONS,
+        "max_iterations": plan.max_iterations,
+    }
+    (run_dir / HISTORY_FILE).write_text(json.dumps(payload))

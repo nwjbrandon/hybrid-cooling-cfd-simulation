@@ -1,0 +1,105 @@
+import gzip
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+
+import main
+from simulation import runs
+from simulation.rooms import find_room
+from simulation.runs import run_folder, update_status
+
+
+class FakeQueue:
+    def __init__(self):
+        self.submitted, self.stopped = [], []
+
+    def start(self):
+        pass
+
+    def submit(self, run_id):
+        self.submitted.append(run_id)
+
+    def stop(self, run_id):
+        self.stopped.append(run_id)
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setattr(runs, "RUNS_DIR", tmp_path)
+    fake = FakeQueue()
+    monkeypatch.setattr(main, "queue", fake)
+    with TestClient(main.app) as test_client:
+        test_client.fake = fake
+        yield test_client
+
+
+@pytest.fixture
+def office():
+    room = find_room("office-level-6")
+    return {"room": room.model_dump(), "scenario": room.default_scenario().model_dump()}
+
+
+def test_page_and_rooms(client):
+    assert "Hybrid cooling simulation" in client.get("/").text
+    rooms = client.get("/api/rooms").json()
+    assert {"room", "scenario"} <= set(rooms[0])
+
+
+def test_check_room(client, office):
+    body = client.post("/api/rooms/check", json=office["room"]).json()
+    assert body["cells"]["coarse"] == 48 * 32 * 12
+    bad = office["room"] | {"returns": []}
+    assert client.post("/api/rooms/check", json=bad).status_code == 422
+
+
+def test_estimate(client, office):
+    body = client.post("/api/estimate", json=office).json()
+    assert 20 < body["room_c"] < 25
+    assert body["verdict"]
+
+
+def test_estimate_without_cooling_is_422(client, office):
+    room = office["room"] | {"external_walls": []}
+    scenario = office["scenario"] | {"supply_flow_m3_h": 0}
+    response = client.post("/api/estimate", json={"room": room, "scenario": scenario})
+    assert response.status_code == 422
+
+
+def test_run_lifecycle(client, office):
+    status = client.post("/api/runs", json=office | {"mesh": "coarse"}).json()
+    run_id = status["id"]
+    assert client.fake.submitted == [run_id]
+    assert client.get("/api/runs").json()[0]["status"]["id"] == run_id
+    assert client.get(f"/api/runs/{run_id}/slices").status_code == 404
+    assert client.get(f"/api/runs/{run_id}/log").text == "No logs yet"
+    assert client.get(f"/api/runs/{run_id}/mesh").status_code == 404
+    assert client.get(f"/api/runs/{run_id}/history").status_code == 404
+    assert client.get(f"/api/runs/{run_id}/snapshots").json() == []
+    assert client.get(f"/api/runs/{run_id}/snapshots/100").status_code == 404
+
+    folder = run_folder(run_id)
+    with gzip.open(folder / "slices.json.gz", "wt") as file:
+        json.dump({"plan": {}}, file)
+    (folder / "summary.json").write_text('{"cells": 1}')
+    (folder / "history.json").write_text('{"iterations": [10]}')
+    (folder / "snapshots").mkdir()
+    (folder / "snapshots/index.json").write_text("[100]")
+    with gzip.open(folder / "snapshots/100.json.gz", "wt") as file:
+        json.dump({"iteration": 100}, file)
+    with gzip.open(folder / "mesh.json.gz", "wt") as file:
+        json.dump({"patches": None}, file)
+    update_status(folder, state="succeeded")
+    detail = client.get(f"/api/runs/{run_id}").json()
+    assert detail["summary"] == {"cells": 1}
+    assert client.get(f"/api/runs/{run_id}/slices").json() == {"plan": {}}
+    assert client.get(f"/api/runs/{run_id}/history").json() == {"iterations": [10]}
+    assert client.get(f"/api/runs/{run_id}/snapshots").json() == [100]
+    snapshot = client.get(f"/api/runs/{run_id}/snapshots/100").json()
+    assert snapshot == {"iteration": 100}
+    assert client.get(f"/api/runs/{run_id}/mesh").json() == {"patches": None}
+
+    assert client.post(f"/api/runs/{run_id}/stop").status_code == 200
+    assert client.delete(f"/api/runs/{run_id}").status_code == 204
+    assert client.fake.stopped == [run_id, run_id]
+    assert client.get(f"/api/runs/{run_id}").status_code == 404

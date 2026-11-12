@@ -1,0 +1,15 @@
+services:
+  simulation:
+    build: .
+    image: hybrid-cooling-simulation:latest
+    env_file:
+      - path: .env
+        required: false
+    ports:
+      - "127.0.0.1:${SIMULATION_PORT:-8090}:8090"
+    volumes:
+      - ./runs:/app/runs
+      - ./rooms:/app/rooms
+    # Open MPI exchanges data through shared memory.
+    shm_size: 1gb
+    restart: unless-stopped

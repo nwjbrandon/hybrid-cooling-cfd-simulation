@@ -1,0 +1,13 @@
+line-length = 88
+target-version = "py314"
+extend-exclude = ["runs"]
+
+[lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "D", "PT", "RUF"]
+
+[lint.pydocstyle]
+convention = "google"
+
+[lint.per-file-ignores]
+"tests/**" = ["D"]
+"**/__init__.py" = ["D104"]

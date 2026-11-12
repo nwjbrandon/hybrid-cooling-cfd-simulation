@@ -1,0 +1,527 @@
+"""Write an OpenFOAM case for a room and scenario.
+
+The case runs `buoyantBoussinesqSimpleFoam`: steady, incompressible air with
+buoyancy from the Boussinesq approximation and RNG k-epsilon turbulence.
+Temperatures are in kelvin inside the case.
+"""
+
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+from numpy.typing import NDArray
+
+from simulation.case.foam_format import foam_file
+from simulation.case.mesh_grid import MeshGrid, MeshPreset, grid_for_room
+from simulation.case.select_cells import CellSelection, select_cells
+from simulation.case.slice_layers import layer_cells
+from simulation.constants import (
+    AIR_CP_J_KG_K,
+    AIR_DENSITY_KG_M3,
+    AIR_EXPANSION_1_K,
+    AIR_KINEMATIC_VISCOSITY_M2_S,
+    AIR_PRANDTL,
+    GRAVITY_M_S2,
+    TURBULENT_PRANDTL,
+)
+from simulation.energy_balance import ZoneEstimate, zone_energy_balance
+from simulation.loads import Loads, SupplyLoad, resolve_loads
+from simulation.room import Placed, Room, Scenario
+
+SOLVER = "buoyantBoussinesqSimpleFoam"
+KELVIN = 273.15
+WALL_PATCHES = ("floor", "ceiling", "walls")
+OUTLET_PATCH = "outlet"
+MAX_ITERATIONS: dict[str, int] = {"coarse": 5000, "medium": 6000, "fine": 8000}
+# A ceiling diffuser's outward speed against its downward speed: about 20° below
+# the ceiling, so the air spreads along it before it falls.
+RADIAL_TO_AXIAL = 2.5
+# Heat sources ramp up over the first iterations, so the flow can start moving
+# before a strong source heats still air; all at once, 12 kW of consoles diverged.
+HEAT_RAMP_ITERATIONS = 300
+INITIAL_K_M2_S2 = 1e-4
+INITIAL_EPSILON_M2_S3 = 1e-5
+
+
+@dataclass(frozen=True)
+class CasePlan:
+    """What the case was built from, for the later meshing and solving steps."""
+
+    case_dir: Path
+    room: Room
+    scenario: Scenario
+    preset: MeshPreset
+    grid: MeshGrid
+    loads: Loads
+    zone: ZoneEstimate
+    selection: CellSelection
+    max_iterations: int
+
+    @property
+    def snapshot_every(self) -> int:
+        """Return how many iterations apart the probes record the flow."""
+        return max(50, self.max_iterations // 40)
+
+    def supply_patches(self) -> list[str]:
+        """Return the supply patch names, one per diffuser."""
+        return [f"supply_{i}" for i in range(len(self.loads.supplies))]
+
+
+def plan_case(
+    case_dir: Path, room: Room, scenario: Scenario, preset: MeshPreset
+) -> CasePlan:
+    """Resolve the loads, size the grid and pick the cells for a case."""
+    loads = resolve_loads(room, scenario)
+    zone = zone_energy_balance(loads)
+    grid = grid_for_room(room, preset)
+    wall_watts = [
+        w.conductance_w_k * (loads.outdoor_c - zone.room_c) + w.solar_w
+        for w in loads.walls
+    ]
+    selection = select_cells(room, loads, grid, wall_watts)
+    return CasePlan(
+        case_dir=case_dir,
+        room=room,
+        scenario=scenario,
+        preset=preset,
+        grid=grid,
+        loads=loads,
+        zone=zone,
+        selection=selection,
+        max_iterations=MAX_ITERATIONS[preset],
+    )
+
+
+def write_system(plan: CasePlan, cores: int) -> None:
+    """Write `system/` and `constant/`: everything except the mesh and fields."""
+    case = plan.case_dir
+    foam_file(case / "system/controlDict", "dictionary", _control(plan))
+    foam_file(case / "system/fvSchemes", "dictionary", _schemes())
+    foam_file(case / "system/fvSolution", "dictionary", _solution())
+    foam_file(case / "system/blockMeshDict", "dictionary", _block_mesh(plan.grid))
+    foam_file(
+        case / "system/decomposeParDict",
+        "dictionary",
+        {"numberOfSubdomains": cores, "method": "scotch"},
+    )
+    foam_file(case / "system/topoSetDict", "dictionary", _face_sets(plan))
+    foam_file(case / "system/createPatchDict", "dictionary", _create_patches(plan))
+    foam_file(
+        case / "constant/g",
+        "uniformDimensionedVectorField",
+        {"dimensions": "[0 1 -2 0 0 0 0]", "value": (0, 0, -GRAVITY_M_S2)},
+    )
+    foam_file(case / "constant/transportProperties", "dictionary", _transport(plan))
+    foam_file(
+        case / "constant/turbulenceProperties",
+        "dictionary",
+        {
+            "simulationType": "RAS",
+            "RAS": {"RASModel": "RNGkEpsilon", "turbulence": True, "printCoeffs": True},
+        },
+    )
+    foam_file(case / "constant/fvOptions", "dictionary", _sources(plan))
+
+
+def write_cell_sets(plan: CasePlan) -> None:
+    """Write the air cells and every source zone as cellSets for `setsToZones`.
+
+    Call this after `blockMesh`, which clears `constant/polyMesh`.
+    """
+    sets_dir = plan.case_dir / "constant/polyMesh/sets"
+    _cell_set(sets_dir, "fluid", plan.selection.fluid)
+    for zone in [*plan.selection.heat, *plan.selection.fans]:
+        _cell_set(sets_dir, zone.name, zone.labels)
+
+
+def write_fields(plan: CasePlan, patch_faces: dict[str, int]) -> None:
+    """Write the starting fields in `0/`, once the patches exist.
+
+    `patch_faces` is each patch's face count, which sets a radial diffuser's
+    downward speed so that its flow is exact.
+    """
+    start_k = plan.zone.room_c + KELVIN
+    walls = "(" + "|".join(WALL_PATCHES) + ")"
+    supplies = list(zip(plan.supply_patches(), plan.loads.supplies, strict=True))
+
+    def field(name: str, cls: str, dims: str, internal: str, wall: dict, inlet, out):
+        boundary = {f'"{walls}"': wall}
+        for patch, supply in supplies:
+            boundary[patch] = inlet(supply, patch)
+        boundary[OUTLET_PATCH] = out
+        foam_file(
+            plan.case_dir / "0" / name,
+            cls,
+            {
+                "dimensions": dims,
+                "internalField": internal,
+                "boundaryField": boundary,
+            },
+        )
+
+    zero_vector = "uniform (0 0 0)"
+    field(
+        "U",
+        "volVectorField",
+        "[0 1 -1 0 0 0 0]",
+        zero_vector,
+        {"type": "noSlip"},
+        lambda s, patch: _supply_velocity(s, patch, patch_faces, plan.grid),
+        {"type": "inletOutlet", "inletValue": zero_vector, "value": zero_vector},
+    )
+    field(
+        "T",
+        "volScalarField",
+        "[0 0 0 1 0 0 0]",
+        f"uniform {start_k:.4f}",
+        {"type": "zeroGradient"},
+        lambda s, _: {
+            "type": "fixedValue",
+            "value": f"uniform {s.temperature_c + KELVIN:.4f}",
+        },
+        {
+            "type": "inletOutlet",
+            "inletValue": f"uniform {start_k:.4f}",
+            "value": f"uniform {start_k:.4f}",
+        },
+    )
+    field(
+        "p_rgh",
+        "volScalarField",
+        "[0 2 -2 0 0 0 0]",
+        "uniform 0",
+        {"type": "fixedFluxPressure", "value": "uniform 0"},
+        lambda s, _: {"type": "fixedFluxPressure", "value": "uniform 0"},
+        {"type": "fixedValue", "value": "uniform 0"},
+    )
+    field(
+        "p",
+        "volScalarField",
+        "[0 2 -2 0 0 0 0]",
+        "uniform 0",
+        {"type": "calculated", "value": "uniform 0"},
+        lambda s, _: {"type": "calculated", "value": "uniform 0"},
+        {"type": "calculated", "value": "uniform 0"},
+    )
+    k = f"uniform {INITIAL_K_M2_S2}"
+    epsilon = f"uniform {INITIAL_EPSILON_M2_S3}"
+    field(
+        "k",
+        "volScalarField",
+        "[0 2 -2 0 0 0 0]",
+        k,
+        {"type": "kqRWallFunction", "value": k},
+        lambda s, _: {
+            "type": "turbulentIntensityKineticEnergyInlet",
+            "intensity": 0.05,
+            "value": k,
+        },
+        {"type": "inletOutlet", "inletValue": k, "value": k},
+    )
+    field(
+        "epsilon",
+        "volScalarField",
+        "[0 2 -3 0 0 0 0]",
+        epsilon,
+        {"type": "epsilonWallFunction", "value": epsilon},
+        lambda s, _: {
+            "type": "turbulentMixingLengthDissipationRateInlet",
+            "mixingLength": 0.05,
+            "value": epsilon,
+        },
+        {"type": "inletOutlet", "inletValue": epsilon, "value": epsilon},
+    )
+    field(
+        "nut",
+        "volScalarField",
+        "[0 2 -1 0 0 0 0]",
+        "uniform 0",
+        {"type": "nutkWallFunction", "value": "uniform 0"},
+        lambda s, _: {"type": "calculated", "value": "uniform 0"},
+        {"type": "calculated", "value": "uniform 0"},
+    )
+    field(
+        "alphat",
+        "volScalarField",
+        "[0 2 -1 0 0 0 0]",
+        "uniform 0",
+        {"type": "calculated", "value": "uniform 0"},
+        lambda s, _: {"type": "calculated", "value": "uniform 0"},
+        {"type": "calculated", "value": "uniform 0"},
+    )
+
+
+def _supply_velocity(
+    supply: SupplyLoad, patch: str, patch_faces: dict[str, int], grid: MeshGrid
+) -> dict:
+    if supply.throw == "radial":
+        dx, dy, _ = grid.spacing
+        down = supply.flow_m3_s / (patch_faces[patch] * dx * dy)
+        return {
+            "type": "cylindricalInletVelocity",
+            "origin": supply.centre,
+            "axis": (0, 0, -1),
+            "axialVelocity": down,
+            "radialVelocity": RADIAL_TO_AXIAL * down,
+            "rpm": 0,
+            "value": "uniform (0 0 0)",
+        }
+    return {
+        "type": "flowRateInletVelocity",
+        "volumetricFlowRate": supply.flow_m3_s,
+        "value": "uniform (0 0 0)",
+    }
+
+
+def _control(plan: CasePlan) -> dict:
+    return {
+        "application": SOLVER,
+        "startFrom": "latestTime",
+        "startTime": 0,
+        "stopAt": "endTime",
+        "endTime": plan.max_iterations,
+        "deltaT": 1,
+        "writeControl": "timeStep",
+        "writeInterval": plan.max_iterations,
+        "purgeWrite": 1,
+        "writeFormat": "ascii",
+        "writePrecision": 7,
+        "writeCompression": "off",
+        "timeFormat": "general",
+        "runTimeModifiable": True,
+        "functions": {
+            "outletT": {
+                "type": "surfaceFieldValue",
+                "libs": ("fieldFunctionObjects",),
+                "writeControl": "timeStep",
+                "writeInterval": 10,
+                "log": False,
+                "writeFields": False,
+                "regionType": "patch",
+                "name": OUTLET_PATCH,
+                "operation": "weightedAverage",
+                "weightField": "phi",
+                "fields": ("T",),
+            },
+            "slices": {
+                "type": "probes",
+                "libs": ("sampling",),
+                "writeControl": "timeStep",
+                "writeInterval": plan.snapshot_every,
+                "fields": ("T", "U"),
+                "fixedLocations": True,
+                "interpolationScheme": "cell",
+                "log": False,
+                "probeLocations": [
+                    tuple(round(float(c), 6) for c in point)
+                    for point in plan.grid.centres()[
+                        layer_cells(plan.grid, plan.room, plan.selection.fluid)
+                    ]
+                ],
+            },
+        },
+    }
+
+
+def _schemes() -> dict:
+    return {
+        "ddtSchemes": {"default": "steadyState"},
+        "gradSchemes": {"default": "Gauss linear"},
+        "divSchemes": {
+            "default": "none",
+            "div(phi,U)": "bounded Gauss linearUpwind grad(U)",
+            "div(phi,T)": "bounded Gauss limitedLinear 1",
+            "div(phi,k)": "bounded Gauss upwind",
+            "div(phi,epsilon)": "bounded Gauss upwind",
+            "div((nuEff*dev2(T(grad(U)))))": "Gauss linear",
+        },
+        "laplacianSchemes": {"default": "Gauss linear corrected"},
+        "interpolationSchemes": {"default": "linear"},
+        "snGradSchemes": {"default": "corrected"},
+    }
+
+
+def _solution() -> dict:
+    return {
+        "solvers": {
+            "p_rgh": {
+                "solver": "GAMG",
+                "smoother": "DIC",
+                "tolerance": 1e-7,
+                "relTol": 0.01,
+            },
+            '"(U|T|k|epsilon)"': {
+                "solver": "smoothSolver",
+                "smoother": "symGaussSeidel",
+                "tolerance": 1e-8,
+                "relTol": 0.1,
+            },
+        },
+        "SIMPLE": {
+            "momentumPredictor": False,
+            "nNonOrthogonalCorrectors": 0,
+            "pRefCell": 0,
+            "pRefValue": 0,
+            "residualControl": {
+                "p_rgh": 1e-3,
+                "U": 1e-4,
+                "T": 1e-5,
+                '"(k|epsilon)"': 1e-4,
+            },
+        },
+        "relaxationFactors": {
+            # Low factors keep the first iterations stable while warm plumes from
+            # glazing and people start moving still air.
+            "fields": {"p_rgh": 0.3},
+            "equations": {"U": 0.3, "T": 0.5, '"(k|epsilon)"': 0.7},
+        },
+    }
+
+
+def _block_mesh(grid: MeshGrid) -> dict:
+    (x0, y0, z0), (x1, y1, z1) = grid.origin, grid.corner()
+    vertices = [
+        (x0, y0, z0),
+        (x1, y0, z0),
+        (x1, y1, z0),
+        (x0, y1, z0),
+        (x0, y0, z1),
+        (x1, y0, z1),
+        (x1, y1, z1),
+        (x0, y1, z1),
+    ]
+    return {
+        "scale": 1,
+        "vertices": vertices,
+        "blocks": [
+            f"hex (0 1 2 3 4 5 6 7) {_inline(grid.counts)} simpleGrading (1 1 1)"
+        ],
+        "boundary": [
+            "floor { type wall; faces ((0 3 2 1)); }",
+            "ceiling { type wall; faces ((4 5 6 7)); }",
+            "walls { type wall; faces ((0 1 5 4) (1 2 6 5) (2 3 7 6) (3 0 4 7)); }",
+        ],
+    }
+
+
+def _face_sets(plan: CasePlan) -> dict:
+    actions: list[dict] = []
+    patches = "(" + " ".join(WALL_PATCHES) + ")"
+
+    def opening(name: str, item: Placed) -> None:
+        low, high = _face_box(item, plan.grid)
+        actions.append(
+            {
+                "name": name,
+                "type": "faceSet",
+                "action": "new",
+                "source": "patchToFace",
+                "patches": patches,
+            }
+        )
+        actions.append(
+            {
+                "name": name,
+                "type": "faceSet",
+                "action": "subset",
+                "source": "boxToFace",
+                "box": f"{_inline(low)} {_inline(high)}",
+            }
+        )
+
+    for name, supply in zip(plan.supply_patches(), plan.room.supplies, strict=True):
+        opening(name, supply)
+    for index, grille in enumerate(plan.room.returns):
+        opening(f"return_{index}", grille)
+        actions.append(
+            {
+                "name": OUTLET_PATCH,
+                "type": "faceSet",
+                "action": "new" if index == 0 else "add",
+                "source": "faceToFace",
+                "set": f"return_{index}",
+            }
+        )
+    return {"actions": actions}
+
+
+def _create_patches(plan: CasePlan) -> dict:
+    names = [*plan.supply_patches(), OUTLET_PATCH]
+    return {
+        "pointSync": False,
+        "patches": [
+            {
+                "name": name,
+                "patchInfo": {"type": "patch"},
+                "constructFrom": "set",
+                "set": name,
+            }
+            for name in names
+        ],
+    }
+
+
+def _transport(plan: CasePlan) -> dict:
+    return {
+        "transportModel": "Newtonian",
+        "nu": AIR_KINEMATIC_VISCOSITY_M2_S,
+        "beta": AIR_EXPANSION_1_K,
+        "TRef": round(plan.zone.room_c + KELVIN, 3),
+        "Pr": AIR_PRANDTL,
+        "Prt": TURBULENT_PRANDTL,
+    }
+
+
+def _sources(plan: CasePlan) -> dict:
+    sources: dict[str, dict] = {}
+    for zone in plan.selection.heat:
+        kelvin_m3_s = zone.watts / (AIR_DENSITY_KG_M3 * AIR_CP_J_KG_K)
+        ramp = f"table ((0 0) ({HEAT_RAMP_ITERATIONS} {kelvin_m3_s:.8g}))"
+        sources[zone.name] = {
+            "type": "scalarSemiImplicitSource",
+            "selectionMode": "cellZone",
+            "cellZone": zone.name,
+            "volumeMode": "absolute",
+            "sources": {
+                "T": {
+                    "explicit": ramp,
+                    "implicit": 0,
+                }
+            },
+        }
+    for zone in plan.selection.fans:
+        # Holding the zone at the velocity that carries the fan's rated flow keeps
+        # the flow right at any cell size. A momentum source instead diverges when
+        # a small fan's thrust lands on a few coarse cells.
+        sources[zone.name] = {
+            "type": "vectorFixedValueConstraint",
+            "selectionMode": "cellZone",
+            "cellZone": zone.name,
+            "fieldValues": {"U": zone.velocity},
+        }
+    return sources
+
+
+def _face_box(item: Placed, grid: MeshGrid) -> tuple[tuple, tuple]:
+    low, high = (list(b) for b in item.bounds())
+    for axis, spacing in enumerate(grid.spacing):
+        if high[axis] - low[axis] < spacing:
+            middle = (low[axis] + high[axis]) / 2
+            low[axis] = middle - 0.51 * spacing
+            high[axis] = middle + 0.51 * spacing
+    return tuple(low), tuple(high)
+
+
+def _cell_set(folder: Path, name: str, labels: NDArray[np.int64]) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    header = (
+        "FoamFile\n{\n    version 2.0;\n    format ascii;\n    class cellSet;\n"
+        f'    location "constant/polyMesh/sets";\n    object {name};\n}}\n\n'
+    )
+    body = f"{len(labels)}\n(\n" + "\n".join(map(str, labels.tolist())) + "\n)\n"
+    (folder / name).write_text(header + body)
+
+
+def _inline(values: tuple) -> str:
+    parts = (f"{v:.8g}" if isinstance(v, float) else str(v) for v in values)
+    return "(" + " ".join(parts) + ")"

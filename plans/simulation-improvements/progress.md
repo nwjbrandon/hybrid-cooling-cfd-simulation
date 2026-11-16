@@ -40,6 +40,18 @@ Record here any change to the plan made while building (what, why, which part wa
   rather than dragged from the palette. Undo/redo are snapshots of the YAML text for editor
   operations; typing in the YAML pane has CodeMirror's own undo.
 
+- 2026-11-17, PR 2: pythermalcomfort 4.8.1's `cooling_effect` fails (returns 0 with a warning)
+  for about 13 % of cells between 0.10 and 0.14 m/s relative speed. The demo fills those in
+  linearly from 0 at 0.1 m/s to the first solved speed (0.15 m/s for direct cells) and counts
+  them (C32); this differs from `pmv_ppd_ashrae` there by up to 0.08 PMV, deliberately.
+- 2026-11-17, PR 2: run format version 2 (PMV null outside each model's range; `comfort`, ISO
+  categories and out-of-range shares in the summary). Version 1 runs read unchanged and show
+  their old cards. Old summary keys (`pct_pmv_adjusted_within_0_5`, `_within_1`,
+  `pct_pmv_within_1`) are still written.
+- 2026-11-17, PR 2: `Scenario.fans_controlled` (default true) sets ASHRAE's 2 m/s or 0.8 m/s
+  limit; it is set in room files, not yet on the page form. The ISO dynamic-clothing sensitivity
+  case (06, fix 8) is not built: ASHRAE needs no change below 1.2 met.
+
 ## Research (2026-11-17)
 
 - [x] Sources the user gave, saved in `references/` (Medium saved by hand by the user)
@@ -170,7 +182,14 @@ All 14 decided on 2026-11-17: follow the recommendations.
     a line pattern, L-shaped footprint drawn with right-angle snap, undo/redo, comments kept,
     duplicate id refused on save, saved under a new id, then a coarse CFD run of the edited room
     succeeded (3 fans, L footprint: occupied 23.2 °C, max 2.3 m/s)
-- [ ] PR 2: comfort fixes; CE lookup table
+- [x] PR 2: comfort fixes; CE lookup table (C29, C30, C31, C32, C33, C34, C35, C36, C66)
+  - Checked: 225 unit tests (adjusted PMV equals `pmv_ppd_ashrae` within 0.01 on solved cells;
+    table within 0.02 K of direct above 0.15 m/s), lint, smoke test; office coarse run: lowest
+    valid PMV at 1.2 m −1.70 ISO / −1.79 ASHRAE (was −3.5 / −3.2; study −0.99), out-of-range
+    share 1.6 % ISO and 0.2 % ASHRAE in the occupied zone, 196 cells with the cooling effect
+    filled in; page shows hatched out-of-range cells, ISO A/B/C, ASHRAE ±0.5, no share at 2.5 m,
+    and old fixture runs still show their old cards
+  - CE table on 200,000 cells: 0.22 s against 9.0 s direct
 - [ ] PR 3: solver fixes and convergence
 - [ ] PR 4: graded grid; GCI
 - [ ] PR 4b: true 3D replay

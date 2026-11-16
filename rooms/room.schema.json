@@ -3568,6 +3568,12 @@
           ],
           "title": "Clo",
           "default": 0.5
+        },
+        "fans_controlled": {
+          "default": true,
+          "description": "Occupants can adjust the fans: ASHRAE 55 then allows up to 2 m/s, otherwise 0.8 m/s",
+          "title": "Fans Controlled",
+          "type": "boolean"
         }
       },
       "title": "Scenario",
@@ -3747,6 +3753,12 @@
             ],
             "title": "Clo",
             "default": 0.5
+          },
+          "fans_controlled": {
+            "default": true,
+            "description": "Occupants can adjust the fans: ASHRAE 55 then allows up to 2 m/s, otherwise 0.8 m/s",
+            "title": "Fans Controlled",
+            "type": "boolean"
           },
           "room": {
             "type": "object",

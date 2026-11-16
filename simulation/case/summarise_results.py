@@ -45,7 +45,7 @@ def summarise(
         plan.room, plan.scenario.outdoor_c, float(fields.air_c[occupied].mean())
     )
 
-    def comfort(mask: NDArray[np.bool_]) -> dict[str, NDArray[np.float64]]:
+    def comfort(mask: NDArray[np.bool_]) -> dict[str, NDArray]:
         scores = room_comfort(
             fields.air_c[mask],
             radiant_c,
@@ -53,12 +53,15 @@ def summarise(
             plan.scenario.rh_pct,
             plan.scenario.met,
             plan.scenario.clo,
+            fans_controlled=plan.scenario.fans_controlled,
         )
+        # Out of a model's range, PMV isn't a score: the viewer hatches these cells.
         return {
             "temp": fields.air_c[mask],
             "speed": speed[mask],
-            "pmv": scores.pmv,
-            "pmv_adjusted": scores.pmv_adjusted,
+            "pmv": np.where(scores.iso_valid, scores.pmv, np.nan),
+            "pmv_adjusted": np.where(scores.ashrae_valid, scores.pmv_adjusted, np.nan),
+            "ce_filled": scores.ce_filled,
         }
 
     nx, ny, nz = grid.counts
@@ -85,7 +88,10 @@ def summarise(
         else:
             fields_out["uy"] = to_grid(flat, fields.velocity[mask, 1], layer.size)
             slices["plan"][layer.key] = fields_out
-            heights[layer.key] = _stats(values)
+            above = layer.position > OCCUPIED_ZONE_M[1]
+            heights[layer.key] = _stats(values, comfort_shares=not above)
+            if above:
+                heights[layer.key]["above_occupied_zone"] = True
 
     occupied_values = comfort(occupied)
     removed = heat_removed_w(exhaust_c, plan.loads.supplies)
@@ -105,11 +111,20 @@ def summarise(
             "pct_above_target": _pct(occupied_values["temp"] > TARGET_ROOM_C),
         },
         "heights": heights,
+        "comfort": {
+            "pmv": "ISO 7730",
+            "pmv_adjusted": "ASHRAE 55-2023, elevated air speed",
+            "rh_pct": plan.scenario.rh_pct,
+            "met": plan.scenario.met,
+            "clo": plan.scenario.clo,
+            "fans_controlled": plan.scenario.fans_controlled,
+            "ce_filled_cells": int(occupied_values["ce_filled"].sum()),
+        },
     }
     return slices, summary
 
 
-def _stats(values: dict[str, NDArray[np.float64]]) -> dict:
+def _stats(values: dict[str, NDArray], comfort_shares: bool = True) -> dict:
     def spread(array: NDArray[np.float64]) -> dict[str, float]:
         finite = array[np.isfinite(array)]
         if not len(finite):
@@ -120,15 +135,35 @@ def _stats(values: dict[str, NDArray[np.float64]]) -> dict:
             "max": round(float(finite.max()), 2),
         }
 
-    adjusted = values["pmv_adjusted"]
-    return {
+    plain, adjusted = values["pmv"], values["pmv_adjusted"]
+    stats = {
         "air_c": spread(values["temp"]),
         "speed_m_s": spread(values["speed"]),
-        "pmv": spread(values["pmv"]),
+        "pmv": spread(plain),
         "pmv_adjusted": spread(adjusted),
-        "pct_pmv_adjusted_within_0_5": _pct(np.abs(adjusted) <= 0.5),
-        "pct_pmv_adjusted_within_1": _pct(np.abs(adjusted) <= 1),
-        "pct_pmv_within_1": _pct(np.abs(values["pmv"]) <= 1),
+    }
+    if not comfort_shares:
+        return stats
+
+    # Shares are of every cell; cells outside a model's range are their own share.
+    def within(array: NDArray[np.float64], limit: float) -> float:
+        return _pct(np.abs(np.nan_to_num(array, nan=np.inf)) <= limit)
+
+    return {
+        **stats,
+        "pmv_iso": {
+            "pct_a": within(plain, 0.2),
+            "pct_b": within(plain, 0.5),
+            "pct_c": within(plain, 0.7),
+            "pct_out_of_range": _pct(~np.isfinite(plain)),
+        },
+        "pmv_ashrae": {
+            "pct_within_0_5": within(adjusted, 0.5),
+            "pct_out_of_range": _pct(~np.isfinite(adjusted)),
+        },
+        "pct_pmv_adjusted_within_0_5": within(adjusted, 0.5),
+        "pct_pmv_adjusted_within_1": within(adjusted, 1),
+        "pct_pmv_within_1": within(plain, 1),
     }
 
 

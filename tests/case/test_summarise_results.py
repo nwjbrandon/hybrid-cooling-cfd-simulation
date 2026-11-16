@@ -29,3 +29,40 @@ def test_slices_and_summary(plan):
     assert summary["heights"]["1.2"]["speed_m_s"]["max"] == pytest.approx(0.2)
     assert summary["energy"]["removed_w"] == round(1.2 * 1006 * 0.1 * 7)
     assert summary["occupied"]["pct_above_target"] == 0
+
+
+def test_out_of_range_cells_are_hatched_and_shared(plan):
+    cells = len(plan.selection.fluid)
+    centres = plan.grid.centres()[plan.selection.fluid]
+    # A fan jet: 1.5 m/s in half the room, still air in the other half.
+    jet = centres[:, 0] < 2
+    velocity = np.zeros((cells, 3))
+    velocity[jet, 2] = -1.5
+    fields = SolvedFields(air_c=np.full(cells, 24.0), velocity=velocity)
+    slices, summary = summarise(plan, fields, exhaust_c=22.0)
+    occupied = summary["occupied"]
+    iso, ashrae = occupied["pmv_iso"], occupied["pmv_ashrae"]
+    assert 30 < iso["pct_out_of_range"] < 70  # over 1 m/s: outside ISO 7730
+    assert ashrae["pct_out_of_range"] == 0  # under 2 m/s: inside ASHRAE 55
+    assert iso["pct_a"] <= iso["pct_b"] <= iso["pct_c"] <= 100 - iso["pct_out_of_range"]
+    layer = slices["plan"]["1.2"]
+    hatched = [
+        t is not None and p is None
+        for t, p in zip(layer["temp"], layer["pmv"], strict=True)
+    ]
+    assert any(hatched)
+    assert summary["comfort"]["pmv"] == "ISO 7730"
+    assert summary["comfort"]["pmv_adjusted"] == "ASHRAE 55-2023, elevated air speed"
+
+
+def test_no_comfort_share_above_the_occupied_zone(tmp_path, box_room):
+    tall = box_room.model_copy(update={"height_m": 3.2})
+    plan = plan_case(tmp_path, tall, tall.default_scenario(), "coarse")
+    cells = len(plan.selection.fluid)
+    fields = SolvedFields(air_c=np.full(cells, 24.0), velocity=np.zeros((cells, 3)))
+    _, summary = summarise(plan, fields, exhaust_c=22.0)
+    above = summary["heights"]["2.5"]
+    assert above["above_occupied_zone"]
+    assert "pmv_iso" not in above
+    assert "pct_pmv_adjusted_within_0_5" not in above
+    assert "pmv_iso" in summary["heights"]["1.2"]

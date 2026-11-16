@@ -31,9 +31,14 @@ def test_library_is_yaml_and_skips_the_schema():
     assert "room.schema.json" not in names
 
 
+# Deliberate changes since the JSON files, by change number.
+CHANGED_SINCE_JSON = {"office-level-6": {"clo": 0.7}}  # C36: Singapore office attire
+
+
 @pytest.mark.parametrize("old", sorted(OLD_JSON.glob("*.json")), ids=lambda p: p.stem)
 def test_each_yaml_room_equals_its_old_json(old):
-    assert load_room(ROOMS_DIR / f"{old.stem}.yaml") == load_room(old)
+    expected = load_room(old).model_copy(update=CHANGED_SINCE_JSON.get(old.stem, {}))
+    assert load_room(ROOMS_DIR / f"{old.stem}.yaml") == expected
 
 
 def test_find_room():

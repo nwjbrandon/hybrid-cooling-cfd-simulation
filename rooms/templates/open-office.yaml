@@ -31,5 +31,6 @@ heat_sources:
     item: {name: Linear lights, kind: lights, size: ["${width - 2}", 0.2, 0.2], watts: "${round(width * depth * 7 / 4)}"}   # 7 W/m² LED
   - pattern: {grid: [3, 2], spacing: ["${width / 3}", "${depth / 2}"], origin: ["${width / 6}", "${depth / 4}", 0.85]}
     item: {name: PCs, kind: equipment, size: [2, 1, 0.2], watts: "${people_per_cluster * 60}"}   # 60 W per desk
+clo: 0.7  # Singapore office attire [Schiavon17]
 external_walls:
   - {edge: 0, window_fraction: 0.4, solar_w: "${width * 150}"}

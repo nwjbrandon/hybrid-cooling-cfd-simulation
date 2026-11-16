@@ -108,6 +108,11 @@ class Scenario(BaseModel):
     rh_pct: float = Field(default=60.0, ge=0, le=100)
     met: float = Field(default=1.1, ge=0.8, le=4)
     clo: float = Field(default=0.5, ge=0, le=2)
+    fans_controlled: bool = Field(
+        default=True,
+        description="Occupants can adjust the fans: ASHRAE 55 then allows up to 2 m/s, "
+        "otherwise 0.8 m/s",
+    )
 
 
 class Room(BaseModel):

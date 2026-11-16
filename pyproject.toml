@@ -10,6 +10,7 @@ dependencies = [
     "pydantic>=2.14.3",
     "pythermalcomfort>=4.8.1",
     "ruamel-yaml>=0.19.1",
+    "scipy>=1.18.1",
     "uvicorn>=0.54.0",
 ]
 

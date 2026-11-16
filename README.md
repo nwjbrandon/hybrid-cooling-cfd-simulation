@@ -66,14 +66,17 @@ either.
    run opens at its final result.
 5. Explore the results:
    - **3D**, **Top view** or **Section** (a vertical cut through the first supply diffuser).
-   - **Temperature**, **Air speed**, **PMV** or **PMV adjusted** (PMV with the ASHRAE 55
-     correction for moving air, which is the fairer score near fans).
+   - **Temperature**, **Air speed**, **PMV ISO** (ISO 7730 at the local air speed) or **PMV
+     ASHRAE** (ASHRAE 55-2023 with the cooling effect of moving air, the fairer score near fans).
+     Cells outside a model's range (over 1 m/s for ISO 7730, over 2 m/s for ASHRAE 55) are
+     hatched ▨ rather than scored.
    - The height of the slice: 0.6 m (seated), 1.2 m (seated head), 1.8 m (standing head) or
-     2.5 m.
+     2.5 m (above the occupied zone, so it shows no comfort share).
    - **Arrows** shows the air's direction on the top view and section.
 6. Read the cards and chips under the view: the air temperature and speed at that height, the
-   share of the area where PMV is within ±1, whether the run settled, and whether the heat the
-   supply removed matches the heat put in.
+   share in ISO 7730 categories A, B and C (PMV within ±0.2, ±0.5, ±0.7) and within ASHRAE 55's
+   ±0.5, each with the share out of the model's range; the consultant's ±1 for comparison;
+   whether the run settled; and whether the heat the supply removed matches the heat put in.
 
 The address bar keeps the run, step, view, field and height, so you can send someone a link to
 exactly what you're looking at.
@@ -94,7 +97,7 @@ Every run can be followed through the six stages of the method, while it runs or
    | **Air cells and sources** | Which cells are air, removed, or carry people, lights, equipment, wall heat or a fan |
    | **Mesh and openings** | The supply and return openings, and how many faces each became |
    | **Solve** | Temperature and air speed every few hundred iterations, and the outlet temperature settling |
-   | **Comfort** | The final result with PMV and adjusted PMV |
+   | **Comfort** | The final result with PMV by ISO 7730 and by ASHRAE 55 |
 
 3. In **Solve**, press ▶ to play the snapshots, or drag the slider to step through them. While the
    run is going, **Follow the run** keeps the view on the newest snapshot; untick it to look back.

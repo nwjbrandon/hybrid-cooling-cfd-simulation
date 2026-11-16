@@ -151,7 +151,7 @@ def test_rooms_list_scenarios_and_files(client):
     assert office["file"] == "office-level-6.yaml"
     assert office["source"].startswith("# yaml-language-server")
     names = [s["name"] for s in office["scenarios"]]
-    assert names == ["reduced-supply", "no-fans", "peak"]
+    assert names == ["reduced-supply", "no-fans", "peak", "light-clothing"]
     assert office["scenarios"][0]["scenario"]["supply_flow_m3_h"] == 1800
     assert office["warnings"] == []
     assert "templates" not in {r["file"] for r in rooms.values()}

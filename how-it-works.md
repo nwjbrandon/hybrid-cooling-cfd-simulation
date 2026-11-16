@@ -92,27 +92,43 @@ near fans at a typical 0.8 m/s. Its verdict follows from those:
 | PMV 0.5 to 1 | Slightly warm |
 | PMV above 1 | Too warm for comfort |
 
-## Comfort: PMV and adjusted PMV
+## Comfort: PMV by ISO 7730 and by ASHRAE 55
 
 PMV (predicted mean vote, ISO 7730) predicts how a large group would rate the thermal
 environment on a 7-point scale from -3 (cold) through 0 (neutral) to +3 (hot). It comes from a
 heat balance of the human body using six inputs: air temperature, mean radiant temperature, air
 speed, humidity, activity (met) and clothing (clo). PPD, the predicted percentage dissatisfied,
-follows from PMV: 5% at PMV 0, about 26% at ±1. ISO 7730 category B, the usual office target, is
-PMV within ±0.5; most consultants accept ±1.
+follows from PMV: 5% at PMV 0, about 26% at ±1. ISO 7730 sorts spaces into categories A, B and C
+by PMV within ±0.2, ±0.5 and ±0.7; B is the usual office target, and ASHRAE 55 uses ±0.5. The
+consultant's ±1 isn't a standard category; the demo shows it only for comparison.
 
 The demo shows two versions:
 
-- **PMV** is ISO 7730 at the local air speed. This is what most CFD comfort studies report.
-- **PMV adjusted** follows ASHRAE 55 for air moving faster than 0.1 m/s. Plain PMV overstates how
-  cold moving air feels. ASHRAE 55 instead works out the *cooling effect*: how many degrees
-  cooler still air would have to be to feel the same, using the SET (standard effective
-  temperature) model. It subtracts that from the air and radiant temperatures and scores PMV in
-  still air.
+- **PMV (ISO 7730)** at the local air speed. This is what most CFD comfort studies report. ISO
+  7730 has no method for moving air, and its model holds only for 10 to 30 °C air, up to 1 m/s
+  and PMV within ±2.
+- **PMV (ASHRAE 55-2023, elevated air speed)** for air moving faster than 0.1 m/s. Plain PMV
+  overstates how cold moving air feels. ASHRAE 55 instead works out the *cooling effect*: how
+  many degrees cooler still air would have to be to feel the same, using the SET (standard
+  effective temperature) model. It subtracts that from the air and radiant temperatures and
+  scores PMV at 0.1 m/s; cells at or below 0.1 m/s are scored at their own speed. It holds up to
+  2 m/s when occupants control the fans (0.8 m/s when they don't: `fans_controlled` in the
+  scenario).
+
+Cells outside a model's range aren't scored: the viewer hatches them, and the summary reports
+the share out of range separately from the shares inside each category. Fan jets above 1 m/s,
+for example, have no ISO 7730 score.
 
 Air speed is converted to speed relative to the body first: `v + 0.3 × (met - 1)`. Both
-calculations use [pythermalcomfort](https://pythermalcomfort.readthedocs.io/), checked against
-the ISO 7730 Annex D table in the tests.
+calculations use [pythermalcomfort](https://pythermalcomfort.readthedocs.io/) 4.8.1; the ASHRAE
+version is computed in-house with the same rule as its `pmv_ppd_ashrae`, which the tests use as
+the reference. The cooling effect takes about 1 s per 20,000 cells, so for large rooms it is
+tabulated once per run over air temperature, radiant temperature and speed and interpolated
+(within 0.02 K). Just above 0.1 m/s pythermalcomfort's solver sometimes fails and returns 0; the
+demo fills those cells in from 0 at 0.1 m/s and reports how many there were.
+
+Offices default to 0.7 clo, typical of Singapore office wear [Schiavon et al. 2017]; the office
+keeps the earlier 0.5 clo as the `light-clothing` scenario.
 
 ## The CFD run
 
@@ -207,12 +223,14 @@ After the solve, Python reads the temperature and velocity in every air cell and
 
 1. cuts horizontal slices at 0.6, 1.2, 1.8 and 2.5 m, and a vertical section through the first
    supply diffuser, each on the mesh's own grid;
-2. scores PMV and adjusted PMV in every slice cell, with one mean radiant temperature for the
-   room from the CFD's mean air temperature in the occupied zone;
+2. scores PMV by ISO 7730 and by ASHRAE 55 in every slice cell, with one mean radiant temperature
+   for the room from the CFD's mean air temperature in the occupied zone, and marks cells outside
+   each model's range;
 3. writes `slices.json.gz` for the viewer and `summary.json`: minimum, mean and maximum air
-   temperature, speed and PMV per height and over the occupied zone (0.1 to 1.8 m), the share of
-   the area with PMV within ±0.5 and ±1, the share above 26 °C, the exhaust temperature and the
-   energy balance.
+   temperature, speed and PMV per height and over the occupied zone (0.1 to 1.8 m), the shares in
+   ISO 7730 categories A, B and C and within ASHRAE's ±0.5 with the share out of range (none for
+   2.5 m, above the occupied zone), the consultant's ±1, the share above 26 °C, the exhaust
+   temperature and the energy balance.
 
 ## Checking a run
 

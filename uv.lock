@@ -247,6 +247,7 @@ dependencies = [
     { name = "pydantic" },
     { name = "pythermalcomfort" },
     { name = "ruamel-yaml" },
+    { name = "scipy" },
     { name = "uvicorn" },
 ]
 
@@ -266,6 +267,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.14.3" },
     { name = "pythermalcomfort", specifier = ">=4.8.1" },
     { name = "ruamel-yaml", specifier = ">=0.19.1" },
+    { name = "scipy", specifier = ">=1.18.1" },
     { name = "uvicorn", specifier = ">=0.54.0" },
 ]
 

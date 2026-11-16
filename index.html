@@ -226,8 +226,8 @@
         <div class="seg" id="fieldSeg">
           <button data-field="temp" aria-pressed="true">Temperature</button>
           <button data-field="speed" aria-pressed="false">Air speed</button>
-          <button data-field="pmv" aria-pressed="false">PMV</button>
-          <button data-field="pmv_adjusted" aria-pressed="false">PMV adjusted</button>
+          <button data-field="pmv" aria-pressed="false" title="PMV by ISO 7730, at the local air speed">PMV ISO</button>
+          <button data-field="pmv_adjusted" aria-pressed="false" title="PMV by ASHRAE 55-2023 with the cooling effect of air movement">PMV ASHRAE</button>
         </div>
         <div class="seg" id="heightSeg"></div>
         <label class="small muted"><input type="checkbox" id="arrows" checked> Arrows</label>
@@ -271,8 +271,8 @@ const HEIGHTS = [0.6, 1.2, 1.8, 2.5];
 const FIELDS = {
   temp: { label: "Temperature", unit: "°C", lo: 15, hi: 30, stops: ["#2c7bb6", "#abd9e9", "#ffffbf", "#fdae61", "#d7191c"] },
   speed: { label: "Air speed", unit: "m/s", lo: 0, hi: 2, stops: ["#f7fbff", "#9ecae1", "#4292c6", "#08519c", "#08306b"] },
-  pmv: { label: "PMV", unit: "", lo: -3, hi: 3, stops: ["#2166ac", "#92c5de", "#f7f7f7", "#f4a582", "#b2182b"] },
-  pmv_adjusted: { label: "PMV adjusted", unit: "", lo: -3, hi: 3, stops: ["#2166ac", "#92c5de", "#f7f7f7", "#f4a582", "#b2182b"] },
+  pmv: { label: "PMV (ISO 7730)", unit: "", lo: -3, hi: 3, stops: ["#2166ac", "#92c5de", "#f7f7f7", "#f4a582", "#b2182b"] },
+  pmv_adjusted: { label: "PMV (ASHRAE 55, elevated air speed)", unit: "", lo: -3, hi: 3, stops: ["#2166ac", "#92c5de", "#f7f7f7", "#f4a582", "#b2182b"] },
 };
 const SCENARIO_FIELDS = [
   ["supply_flow_m3_h", "Supply air, total", "m³/h", 100, 0],
@@ -682,7 +682,8 @@ function colour(field, value) {
   const a = hex(f.stops[k]), b = hex(f.stops[k + 1]);
   return a.map((c, n) => Math.round(c + (b[n] - c) * r));
 }
-function paint(values, nx, ny, colourOf, flip) {
+/* `hatch`: values that exist where `values` is null get a grey check: outside the model's range. */
+function paint(values, nx, ny, colourOf, flip, hatch = null) {
   const canvas = document.createElement("canvas");
   canvas.width = nx; canvas.height = ny;
   const ctx = canvas.getContext("2d");
@@ -692,6 +693,11 @@ function paint(values, nx, ny, colourOf, flip) {
     const row = flip ? ny - 1 - j : j;
     const p = (row * nx + i) * 4;
     const rgb = v === null || v === undefined ? null : colourOf(v);
+    if (!rgb && hatch && hatch[j * nx + i] !== null && hatch[j * nx + i] !== undefined) {
+      const light = (i + j) % 2 === 0;
+      image.data[p] = image.data[p + 1] = image.data[p + 2] = light ? 205 : 120; image.data[p + 3] = 200;
+      continue;
+    }
     if (!rgb) { image.data[p + 3] = 0; continue; }
     const [r, g, b] = rgb;
     image.data[p] = r; image.data[p + 1] = g; image.data[p + 2] = b; image.data[p + 3] = 235;
@@ -723,6 +729,7 @@ function layerFor(section) {
   const [nx, ny, nz] = grid.counts;
   return { values: fields[field], nx, rows: section ? nz : ny, grid, sectionY: source.section?.y,
     colourOf: (v) => colour(field, v), ux: fields.ux, uv: section ? fields.uz : fields.uy,
+    hatch: field.startsWith("pmv") ? fields.temp : null,
     label: `${FIELDS[field].label}${step === "solve" ? ` at iteration ${source.iteration}` : ""}`, field };
 }
 
@@ -833,7 +840,7 @@ function stepInfo(key) {
     const balance = h && last >= 0 ? `Outlet air ${fmt(h.outlet_c[last])} °C against ${fmt(h.estimate_c)} °C estimated; heat balance ${fmt(h.energy_error_pct[last], 1)}%.` : "";
     return `<p><b>The solver.</b> Each SIMPLE iteration updates pressure, velocity, temperature and turbulence in every cell; heat sources ramp up over the first 300. ${it ? `Showing iteration ${it} of up to ${m?.max_iterations ?? "?"}.` : ""} ${balance} The run stops once the outlet temperature stays within ${h?.band_k ?? 0.5} K for ${h?.window ?? 400} iterations and the heat balances within 3%.</p>`;
   }
-  return state.slices ? `<p><b>Comfort on the final result.</b> PMV and adjusted PMV are scored in every slice cell, with the room's mean radiant temperature. Pick a field and height below.</p>` : "<p>Waiting for the solver to finish.</p>";
+  return state.slices ? `<p><b>Comfort on the final result.</b> PMV is scored by ISO 7730 and by ASHRAE 55-2023 (with the cooling effect of moving air) in every slice cell, with the room's mean radiant temperature. Cells outside a model's range are hatched ▨, not scored. Pick a field and height below.</p>` : "<p>Waiting for the solver to finish.</p>";
 }
 
 /* ---------- iteration player and settling chart ---------- */
@@ -920,18 +927,35 @@ function renderCards() {
   const where = state.view === "section" ? "occupied zone" : `${state.height} m`;
   const block = state.view === "section" ? s.occupied : h;
   const pmv = block.pmv_adjusted;
-  $("cards").innerHTML = [
+  const cards = [
     [`Air at ${where}`, `${fmt(block.air_c.mean)} °C`, `${fmt(block.air_c.min)}–${fmt(block.air_c.max)}`],
     ["Air speed", `${fmt(block.speed_m_s.max, 2)} m/s max`, `mean ${fmt(block.speed_m_s.mean, 2)}`],
-    ["PMV adjusted", fmt(pmv.mean, 2), `${fmt(pmv.min, 2)} to ${fmt(pmv.max, 2)} · plain ${fmt(block.pmv.mean, 2)}`],
-    ["Comfortable area", `${fmt(block.pct_pmv_adjusted_within_1, 0)}%`, `PMV within ±1 · ±0.5: ${fmt(block.pct_pmv_adjusted_within_0_5, 0)}%`],
-  ].map(([k, v, sub]) => `<div class="card"><span>${k}</span><b>${v}</b><span>${sub}</span></div>`).join("");
+  ];
+  if (block.above_occupied_zone) {
+    cards.push(["Comfort", "—", `${state.height} m is above the occupied zone (0.1–1.8 m): no comfort share`]);
+  } else if (block.pmv_iso) {
+    /* Runs from format 2: both methods, ISO categories and out-of-range shares. */
+    const iso = block.pmv_iso, ashrae = block.pmv_ashrae;
+    cards.push(
+      ["PMV (ASHRAE 55)", fmt(pmv.mean, 2), `±0.5: ${fmt(ashrae.pct_within_0_5, 0)}%${ashrae.pct_out_of_range ? ` · ▨ out of range ${fmt(ashrae.pct_out_of_range, 0)}%` : ""}`],
+      ["PMV (ISO 7730)", fmt(block.pmv.mean, 2), `A ${fmt(iso.pct_a, 0)}% · B ${fmt(iso.pct_b, 0)}% · C ${fmt(iso.pct_c, 0)}%${iso.pct_out_of_range ? ` · ▨ out of range ${fmt(iso.pct_out_of_range, 0)}%` : ""}`],
+      ["Consultant's criterion", `${fmt(block.pct_pmv_adjusted_within_1, 0)}%`, "ASHRAE PMV within ±1 (not a standard category)"],
+    );
+  } else {
+    cards.push(
+      ["PMV adjusted", fmt(pmv.mean, 2), `${fmt(pmv.min, 2)} to ${fmt(pmv.max, 2)} · plain ${fmt(block.pmv.mean, 2)}`],
+      ["Comfortable area", `${fmt(block.pct_pmv_adjusted_within_1, 0)}%`, `PMV within ±1 · ±0.5: ${fmt(block.pct_pmv_adjusted_within_0_5, 0)}%`],
+    );
+  }
+  $("cards").innerHTML = cards.map(([k, v, sub]) => `<div class="card"><span>${k}</span><b>${v}</b><span>${sub}</span></div>`).join("");
   const energyOk = Math.abs(s.energy.error_pct) <= 5;
   $("chips").innerHTML = [
     `<span class="chip ${s.settled ? "ok" : "warn"}">${s.settled ? "Settled" : "Hit the iteration limit"} after ${s.iterations} iterations</span>`,
     `<span class="chip ${energyOk ? "ok" : "warn"}">Energy balance ${s.energy.error_pct > 0 ? "+" : ""}${s.energy.error_pct}% (${kw(s.energy.removed_w)} removed, ${kw(s.energy.added_w)} added)</span>`,
     `<span class="chip">Exhaust ${fmt(s.exhaust_c)} °C · radiant ${fmt(s.radiant_c)} °C</span>`,
     `<span class="chip">${s.occupied.pct_above_target}% of occupied zone above 26 °C</span>`,
+    s.comfort ? `<span class="chip">${fmt(s.comfort.clo, 1)} clo · ${fmt(s.comfort.met, 1)} met · ${fmt(s.comfort.rh_pct, 0)}% RH${s.comfort.fans_controlled ? "" : " · fans not occupant-controlled"}</span>` : "",
+    s.comfort && s.comfort.ce_filled_cells ? `<span class="chip warn" title="pythermalcomfort's solver failed just above 0.1 m/s; the cooling effect was filled in from 0 at 0.1 m/s">Cooling effect filled in at ${s.comfort.ce_filled_cells} cells</span>` : "",
   ].join("");
 }
 
@@ -1024,7 +1048,7 @@ function addSlice3d(g) {
   if (!layer) return;
   const [dx, dy, dz] = layer.grid.spacing, [x0, y0] = layer.grid.origin, nx = layer.nx;
   const plane = (l, opacity) => {
-    const texture = new THREE.CanvasTexture(paint(l.values, l.nx, l.rows, l.colourOf, true));
+    const texture = new THREE.CanvasTexture(paint(l.values, l.nx, l.rows, l.colourOf, true, l.hatch));
     texture.magFilter = THREE.NearestFilter; texture.colorSpace = THREE.SRGBColorSpace;
     return new THREE.MeshBasicMaterial({ map: texture, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false });
   };
@@ -1066,7 +1090,7 @@ function draw2d() {
   const layer = layerFor(section);
   if (layer) {
     const nx = layer.nx, rows = layer.rows, [dx, dy, dz] = layer.grid.spacing, [x0, y0] = layer.grid.origin;
-    const img = paint(layer.values, nx, rows, layer.colourOf, true);
+    const img = paint(layer.values, nx, rows, layer.colourOf, true, layer.hatch);
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(img, X(x0), Y(section ? rows * dz : y0 + rows * dy), nx * dx * scale, rows * (section ? dz : dy) * scale);
     if ($("arrows").checked && layer.ux && layer.uv) {

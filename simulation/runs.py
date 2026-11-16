@@ -24,8 +24,10 @@ from simulation.rooms import room_yaml
 RUNS_DIR = Path(__file__).resolve().parent.parent / "runs"
 
 FORMAT_FILE = "format.json"
-FORMAT_VERSION = 1
-"""Bump when a run file's shape changes, and add a reader for the old shape."""
+FORMAT_VERSION = 2
+"""Version 2: PMV slices are null outside each model's range; the summary has
+`comfort`, ISO categories and out-of-range shares. Version 1 files read as is."""
+# Bump when a run file's shape changes, and add a reader for the old shape.
 
 RunState = Literal["queued", "running", "succeeded", "failed", "stopped"]
 FINISHED: tuple[RunState, ...] = ("succeeded", "failed", "stopped")

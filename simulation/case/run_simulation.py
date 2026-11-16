@@ -25,9 +25,19 @@ from simulation.case.read_fields import (
     read_patch_values,
     read_surface_history,
 )
-from simulation.case.snapshots import ProbeReader, SnapshotWriter, write_history
+from simulation.case.snapshots import (
+    FINAL_VOLUME_FILE,
+    ProbeReader,
+    SnapshotWriter,
+    VolumeWriter,
+    write_history,
+)
 from simulation.case.steady_state import Convergence, assess, exhaust_c
-from simulation.case.summarise_results import SolvedFields, summarise
+from simulation.case.summarise_results import (
+    SolvedFields,
+    summarise,
+    write_final_volume,
+)
 from simulation.case.write_case import (
     AVERAGE_ITERATIONS,
     HEAT_RAMP_ITERATIONS,
@@ -133,12 +143,16 @@ def _solve(plan: CasePlan, cores: int, run_dir: Path) -> SolveOutcome:
     second_order = False
     probes = ProbeReader(case)
     snapshots = SnapshotWriter(plan, run_dir)
+    volume_probes = ProbeReader(case, "volume")
+    volumes = VolumeWriter(plan, run_dir)
     with log_path.open("w") as log:
         process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
         while process.poll() is None:
             time.sleep(POLL_SECONDS)
             for row in probes.read():
                 snapshots.write(*row)
+            for row in volume_probes.read():
+                volumes.write(*row)
             iteration = last_iteration(log_path)
             update_status(
                 run_dir,
@@ -179,6 +193,8 @@ def _solve(plan: CasePlan, cores: int, run_dir: Path) -> SolveOutcome:
                 write_control(plan, average_from=iteration, end_time=end_time)
     for row in probes.read():
         snapshots.write(*row)
+    for row in volume_probes.read():
+        volumes.write(*row)
     monitors = read_monitors(case)
     write_history(
         plan, run_dir, read_outlet_history(case), monitors, outcome.average_from
@@ -206,6 +222,7 @@ def _write_results(
     window = AVERAGE_ITERATIONS if averaged else 200
     exhaust = exhaust_c(history, window)
     slices, summary = summarise(plan, fields, exhaust)
+    write_final_volume(plan, fields, run_dir / FINAL_VOLUME_FILE)
     final = assess(
         history,
         read_monitors(case),

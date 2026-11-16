@@ -80,6 +80,13 @@ def test_old_run_replays_all_six_stages(client, fixture):
     assert {"grid", "plan", "section"} <= set(slices)
 
 
+def test_old_runs_have_no_volumes_but_still_answer(client):
+    for fixture in RUN_FIXTURES:
+        listing = client.get(f"/api/runs/{fixture.name}/volumes").json()
+        assert listing == {"iterations": [], "final": False}
+        assert client.get(f"/api/runs/{fixture.name}/volume").status_code == 404
+
+
 def test_old_runs_are_listed(client):
     listed = {r["status"]["id"] for r in client.get("/api/runs").json()}
     assert listed >= {f.name for f in RUN_FIXTURES}

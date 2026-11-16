@@ -25,10 +25,14 @@ from simulation.case.steady_state import (
     Monitors,
     energy_error_pct,
 )
+from simulation.case.volume_file import Volume, write_volume
 from simulation.case.write_case import CasePlan
 
 SNAPSHOTS_DIR = "snapshots"
 INDEX_FILE = "index.json"
+VOLUMES_FILE = "volumes.json"
+"""Iterations that also have a volume file (format 5 and later)."""
+FINAL_VOLUME_FILE = "volume.bin.gz"
 HISTORY_FILE = "history.json"
 PROBES_DIR = "postProcessing/slices/0"
 MAX_HISTORY_POINTS = 1000
@@ -40,9 +44,9 @@ _VECTOR = re.compile(rf"\(({_NUMBER}) ({_NUMBER}) ({_NUMBER})\)")
 class ProbeReader:
     """Read new rows of the probe files on each call, from where the last left off."""
 
-    def __init__(self, case_dir: Path) -> None:
-        """Read the probe files of `case_dir`."""
-        self.folder = case_dir / PROBES_DIR
+    def __init__(self, case_dir: Path, name: str = "slices") -> None:
+        """Read the probe files of the `name` function object in `case_dir`."""
+        self.folder = case_dir / f"postProcessing/{name}/0"
         self._offsets = {"T": 0, "U": 0}
         self._partial = {"T": "", "U": ""}
         self._temperature: dict[int, NDArray[np.float64]] = {}
@@ -77,6 +81,42 @@ class ProbeReader:
             for line in lines
             if line.strip() and not line.lstrip().startswith("#")
         ]
+
+
+class VolumeWriter:
+    """Turn volume probe rows into `snapshots/<iteration>.vol.bin.gz` files."""
+
+    def __init__(self, plan: CasePlan, run_dir: Path) -> None:
+        """Prepare to write the plan's sampled air cells."""
+        self.folder = run_dir / SNAPSHOTS_DIR
+        self.folder.mkdir(exist_ok=True)
+        self.sampling = plan.volume_sampling
+        self.iterations: list[int] = []
+
+    def write(
+        self,
+        iteration: int,
+        temperature_k: NDArray[np.float64],
+        velocity: NDArray[np.float64],
+    ) -> None:
+        """Save one volume and list it in `volumes.json`."""
+        count = len(self.sampling.labels)
+        if len(temperature_k) != count or len(velocity) != count:
+            return
+        write_volume(
+            self.folder / f"{iteration}.vol.bin.gz",
+            Volume(
+                x=self.sampling.x,
+                y=self.sampling.y,
+                z=self.sampling.z,
+                temperature_c=self.sampling.dense(temperature_k - KELVIN),
+                velocity=self.sampling.dense(velocity),
+                iteration=iteration,
+                stride=self.sampling.stride,
+            ),
+        )
+        self.iterations.append(iteration)
+        (self.folder / VOLUMES_FILE).write_text(json.dumps(sorted(self.iterations)))
 
 
 class SnapshotWriter:

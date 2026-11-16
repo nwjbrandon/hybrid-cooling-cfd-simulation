@@ -99,13 +99,30 @@ Every run can be followed through the six stages of the method, while it runs or
    | **Solve** | Temperature and air speed every few hundred iterations, and the outlet temperature settling |
    | **Comfort** | The final result with PMV by ISO 7730 and by ASHRAE 55 |
 
-3. In **Solve**, press ▶ to play the snapshots, or drag the slider to step through them. While the
+3. In **3D**, during **Solve** and **Comfort**, the **Layers** panel adds the room's air in 3D,
+   recorded at every snapshot (every air cell up to 250,000, every n-th cell per axis above):
+
+   | Layer | Shows |
+   | --- | --- |
+   | Slices | All four heights at once, as well as the chosen one |
+   | Surface | Where the air crosses a temperature or speed you pick: watch the cool zone grow |
+   | Flow | Streamlines from every diffuser and fan, coloured by speed |
+   | Particles | Particles carried by the air (not on phones) |
+   | Points | Every recorded cell above a threshold you pick, coloured by the field |
+   | Clip | A plane that cuts everything, to look inside |
+
+   **Iso**, **Top**, **Section** and **Seat** move the camera; **Export video** plays **Solve**
+   from the start and saves it as a WebM file. The layers you turn on go into the link. Runs made
+   before the 3D replay show their slices only; if a run still has its `case/` folder,
+   `docker compose exec simulation /openfoam/run /app/.venv/bin/python -m simulation.case.backfill_volume RUN_ID`
+   adds its final result in 3D.
+4. In **Solve**, press ▶ to play the snapshots, or drag the slider to step through them. While the
    run is going, **Follow the run** keeps the view on the newest snapshot; untick it to look back.
    The chart below shows the outlet air temperature by iteration against the estimate (dashed),
    with a line at the snapshot on screen.
 
 Snapshots hold temperature and air speed only: comfort is scored once, on the final result. A
-coarse run keeps about 25 to 40 snapshots, under 1 MB.
+coarse run keeps about 25 to 40 snapshots with their 3D volumes: about 2 MB for the meeting room.
 
 Meshes are graded: small cells at diffusers, grilles and fans and in the occupied zone, larger
 above (coarse 15/25/35 cm, medium 10/20/30 cm, fine 6/12/20 cm). How long a run takes, with 10

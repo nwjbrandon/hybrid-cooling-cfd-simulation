@@ -1,9 +1,11 @@
 import json
 import shutil
 
+import numpy as np
 import pytest
 
 from simulation.case.run_simulation import run_simulation
+from simulation.case.volume_file import read_volume
 from simulation.room import Room
 from simulation.runs import (
     RunRequest,
@@ -64,3 +66,10 @@ def test_sealed_box_balances_heat(tmp_path):
     history = json.loads((folder / "history.json").read_text())
     assert len(history["monitors"]["temp_c"]) >= 4
     assert list((folder / "snapshots").glob("*.json.gz"))
+    # The 3D replay: a volume per snapshot and the final result, every air cell.
+    volumes = json.loads((folder / "snapshots/volumes.json").read_text())
+    assert volumes
+    final = read_volume(folder / "volume.bin.gz")
+    finite = np.isfinite(final.temperature_c)
+    assert finite.sum() == summary["cells"]
+    assert 15 < np.nanmean(final.temperature_c) < 30

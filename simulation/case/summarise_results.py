@@ -1,6 +1,7 @@
 """Turn solved fields into slices, comfort scores and a summary."""
 
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 from numpy.typing import NDArray
@@ -8,6 +9,8 @@ from numpy.typing import NDArray
 from simulation.case.mesh_grid import grid_payload
 from simulation.case.slice_layers import SECTION, slice_layers, to_grid
 from simulation.case.steady_state import heat_removed_w
+from simulation.case.volume_file import Volume, write_volume
+from simulation.case.volume_points import volume_sampling
 from simulation.case.write_case import CasePlan
 from simulation.constants import (
     OCCUPIED_ZONE_M,
@@ -119,6 +122,22 @@ def summarise(
         },
     }
     return slices, summary
+
+
+def write_final_volume(plan: CasePlan, fields: SolvedFields, path: Path) -> None:
+    """Write the final result at full resolution, every air cell, for the 3D replay."""
+    grid = plan.grid
+    sampling = volume_sampling(grid, plan.selection.fluid, full_limit=10**12)
+    write_volume(
+        path,
+        Volume(
+            x=sampling.x,
+            y=sampling.y,
+            z=sampling.z,
+            temperature_c=sampling.dense(fields.air_c),
+            velocity=sampling.dense(fields.velocity),
+        ),
+    )
 
 
 def _stats(values: dict[str, NDArray], comfort_shares: bool = True) -> dict:

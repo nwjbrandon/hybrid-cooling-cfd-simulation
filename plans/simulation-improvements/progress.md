@@ -87,6 +87,15 @@ Record here any change to the plan made while building (what, why, which part wa
 - 2026-11-17, PR 4: the uncertainty CLI varies outdoor temperature ±1 K as a stand-in for wall and
   slab surface temperatures until walls carry heat (PR 6).
 
+- 2026-11-17, PR 4b: **not built yet**: the opt-in "Full 3D recording" with a level-of-detail
+  pyramid streamed by block (`volume_lod.py`, `?level=`/`?block=`, part of C111). Rooms above
+  250,000 air cells are downsampled by stride instead; build the pyramid with the facility rooms
+  (PR 13), where it's first needed.
+- 2026-11-17, PR 4b: the isosurface uses three.js's `MarchingCubes` addon on a 56³ resampling,
+  on the main thread rather than in a Web Worker (a fraction of a second for these rooms); move
+  it to a worker if big rooms stutter. Volume probes are ASCII (13 MB of `postProcessing` text for
+  the coarse meeting room run); binary probe output is part of PR 12's I/O work.
+
 ## Research (2026-11-17)
 
 - [x] Sources the user gave, saved in `references/` (Medium saved by hand by the user)
@@ -238,7 +247,12 @@ All 14 decided on 2026-11-17: follow the recommendations.
     -1.7 %, 0.0 % as the grid refines
   - Office GCI not run (fine grid about 400 k cells, hours on the laptop): run it on the EC2
     instance with `python -m simulation.case.grid_study office-level-6`
-- [ ] PR 4b: true 3D replay
+- [x] PR 4b: true 3D replay (C111 part, C112, C113, C114, C115, C116, C117)
+  - Checked: 258 unit tests (volume file round trip within 0.01 K, sampling, writer, routes,
+    old runs 404), lint, OpenFOAM smoke test (volumes per snapshot, final volume with every air
+    cell), meeting room run (30 volumes + final = 2.1 MB), backfill of a format-3 run (4,440 cells
+    match), page in headless Chromium with SwiftShader WebGL: every layer on in Comfort and Solve,
+    camera presets, layers in the link, video export (206 KB WebM), old run greyed
 - [ ] PR 5: diffusers and fans; calibration; V6
 - [ ] PR 6: heat split; wall patches
 - [ ] PR 7: benchmarks V2–V5, V7; turbulence decision

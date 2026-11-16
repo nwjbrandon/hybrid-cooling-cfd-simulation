@@ -15,7 +15,13 @@ from pydantic import BaseModel, Field
 from simulation import rooms as rooms_module
 from simulation.case.mesh_grid import grid_for_room
 from simulation.case.mesh_preview import MESH_FILE
-from simulation.case.snapshots import HISTORY_FILE, INDEX_FILE, SNAPSHOTS_DIR
+from simulation.case.snapshots import (
+    FINAL_VOLUME_FILE,
+    HISTORY_FILE,
+    INDEX_FILE,
+    SNAPSHOTS_DIR,
+    VOLUMES_FILE,
+)
 from simulation.estimate_room import estimate_room
 from simulation.room import Room, Scenario
 from simulation.room_checks import check_room as check_room_layout
@@ -360,6 +366,45 @@ def snapshot(run_id: str, iteration: int) -> Response:
     """Return the temperature and air speed slices at one iteration."""
     path = _folder(run_id) / SNAPSHOTS_DIR / f"{iteration}.json.gz"
     return _gzip_file(path, "No snapshot at that iteration")
+
+
+@app.get("/api/runs/{run_id}/volumes")
+def volumes(run_id: str) -> dict:
+    """Return the snapshot iterations with a volume, and whether there's a final one."""
+    folder = _folder(run_id)
+    path = folder / SNAPSHOTS_DIR / VOLUMES_FILE
+    return {
+        "iterations": json.loads(path.read_text()) if path.exists() else [],
+        "final": (folder / FINAL_VOLUME_FILE).exists(),
+    }
+
+
+@app.get("/api/runs/{run_id}/snapshots/{iteration}/volume")
+def snapshot_volume(run_id: str, iteration: int) -> Response:
+    """Return the air's T and U at one iteration as a volume file (binary, gzip)."""
+    path = _folder(run_id) / SNAPSHOTS_DIR / f"{iteration}.vol.bin.gz"
+    return _binary_gzip(
+        path, "No volume at that iteration (runs before format 5 have none)"
+    )
+
+
+@app.get("/api/runs/{run_id}/volume")
+def final_volume(run_id: str) -> Response:
+    """Return the final result as a volume file, at full resolution."""
+    path = _folder(run_id) / FINAL_VOLUME_FILE
+    return _binary_gzip(
+        path, "This run has no final volume (backfill_volume can add one)"
+    )
+
+
+def _binary_gzip(path: Path, missing: str) -> Response:
+    if not path.exists():
+        raise HTTPException(404, missing)
+    return Response(
+        path.read_bytes(),
+        media_type="application/octet-stream",
+        headers={"Content-Encoding": "gzip"},
+    )
 
 
 @app.get("/api/runs/{run_id}/log")

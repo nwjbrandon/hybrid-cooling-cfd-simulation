@@ -21,6 +21,7 @@ from simulation.case.foam_format import foam_file
 from simulation.case.mesh_grid import MeshGrid, MeshPreset, grid_for_room
 from simulation.case.select_cells import CellSelection, select_cells
 from simulation.case.slice_layers import layer_cells
+from simulation.case.volume_points import VolumeSampling, volume_sampling
 from simulation.constants import (
     AIR_CP_J_KG_K,
     AIR_DENSITY_KG_M3,
@@ -89,6 +90,11 @@ class CasePlan:
     def return_flows(self) -> list[float | None]:
         """Return each grille's design flow (m³/s), None for the pressure reference."""
         return return_flows(self.room, self.loads.supply_flow_m3_s())
+
+    @cached_property
+    def volume_sampling(self) -> VolumeSampling:
+        """Return the air cells the 3D replay records at each snapshot."""
+        return volume_sampling(self.grid, self.selection.fluid)
 
     @cached_property
     def monitor_points_cached(self) -> list[tuple[float, float, float]]:
@@ -500,6 +506,21 @@ def _control(plan: CasePlan, average_from: int | None, end_time: int | None) -> 
                 "fields": [
                     f"{name} {{ mean on; prime2Mean off; base time; }}"
                     for name in ("T", "U")
+                ],
+            },
+            # Every air cell (or every n-th per axis in big rooms) for the 3D replay.
+            "volume": {
+                "type": "probes",
+                "libs": ("sampling",),
+                "writeControl": "timeStep",
+                "writeInterval": plan.snapshot_every,
+                "fields": ("T", "U"),
+                "fixedLocations": True,
+                "interpolationScheme": "cell",
+                "log": False,
+                "probeLocations": [
+                    tuple(round(float(c), 6) for c in point)
+                    for point in plan.grid.centres()[plan.volume_sampling.labels]
                 ],
             },
             "slices": {

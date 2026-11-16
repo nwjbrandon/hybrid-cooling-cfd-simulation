@@ -265,7 +265,13 @@ reports that it hit the limit. The summary records each criterion, the y+ of the
 averaged.
 
 Every `max(50, iterations ÷ 40)` iterations, an OpenFOAM `probes` function records the
-temperature and velocity at the centre of every air cell in the viewer's slices. The run turns
+temperature and velocity at the centre of every air cell in the viewer's slices, and a second one
+records every air cell in the room (every n-th cell along each axis above 250,000 air cells,
+`SIMULATION_VOLUME_FULL_LIMIT`) for the 3D replay. Each becomes `snapshots/<iteration>.vol.bin.gz`:
+a JSON header with the grid lines, then T and the three velocity components as float16 arrays,
+dense over the grid with NaN for solid cells (T stored as T - 25 °C, which keeps 15 to 35 °C to
+within 0.004 K). The final result is written the same way at full resolution, `volume.bin.gz`.
+The meeting room's 30 snapshot volumes and final volume take 2.1 MB. The run turns
 each record into a snapshot, which is how the page plays the solve back. Probing only the slice
 cells keeps this small: about 6,000 cells for the office on the coarse mesh.
 

@@ -72,3 +72,27 @@ def test_history(tmp_path, plan):
 def _read_gz(path):
     with gzip.open(path, "rt") as file:
         return json.load(file)
+
+
+def test_volume_writer_places_rows_in_the_dense_grid(tmp_path, box_room):
+    import json
+
+    from simulation.case.snapshots import VolumeWriter
+    from simulation.case.volume_file import read_volume
+    from simulation.case.write_case import plan_case
+
+    plan = plan_case(tmp_path / "case", box_room, box_room.default_scenario(), "coarse")
+    writer = VolumeWriter(plan, tmp_path)
+    count = len(plan.volume_sampling.labels)
+    temps = 273.15 + 20 + plan.grid.centres()[plan.volume_sampling.labels][:, 2]
+    writer.write(250, temps, np.zeros((count, 3)))
+    writer.write(300, temps[:-1], np.zeros((count - 1, 3)))  # a partial row is skipped
+    assert json.loads((tmp_path / "snapshots/volumes.json").read_text()) == [250]
+    volume = read_volume(tmp_path / "snapshots/250.vol.bin.gz")
+    nx, ny, _ = plan.grid.counts
+    label = int(plan.volume_sampling.labels[0])
+    k = label // (nx * ny)
+    z = plan.grid.lines(2)
+    assert volume.temperature_c[label] == pytest.approx(
+        20 + (z[k] + z[k + 1]) / 2, abs=0.01
+    )

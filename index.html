@@ -92,6 +92,10 @@
   .editor-host { border: 1px solid var(--line); border-radius: 6px; height: 52vh; overflow: auto; background: var(--bg); }
   .editor-host .cm-editor { height: 100%; font-size: 12.5px; }
   .editor-host textarea { width: 100%; height: 100%; border: 0; resize: none; font: 12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--bg); color: var(--ink); padding: 8px; }
+  .layers { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; font-size: 12px; margin: 6px 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; }
+  .layers label { display: inline-flex; gap: 4px; align-items: center; }
+  .layers input[type="range"] { width: 90px; }
+  .layers.off label, .layers.off .btn { opacity: 0.45; pointer-events: none; }
   .palette { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; margin-bottom: 6px; }
   .btn.small { padding: 3px 8px; font-size: 12px; }
   .btn.small[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
@@ -232,6 +236,22 @@
         <div class="seg" id="heightSeg"></div>
         <label class="small muted"><input type="checkbox" id="arrows" checked> Arrows</label>
       </div>
+      <div class="layers" id="layersPanel" hidden>
+        <b class="small">Layers</b>
+        <label><input type="checkbox" data-layer="slices"> Slices</label>
+        <label><input type="checkbox" data-layer="surface"> Surface
+          <select id="surfField" aria-label="Surface field"><option value="temp">air °C</option><option value="speed">speed m/s</option></select>
+          <input type="range" id="surfValue" min="15" max="30" step="0.1" value="24" aria-label="Surface value"><span id="surfLabel"></span></label>
+        <label><input type="checkbox" data-layer="flow"> Flow</label>
+        <label id="particlesLabel"><input type="checkbox" data-layer="particles"> Particles</label>
+        <label><input type="checkbox" data-layer="points"> Points ≥ <input type="range" id="pointsMin" min="15" max="30" step="0.1" value="15" aria-label="Points threshold"><span id="pointsLabel"></span></label>
+        <label><input type="checkbox" data-layer="clip"> Clip
+          <select id="clipAxis" aria-label="Clip axis"><option>x</option><option>y</option><option>z</option></select>
+          <input type="range" id="clipPos" min="0" max="1" step="0.01" value="0.5" aria-label="Clip position"></label>
+        <span class="seg" id="camSeg"><button data-cam="iso">Iso</button><button data-cam="top">Top</button><button data-cam="section">Section</button><button data-cam="seat">Seat</button></span>
+        <button class="btn small" id="videoBtn" title="Record the Solve playback as a WebM video">Export video</button>
+        <span class="muted small" id="layersNote"></span>
+      </div>
       <div class="viewer" id="viewer">
         <div id="view3d"></div>
         <canvas id="view2d" hidden></canvas>
@@ -265,6 +285,7 @@
 <script type="module">
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { MarchingCubes } from "three/addons/objects/MarchingCubes.js";
 
 const CELL = { coarse: 0.25, medium: 0.15, fine: 0.1 };
 const HEIGHTS = [0.6, 1.2, 1.8, 2.5];
@@ -293,6 +314,7 @@ const GAIN_COLOURS = { people: "#e76f51", lights: "#e9c46a", equipment: "#8e7dbe
 const state = {
   rooms: [], room: null, defaults: null, scenario: null, mesh: "coarse",
   entry: null, scenarioName: null, editing: false,
+  volumes: null, volumeCache: new Map(), layers: {}, layerTimer: 0,
   origins: [], selected: null, drag: null, draft: null, draftCursor: null, undo: [], redo: [], settingText: false, view2d: null,
   view: matchMedia("(max-width: 899px)").matches ? "top" : "3d",
   field: "temp", height: 1.2, runs: [], viewed: null, slices: null, summary: null, viewedRoom: null,
@@ -609,11 +631,12 @@ async function loadRunSteps(id, detail) {
   const iterations = (await optional(`/api/runs/${id}/snapshots`)) || [];
   const grew = iterations.length !== state.snapshotIterations.length;
   state.snapshotIterations = iterations;
+  state.volumes = (await optional(`/api/runs/${id}/volumes`)) || { iterations: [], final: false };
   if (detail.status.state === "succeeded" && !state.slices) state.slices = await optional(`/api/runs/${id}/slices`);
   if (iterations.length && (state.follow || !state.snapshot)) state.snapIndex = iterations.length - 1;
   if (iterations.length && (grew || !state.snapshot)) await loadSnapshot();
   if (state.follow && state.viewed === id) state.step = state.slices ? state.step : currentStep();
-  if (state.viewed === id) drawScene();
+  if (state.viewed === id) { updateMeshNote(); drawScene(); }
 }
 
 async function loadSnapshot() {
@@ -656,7 +679,7 @@ function showRunRoom(room, scenario) {
 function clearViewed() {
   state.viewed = null; state.slices = null; state.summary = null; state.viewedRoom = null;
   state.runStatus = null; state.meshPreview = null; state.history = null; state.snapshot = null;
-  state.snapshotIterations = []; state.playing = false;
+  state.snapshotIterations = []; state.playing = false; state.volumes = null;
   $("viewing").innerHTML = "";
   renderRuns();
 }
@@ -713,8 +736,8 @@ function paint(values, nx, ny, colourOf, flip, hatch = null) {
 
 /* The layer to draw for one slice (`section` true for the vertical one): values on the
    grid, how to colour them, and arrows. Null when the step has nothing to colour. */
-function layerFor(section) {
-  const key = section ? "section" : String(state.height);
+function layerFor(section, height = null) {
+  const key = section ? "section" : String(height ?? state.height);
   const step = state.viewed ? state.step : "comfort";
   const m = state.meshPreview;
   if (step === "cells" || step === "mesh") {
@@ -1038,9 +1061,16 @@ function init3d() {
   controls.enableDamping = true;
   scene.add(new THREE.AmbientLight(0xffffff, 1.6));
   const sun = new THREE.DirectionalLight(0xffffff, 1.4); sun.position.set(10, -20, 30); scene.add(sun);
-  three = { renderer, scene, camera, controls, group: new THREE.Group(), framed: null };
+  renderer.localClippingEnabled = true;
+  three = { renderer, scene, camera, controls, group: new THREE.Group(), framed: null, onFrame: null };
   scene.add(three.group);
-  (function loop() { requestAnimationFrame(loop); controls.update(); renderer.render(scene, camera); })();
+  let last = performance.now();
+  (function loop(now) {
+    requestAnimationFrame(loop);
+    const dt = Math.min(0.1, ((now ?? performance.now()) - last) / 1000); last = now ?? performance.now();
+    if (three.onFrame) three.onFrame(dt);
+    controls.update(); renderer.render(scene, camera);
+  })();
 }
 function resize3d() {
   if (!three) return;
@@ -1094,6 +1124,7 @@ function draw3d() {
     g.add(disc);
   });
   addSlice3d(g);
+  add3dLayers(g, room);
   const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
   const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
   const span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), H);
@@ -1230,11 +1261,14 @@ function readHash() {
   if (params.get("field") in FIELDS) state.field = params.get("field");
   if (params.get("height")) state.height = Number(params.get("height"));
   if (STEPS.some((s) => s.key === params.get("step"))) state.requestedStep = params.get("step");
+  if (params.get("layers")) for (const name of params.get("layers").split(",")) state.layers[name] = true;
   return params.get("run");
 }
 function writeHash() {
   const params = new URLSearchParams({ view: state.view, field: state.field, height: state.height });
   if (state.viewed) { params.set("run", state.viewed); params.set("step", state.step); }
+  const layers = Object.entries(state.layers || {}).filter(([, on]) => on).map(([name]) => name);
+  if (layers.length) params.set("layers", layers.join(","));
   history.replaceState(null, "", `#${params}`);
 }
 
@@ -1686,6 +1720,338 @@ function drawEditOverlay(ctx, room, X, Y, scale, rect) {
     state.draft.forEach((p) => { ctx.beginPath(); ctx.arc(X(p[0]), Y(p[1]), 4, 0, 7); ctx.fill(); });
   }
 }
+
+
+/* ---------- true 3D replay: volumes and layers ---------- */
+
+/* Half floats, decoded through a table (volume files store float16). */
+const HALF = (() => {
+  const table = new Float32Array(65536);
+  for (let h = 0; h < 65536; h++) {
+    const sign = h & 0x8000 ? -1 : 1, e = (h >> 10) & 0x1f, f = h & 0x3ff;
+    table[h] = e === 0 ? sign * 2 ** -14 * (f / 1024) : e === 31 ? (f ? NaN : sign * Infinity) : sign * 2 ** (e - 15) * (1 + f / 1024);
+  }
+  return table;
+})();
+
+function decodeVolume(buffer) {
+  const bytes = new Uint8Array(buffer), view = new DataView(buffer);
+  if (String.fromCharCode(...bytes.slice(0, 4)) !== "HCSV") throw new Error("not a volume file");
+  const length = view.getUint32(4, true);
+  const header = JSON.parse(new TextDecoder().decode(bytes.slice(8, 8 + length)));
+  const [nx, ny, nz] = header.shape, n = nx * ny * nz;
+  let offset = 8 + length;
+  const arrays = header.fields.map(() => {
+    const out = new Float32Array(n);
+    for (let k = 0; k < n; k++) out[k] = HALF[view.getUint16(offset + 2 * k, true)];
+    offset += 2 * n;
+    return out;
+  });
+  const T = arrays[0].map((v) => v + header.temperature_offset_c);
+  const [ux, uy, uz] = arrays.slice(1);
+  const speed = new Float32Array(n);
+  for (let k = 0; k < n; k++) speed[k] = Math.hypot(ux[k], uy[k], uz[k]);
+  const centres = (l) => Float32Array.from(l.slice(1), (v, i) => (v + l[i]) / 2);
+  return { header, nx, ny, nz, x: header.x, y: header.y, z: header.z, xc: centres(header.x), yc: centres(header.y), zc: centres(header.z), T, ux, uy, uz, speed, iteration: header.iteration };
+}
+
+function volumeKey() {
+  const step = state.viewed ? state.step : null;
+  const v = state.volumes;
+  if (!v) return null;
+  if (step === "comfort") return v.final ? "final" : null;
+  if (step === "solve" && state.snapshot && v.iterations.includes(state.snapshot.iteration)) return String(state.snapshot.iteration);
+  return null;
+}
+
+async function ensureVolume() {
+  const key = volumeKey();
+  if (!key || state.volumeCache.has(`${state.viewed}|${key}`)) return;
+  const url = key === "final" ? `/api/runs/${state.viewed}/volume` : `/api/runs/${state.viewed}/snapshots/${key}/volume`;
+  const cacheKey = `${state.viewed}|${key}`;
+  state.volumeCache.set(cacheKey, null);
+  try {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(response.statusText);
+    state.volumeCache.set(cacheKey, decodeVolume(await response.arrayBuffer()));
+    if (state.volumeCache.size > 12) state.volumeCache.delete(state.volumeCache.keys().next().value);
+    if (state.view === "3d") drawScene();
+  } catch (error) { state.volumeCache.delete(cacheKey); console.warn("volume", error); }
+}
+
+function currentVolume() {
+  const key = volumeKey();
+  return key ? state.volumeCache.get(`${state.viewed}|${key}`) || null : null;
+}
+
+/* Trilinear interpolation between cell centres; solid cells (NaN) are skipped. */
+function bracket(c, v) {
+  const n = c.length;
+  if (v <= c[0]) return [0, 0, 0];
+  if (v >= c[n - 1]) return [n - 1, n - 1, 0];
+  let lo = 0, hi = n - 1;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (c[mid] <= v) lo = mid; else hi = mid; }
+  return [lo, hi, (v - c[lo]) / (c[hi] - c[lo])];
+}
+function sampleAt(vol, arrays, x, y, z, out) {
+  if (x < vol.x[0] || x > vol.x[vol.x.length - 1] || y < vol.y[0] || y > vol.y[vol.y.length - 1] || z < vol.z[0] || z > vol.z[vol.z.length - 1]) return false;
+  const [i0, i1, tx] = bracket(vol.xc, x), [j0, j1, ty] = bracket(vol.yc, y), [k0, k1, tz] = bracket(vol.zc, z);
+  out.fill(0);
+  let weight = 0;
+  for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) for (let c = 0; c < 2; c++) {
+    const w = (a ? tx : 1 - tx) * (b ? ty : 1 - ty) * (c ? tz : 1 - tz);
+    if (w === 0) continue;
+    const cell = (a ? i1 : i0) + vol.nx * ((b ? j1 : j0) + vol.ny * (c ? k1 : k0));
+    if (!Number.isFinite(arrays[0][cell])) continue;
+    for (let f = 0; f < arrays.length; f++) out[f] += w * arrays[f][cell];
+    weight += w;
+  }
+  if (weight < 0.3) return false;
+  for (let f = 0; f < arrays.length; f++) out[f] /= weight;
+  return true;
+}
+
+/* Where flow lines and particles start: around each diffuser and fan, just inside the room. */
+function flowSeeds(room, perDevice) {
+  const seeds = [];
+  const ring = (cx, cy, cz, radius, axis) => {
+    for (let k = 0; k < perDevice; k++) {
+      const a = (2 * Math.PI * k) / perDevice;
+      const p = [cx, cy, cz];
+      const [u, v] = [0, 1, 2].filter((d) => d !== axis);
+      p[u] += radius * Math.cos(a); p[v] += radius * Math.sin(a);
+      seeds.push(p);
+    }
+  };
+  for (const s of room.supplies) {
+    const axis = s.size.indexOf(Math.min(...s.size));
+    const inward = s.centre.slice();
+    const step = 0.12;
+    if (axis === 2) inward[2] += s.centre[2] > room.height_m / 2 ? -step : step;
+    else {
+      const trial = s.centre.slice(); trial[axis] += step;
+      inward[axis] += pointInside(trial[0], trial[1], room.footprint) ? step : -step;
+    }
+    ring(...inward, Math.max(...s.size) * 0.35, axis);
+  }
+  for (const f of room.fans) {
+    const d = f.direction, n = Math.hypot(...d) || 1;
+    const centre = f.centre.map((c, i) => c + (0.15 * d[i]) / n);
+    ring(...centre, f.diameter_m * 0.3, d.map(Math.abs).indexOf(Math.max(...d.map(Math.abs))));
+  }
+  return seeds;
+}
+
+function buildStreamlines(vol, room) {
+  const positions = [], colours = [];
+  const sample = new Float32Array(4), arrays = [vol.ux, vol.uy, vol.uz, vol.speed];
+  const h = 0.06, maxSteps = 400;
+  for (const seed of flowSeeds(room, 8)) {
+    let p = seed.slice();
+    for (let n = 0; n < maxSteps; n++) {
+      if (!sampleAt(vol, arrays, ...p, sample) || sample[3] < 0.02) break;
+      const mid = p.map((c, i) => c + (0.5 * h * sample[i]) / sample[3]);
+      if (!sampleAt(vol, arrays, ...mid, sample) || sample[3] < 0.02) break;
+      const next = p.map((c, i) => c + (h * sample[i]) / sample[3]);
+      const [r, g, b] = colour("speed", sample[3]);
+      positions.push(...p, ...next);
+      colours.push(r / 255, g / 255, b / 255, r / 255, g / 255, b / 255);
+      p = next;
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("color", new THREE.Float32BufferAttribute(colours, 3));
+  return new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9 }));
+}
+
+function buildPoints(vol) {
+  const positions = [], colours = [];
+  const field = state.field === "speed" ? "speed" : "temp";
+  const values = field === "speed" ? vol.speed : vol.T;
+  const threshold = Number($("pointsMin").value);
+  for (let k = 0; k < vol.nz; k++) for (let j = 0; j < vol.ny; j++) for (let i = 0; i < vol.nx; i++) {
+    const v = values[i + vol.nx * (j + vol.ny * k)];
+    if (!Number.isFinite(v) || v < threshold) continue;
+    positions.push(vol.xc[i], vol.yc[j], vol.zc[k]);
+    const [r, g, b] = colour(field, v);
+    colours.push(r / 255, g / 255, b / 255);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("color", new THREE.Float32BufferAttribute(colours, 3));
+  const size = Math.max(0.03, Math.min(...[vol.x, vol.y, vol.z].map((l) => (l[l.length - 1] - l[0]) / (l.length - 1))) * 0.5);
+  return new THREE.Points(geometry, new THREE.PointsMaterial({ size, vertexColors: true, transparent: true, opacity: 0.8 }));
+}
+
+/* An isosurface by marching cubes on an even N³ resampling of the volume. */
+function buildSurface(vol) {
+  const field = $("surfField").value, value = Number($("surfValue").value);
+  const N = 56;
+  const x0 = vol.x[0], x1 = vol.x[vol.x.length - 1], y0 = vol.y[0], y1 = vol.y[vol.y.length - 1], z0 = vol.z[0], z1 = vol.z[vol.z.length - 1];
+  const material = new THREE.MeshPhongMaterial({ color: field === "temp" ? 0x2c7bb6 : 0x08519c, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false });
+  const cubes = new MarchingCubes(N, material, false, false, 200000);
+  const arrays = [field === "temp" ? vol.T : vol.speed], sample = new Float32Array(1);
+  /* Inside the surface is where the field is above the isolation: cool air for
+     temperature (so the field is negated), fast air for speed. */
+  const sign = field === "temp" ? -1 : 1;
+  const outside = sign * (field === "temp" ? -100 : -1);
+  cubes.isolation = sign * value;
+  for (let k = 0; k < N; k++) for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const edge = i === 0 || j === 0 || k === 0 || i === N - 1 || j === N - 1 || k === N - 1;
+    const x = x0 + ((i + 0.5) / N) * (x1 - x0), y = y0 + ((j + 0.5) / N) * (y1 - y0), z = z0 + ((k + 0.5) / N) * (z1 - z0);
+    cubes.field[i + N * (j + N * k)] = !edge && sampleAt(vol, arrays, x, y, z, sample) ? sign * sample[0] : outside;
+  }
+  cubes.update();
+  cubes.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+  cubes.scale.set((x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2);
+  return cubes;
+}
+
+function buildParticles(vol, room) {
+  const count = matchMedia("(max-width: 899px)").matches ? 0 : 1500;
+  const seeds = flowSeeds(room, 12);
+  if (!count || !seeds.length) return null;
+  const positions = new Float32Array(count * 3), ages = new Float32Array(count);
+  const reseed = (n) => {
+    const s = seeds[Math.floor(Math.random() * seeds.length)];
+    for (let d = 0; d < 3; d++) positions[3 * n + d] = s[d] + (Math.random() - 0.5) * 0.1;
+    ages[n] = Math.random() * 4;
+  };
+  for (let n = 0; n < count; n++) reseed(n);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  const points = new THREE.Points(geometry, new THREE.PointsMaterial({ size: 0.06, color: 0x111827, transparent: true, opacity: 0.75 }));
+  const sample = new Float32Array(3), arrays = [vol.ux, vol.uy, vol.uz];
+  points.userData.step = (dt) => {
+    for (let n = 0; n < count; n++) {
+      const p = [positions[3 * n], positions[3 * n + 1], positions[3 * n + 2]];
+      ages[n] += dt;
+      if (ages[n] > 20 || !sampleAt(vol, arrays, ...p, sample) || Math.hypot(...sample) < 0.005) { reseed(n); continue; }
+      for (let d = 0; d < 3; d++) positions[3 * n + d] = p[d] + sample[d] * dt * 2;
+    }
+    geometry.attributes.position.needsUpdate = true;
+  };
+  return points;
+}
+
+function clipPlanes(room) {
+  if (!state.layers.clip) return [];
+  const axis = "xyz".indexOf($("clipAxis").value);
+  const xs = room.footprint.map((p) => p[0]), ys = room.footprint.map((p) => p[1]);
+  const range = [[Math.min(...xs), Math.max(...xs)], [Math.min(...ys), Math.max(...ys)], [0, room.height_m]][axis];
+  const at = range[0] + Number($("clipPos").value) * (range[1] - range[0]);
+  const normal = new THREE.Vector3(...[0, 1, 2].map((d) => (d === axis ? -1 : 0)));
+  return [new THREE.Plane(normal, at)];
+}
+
+function add3dLayers(g, room) {
+  three.onFrame = null;
+  renderLayersPanel();
+  if (!state.viewed || !["solve", "comfort"].includes(state.step)) return;
+  const planes = clipPlanes(room);
+  const added = [];
+  if (state.layers.slices) {
+    for (const h of [0.6, 1.2, 1.8, 2.5]) {
+      if (h === state.height || h >= room.height_m) continue;
+      const layer = layerFor(false, h);
+      if (!layer) continue;
+      const e = layer.extent;
+      const texture = new THREE.CanvasTexture(paint(layer.values, layer.nx, layer.rows, layer.colourOf, true, layer.hatch));
+      texture.magFilter = THREE.NearestFilter; texture.colorSpace = THREE.SRGBColorSpace;
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(e.x1 - e.x0, e.r1 - e.r0), new THREE.MeshBasicMaterial({ map: texture, transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false }));
+      mesh.position.set((e.x0 + e.x1) / 2, (e.r0 + e.r1) / 2, h);
+      added.push(mesh);
+    }
+  }
+  const vol = currentVolume();
+  if (!vol) { ensureVolume(); }
+  else {
+    if (state.layers.surface) added.push(buildSurface(vol));
+    if (state.layers.flow) added.push(buildStreamlines(vol, room));
+    if (state.layers.points) added.push(buildPoints(vol));
+    if (state.layers.particles) {
+      const particles = buildParticles(vol, room);
+      if (particles) { added.push(particles); three.onFrame = (dt) => particles.userData.step(dt); }
+    }
+  }
+  for (const object of added) {
+    if (object.material) object.material.clippingPlanes = planes;
+    g.add(object);
+  }
+  if (planes.length) g.traverse((o) => { if (o.material && !o.material.clippingPlanes?.length) o.material.clippingPlanes = planes; });
+}
+
+function renderLayersPanel() {
+  const panel = $("layersPanel");
+  const shown = state.view === "3d" && !!state.viewed && ["solve", "comfort"].includes(state.step);
+  panel.hidden = !shown;
+  if (!shown) return;
+  const recorded = state.volumes && (state.volumes.final || state.volumes.iterations.length);
+  panel.classList.toggle("off", !recorded);
+  $("particlesLabel").hidden = matchMedia("(max-width: 899px)").matches;
+  $("layersNote").textContent = !state.volumes ? "Loading…" : !recorded ? "This run was recorded before 3D replay; only Slices apply." : !currentVolume() ? (volumeKey() ? "Loading the volume…" : "No volume at this snapshot.") : "";
+  panel.querySelectorAll("input[data-layer]").forEach((box) => { box.checked = !!state.layers[box.dataset.layer]; });
+  if (!recorded) panel.querySelector('input[data-layer="slices"]').parentElement.style.pointerEvents = "auto";
+  const field = $("surfField").value;
+  const slider = $("surfValue");
+  if (field === "speed" && Number(slider.max) !== 2) { slider.min = 0.05; slider.max = 2; slider.step = 0.05; slider.value = 0.5; }
+  if (field === "temp" && Number(slider.max) !== 30) { slider.min = 15; slider.max = 30; slider.step = 0.1; slider.value = 24; }
+  $("surfLabel").textContent = `${slider.value} ${field === "temp" ? "°C" : "m/s"}`;
+  const pmin = $("pointsMin");
+  const speedPoints = state.field === "speed";
+  if (speedPoints && Number(pmin.max) !== 2) { pmin.min = 0; pmin.max = 2; pmin.step = 0.05; pmin.value = 0.3; }
+  if (!speedPoints && Number(pmin.max) !== 30) { pmin.min = 15; pmin.max = 30; pmin.step = 0.1; pmin.value = 15; }
+  $("pointsLabel").textContent = `${pmin.value} ${speedPoints ? "m/s" : "°C"}`;
+}
+
+$("layersPanel").addEventListener("change", (event) => {
+  const box = event.target.closest("input[data-layer]");
+  if (box) state.layers[box.dataset.layer] = box.checked;
+  writeHash();
+  drawScene();
+});
+$("layersPanel").addEventListener("input", (event) => {
+  if (["surfValue", "pointsMin", "clipPos"].includes(event.target.id)) { clearTimeout(state.layerTimer); state.layerTimer = setTimeout(drawScene, 120); renderLayersPanel(); }
+});
+
+function cameraPreset(name) {
+  const room = state.viewedRoom || state.room;
+  const xs = room.footprint.map((p) => p[0]), ys = room.footprint.map((p) => p[1]), H = room.height_m;
+  const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), H);
+  const { camera, controls } = three;
+  if (name === "top") { controls.target.set(cx, cy, 0); camera.position.set(cx, cy - 0.01, H + span * 1.6); }
+  else if (name === "section") { const y = layerFor(true)?.sectionY ?? cy; controls.target.set(cx, y, H / 2); camera.position.set(cx, Math.min(...ys) - span * 1.2, H / 2); }
+  else if (name === "seat") { const s = room.supplies[0].centre; controls.target.set(s[0], s[1], s[2]); camera.position.set(Math.min(...xs) + 0.5, Math.min(...ys) + 0.5, 1.2); }
+  else { controls.target.set(cx, cy, H / 3); camera.position.set(cx - span * 0.55, cy - span * 1.05, H + span * 0.75); }
+  controls.update();
+}
+$("camSeg").addEventListener("click", (event) => { const b = event.target.closest("button[data-cam]"); if (b && three) cameraPreset(b.dataset.cam); });
+
+/* Export video: record the canvas while Solve plays from the first snapshot to the last. */
+$("videoBtn").addEventListener("click", async () => {
+  if (!three || typeof MediaRecorder === "undefined") { banner("This browser can't record video."); return; }
+  if (state.step !== "solve") { state.step = "solve"; }
+  const stream = three.renderer.domElement.captureStream(30);
+  const recorder = new MediaRecorder(stream, { mimeType: MediaRecorder.isTypeSupported("video/webm;codecs=vp9") ? "video/webm;codecs=vp9" : "video/webm" });
+  const chunks = [];
+  recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+  recorder.onstop = () => {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob(chunks, { type: "video/webm" }));
+    link.download = `${state.viewed}-solve.webm`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+    $("videoBtn").textContent = "Export video";
+  };
+  state.follow = false;
+  await showSnapshot(0);
+  recorder.start();
+  $("videoBtn").textContent = "Recording…";
+  if (!state.playing) $("playBtn").click();
+  const watch = setInterval(() => { if (!state.playing) { clearInterval(watch); setTimeout(() => recorder.stop(), 500); } }, 250);
+});
 
 const linkedRun = readHash();
 loadRooms()

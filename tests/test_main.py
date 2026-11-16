@@ -1,6 +1,7 @@
 import gzip
 import json
 
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
@@ -255,3 +256,37 @@ def test_edit_room_round_trip(client):
     ).json()
     assert not refused["ok"]
     assert "invalid" in refused["message"]
+
+
+def test_volume_routes_serve_gzip_binary(client, office, tmp_path):
+    from simulation.case.volume_file import Volume, write_volume
+
+    status = client.post("/api/runs", json=office).json()
+    folder = run_folder(status["id"])
+    (folder / "snapshots").mkdir()
+    volume = Volume(
+        x=np.array([0, 1.0]),
+        y=np.array([0, 1.0]),
+        z=np.array([0, 1.0]),
+        temperature_c=np.array([22.0]),
+        velocity=np.zeros((1, 3)),
+        iteration=50,
+    )
+    write_volume(folder / "snapshots/50.vol.bin.gz", volume)
+    (folder / "snapshots/volumes.json").write_text("[50]")
+    write_volume(folder / "volume.bin.gz", volume)
+    assert client.get(f"/api/runs/{status['id']}/volumes").json() == {
+        "iterations": [50],
+        "final": True,
+    }
+    for url in (
+        f"/api/runs/{status['id']}/snapshots/50/volume",
+        f"/api/runs/{status['id']}/volume",
+    ):
+        response = client.get(url)
+        assert response.status_code == 200
+        assert response.headers["content-type"] == "application/octet-stream"
+        assert response.content[:4] == b"HCSV"  # the client undid the gzip
+    assert (
+        client.get(f"/api/runs/{status['id']}/snapshots/99/volume").status_code == 404
+    )

@@ -1,6 +1,6 @@
 """Pick the grid cells that are air, and those that carry heat or fan sources."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 from numpy.typing import NDArray
@@ -11,12 +11,17 @@ from simulation.case.device_zones import (
     fan_zones,
     supply_zones,
 )
+from simulation.case.envelope_zones import (
+    EnvelopeZone,
+    SurfaceHeat,
+    envelope_zones,
+    surface_heat,
+)
 from simulation.case.mesh_grid import (
     MeshGrid,
     inside_box,
     inside_disc,
     inside_polygon,
-    near_segment,
 )
 from simulation.loads import Loads
 from simulation.room import Room, Vec3
@@ -63,16 +68,19 @@ class CellSelection:
     heat: list[HeatZone]
     fans: list[FanZone]
     devices: DeviceZones | None = None
+    envelope: list[EnvelopeZone] = field(default_factory=list)
+    surfaces: list[SurfaceHeat] = field(default_factory=list)
+
+    def fixed_heat_w(self) -> float:
+        """Return the heat that doesn't depend on the air: sources, radiant, sun."""
+        return sum(z.watts for z in self.heat) + sum(s.watts for s in self.surfaces)
 
 
-def select_cells(
-    room: Room, loads: Loads, grid: MeshGrid, wall_watts: list[float]
-) -> CellSelection:
+def select_cells(room: Room, loads: Loads, grid: MeshGrid) -> CellSelection:
     """Return the air cells and a zone per heat source, fan and external wall.
 
     A source smaller than a cell is grown to one cell, so every source lands on at
-    least one air cell. `wall_watts` is the heat through each external wall, in
-    the order of `loads.walls`.
+    least one air cell.
     """
     centres = grid.centres()
     fluid = inside_polygon(centres, room.footprint)
@@ -85,6 +93,9 @@ def select_cells(
     if not fluid.any():
         raise ValueError("The room has no air cells: check the footprint")
 
+    # Each source's convective share heats the air around it; its radiant share
+    # goes to the room's surfaces (`surfaces`), and walls respond to the air
+    # beside them (`envelope`), part 03.
     heat = [
         HeatZone(
             name=f"heat_{index}",
@@ -94,28 +105,12 @@ def select_cells(
                 inside_box(centres, *_grown(_box(source.centre, source.size), grid)),
                 source.centre,
             ),
-            watts=source.watts,
+            watts=source.convective_w,
         )
         for index, source in enumerate(loads.heat)
     ]
-    for index, (wall, watts) in enumerate(zip(loads.walls, wall_watts, strict=True)):
-        start = room.footprint[wall.edge]
-        end = room.footprint[(wall.edge + 1) % len(room.footprint)]
-        midpoint = ((start[0] + end[0]) / 2, (start[1] + end[1]) / 2, room.height_m / 2)
-        # One cell deep: the size of the cells next to the wall, across it.
-        reach = max(
-            grid.local_size(0, midpoint[0]) if start[0] == end[0] else 0.0,
-            grid.local_size(1, midpoint[1]) if start[1] == end[1] else 0.0,
-        ) or max(grid.local_size(0, midpoint[0]), grid.local_size(1, midpoint[1]))
-        heat.append(
-            HeatZone(
-                name=f"wall_{index}",
-                labels=_pick(
-                    centres, fluid, near_segment(centres, start, end, reach), midpoint
-                ),
-                watts=watts,
-            )
-        )
+    envelope = envelope_zones(room, loads, grid, centres, fluid)
+    surfaces = surface_heat(room, loads, grid, centres, fluid)
 
     labels = np.flatnonzero(fluid)
     areas = [
@@ -161,7 +156,14 @@ def select_cells(
                 ),
             )
         )
-    return CellSelection(fluid=labels, heat=heat, fans=fans, devices=devices)
+    return CellSelection(
+        fluid=labels,
+        heat=heat,
+        fans=fans,
+        devices=devices,
+        envelope=envelope,
+        surfaces=surfaces,
+    )
 
 
 def opening_area_m2(item_bounds: tuple[Vec3, Vec3], grid: MeshGrid, fluid) -> float:

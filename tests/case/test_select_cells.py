@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 
 from simulation.case.mesh_grid import grid_for_room
 from simulation.case.select_cells import select_cells
@@ -8,7 +9,7 @@ from simulation.loads import resolve_loads
 def _select(room):
     loads = resolve_loads(room, room.default_scenario())
     grid = grid_for_room(room, "coarse")
-    return grid, select_cells(room, loads, grid, [500.0])
+    return grid, select_cells(room, loads, grid)
 
 
 def test_obstacle_cells_are_not_air(box_room):
@@ -33,16 +34,15 @@ def test_obstacle_cells_are_not_air(box_room):
 def test_every_source_has_air_cells(box_room):
     _, selection = _select(box_room)
     fluid = set(selection.fluid.tolist())
-    names = [z.name for z in selection.heat]
-    assert names[-1] == "wall_0"
-    for zone in [*selection.heat, *selection.fans]:
+    assert [z.name for z in selection.envelope] == ["wall_0_opaque", "wall_0_glass"]
+    for zone in [*selection.heat, *selection.envelope, *selection.surfaces]:
         assert len(zone.labels)
         assert set(zone.labels.tolist()) <= fluid
 
 
 def test_small_source_grows_to_a_cell(box_room):
     _, selection = _select(box_room)
-    laptop = next(z for z in selection.heat if z.watts == 60)
+    laptop = next(z for z in selection.heat if z.watts == pytest.approx(60 * 0.8))
     assert len(laptop.labels) >= 1
 
 

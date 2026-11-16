@@ -18,7 +18,19 @@ MESH_FILE = "mesh.json.gz"
 
 # Cell kinds, in the order the page's legend lists them. A cell in several zones
 # shows the last that applies: a fan disc over a person zone shows as fan.
-REMOVED, AIR, PEOPLE, LIGHTS, EQUIPMENT, FAN_MOTOR, WALL, FAN, DIFFUSER_JET = range(9)
+(
+    REMOVED,
+    AIR,
+    PEOPLE,
+    LIGHTS,
+    EQUIPMENT,
+    FAN_MOTOR,
+    WALL,
+    FAN,
+    DIFFUSER_JET,
+    SUN,
+    RADIANT,
+) = range(11)
 KIND_NAMES = [
     "removed",
     "air",
@@ -29,6 +41,8 @@ KIND_NAMES = [
     "external wall",
     "fan",
     "diffuser jet",
+    "sun on the floor",
+    "radiant on surfaces",
 ]
 _HEAT_KINDS = {
     "people": PEOPLE,
@@ -42,10 +56,13 @@ def cell_kinds(plan: CasePlan) -> np.ndarray:
     """Return a kind code for every grid cell, in label order."""
     kinds = np.full(plan.grid.cell_count, REMOVED, dtype=np.int8)
     kinds[plan.selection.fluid] = AIR
+    for surface in plan.selection.surfaces:
+        kinds[surface.labels] = SUN if surface.kind == "sun" else RADIANT
     heat_kinds = [_HEAT_KINDS[h.kind] for h in plan.loads.heat]
-    heat_kinds += [WALL] * len(plan.loads.walls)
     for zone, kind in zip(plan.selection.heat, heat_kinds, strict=True):
         kinds[zone.labels] = kind
+    for zone in plan.selection.envelope:
+        kinds[zone.labels] = WALL
     for zone in plan.selection.fans:
         kinds[zone.labels] = FAN
     devices = plan.selection.devices
@@ -70,10 +87,6 @@ def write_mesh_preview(
         layers[layer.key] = values.tolist()
         if layer.key == SECTION:
             section_y = layer.position
-    heat_kinds = [h.kind for h in plan.loads.heat] + ["wall"] * len(plan.loads.walls)
-    heat_names = [h.name for h in plan.loads.heat] + [
-        f"External wall {w.edge}" for w in plan.loads.walls
-    ]
     preview = {
         "grid": {**grid_payload(grid), "cells": grid.cell_count},
         "kinds": KIND_NAMES,
@@ -83,14 +96,33 @@ def write_mesh_preview(
         "removed_cells": grid.cell_count - len(plan.selection.fluid),
         "sources": [
             {
-                "name": name,
-                "kind": kind,
-                "watts": round(zone.watts, 1),
+                "name": load.name,
+                "kind": load.kind,
+                "watts": round(load.watts, 1),
+                "convective_w": round(zone.watts, 1),
+                "radiant_w": round(load.radiant_w, 1),
                 "cells": len(zone.labels),
             }
-            for zone, kind, name in zip(
-                plan.selection.heat, heat_kinds, heat_names, strict=True
-            )
+            for zone, load in zip(plan.selection.heat, plan.loads.heat, strict=True)
+        ]
+        + [
+            {
+                "name": f"External wall {z.edge} ({z.part})",
+                "kind": "wall",
+                "ua_w_k": round(z.ua_w_k, 2),
+                "watts": round(z.ua_w_k * (z.outdoor_c - plan.zone.room_c), 1),
+                "cells": len(z.labels),
+            }
+            for z in plan.selection.envelope
+        ]
+        + [
+            {
+                "name": s.name.replace("_", " "),
+                "kind": s.kind,
+                "watts": round(s.watts, 1),
+                "cells": len(s.labels),
+            }
+            for s in plan.selection.surfaces
         ],
         "fans": [
             {

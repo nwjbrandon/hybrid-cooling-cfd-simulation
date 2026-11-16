@@ -224,3 +224,33 @@ def _trending(history: NDArray[np.float64], monitors: Monitors) -> bool:
         if shift > max(0.25 * np.ptp(y), TREND_FLOOR_K):
             return True
     return False
+
+
+def envelope_gain_history(case_dir, envelope) -> NDArray[np.float64]:
+    """Return (iteration, W) of the heat through the walls and glazing.
+
+    Each envelope zone gains U A (T_out - T_air), with T_air the zone's mean
+    air temperature as the solver reports it every 10 iterations.
+    """
+    from simulation.case.read_fields import read_volume_history
+
+    total: dict[float, float] = {}
+    counts: dict[float, int] = {}
+    for zone in envelope:
+        rows = read_volume_history(case_dir, f"air_{zone.name}")
+        for iteration, kelvin in rows:
+            gain = zone.ua_w_k * (zone.outdoor_c - (kelvin - KELVIN))
+            total[iteration] = total.get(iteration, 0.0) + gain
+            counts[iteration] = counts.get(iteration, 0) + 1
+    complete = sorted(i for i in total if counts[i] == len(envelope))
+    return np.array([(i, total[i]) for i in complete], dtype=float).reshape(-1, 2)
+
+
+def heat_added_w(
+    fixed_w: float, envelope_rows: NDArray[np.float64], window: int = WINDOW_ITERATIONS
+) -> float:
+    """Return the heat put in: fixed sources plus the recent mean envelope gain."""
+    if not len(envelope_rows):
+        return fixed_w
+    recent = envelope_rows[envelope_rows[:, 0] > envelope_rows[-1, 0] - window]
+    return fixed_w + float(recent[:, 1].mean())

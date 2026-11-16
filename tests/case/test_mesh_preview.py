@@ -41,7 +41,12 @@ def test_preview_before_and_after_meshing(tmp_path, plan):
     assert set(preview["layers"]) == {"0.6", "1.2", "1.8", "section"}
     nx, ny, _ = plan.grid.counts
     assert len(preview["layers"]["1.2"]) == nx * ny
-    assert [s["kind"] for s in preview["sources"]][-1] == "wall"
+    kinds = [s["kind"] for s in preview["sources"]]
+    assert kinds.count("wall") == 2  # the wall's opaque part and its glazing
+    assert "sun" in kinds
+    assert "radiant" in kinds
+    people = next(s for s in preview["sources"] if s["kind"] == "people")
+    assert people["radiant_w"] == pytest.approx(0.7 * people["watts"], abs=0.1)
     assert preview["thrust_fans"][0]["thrust_n"] > 0
     assert not preview["thrust_fans"][0]["calibrated"]
     assert any(d["name"].startswith("supply_0_jet") for d in preview["devices"])

@@ -16,6 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
+from simulation.case.foam_format import write_atomically
 from simulation.case.mesh_preview import write_mesh_preview
 from simulation.case.read_fields import (
     latest_time_dir,
@@ -32,7 +33,13 @@ from simulation.case.snapshots import (
     VolumeWriter,
     write_history,
 )
-from simulation.case.steady_state import Convergence, assess, exhaust_c
+from simulation.case.steady_state import (
+    Convergence,
+    assess,
+    envelope_gain_history,
+    exhaust_c,
+    heat_added_w,
+)
 from simulation.case.summarise_results import (
     SolvedFields,
     summarise,
@@ -136,7 +143,8 @@ def _solve(plan: CasePlan, cores: int, run_dir: Path) -> SolveOutcome:
     else:
         command = [SOLVER, "-case", str(case)]
     log_path = case / "log.solver"
-    added = sum(zone.watts for zone in plan.selection.heat)
+    fixed = plan.selection.fixed_heat_w()
+    envelope = plan.selection.envelope
     outcome = SolveOutcome()
     end_time = plan.max_iterations
     relaxed = False
@@ -167,7 +175,8 @@ def _solve(plan: CasePlan, cores: int, run_dir: Path) -> SolveOutcome:
                 second_order = True
             history = read_outlet_history(case)
             monitors = read_monitors(case)
-            write_history(plan, run_dir, history, monitors, outcome.average_from)
+            gains = envelope_gain_history(case, envelope)
+            write_history(plan, run_dir, history, monitors, outcome.average_from, gains)
             if outcome.reason != "max_iterations":
                 continue
             if outcome.average_from is not None:
@@ -181,7 +190,7 @@ def _solve(plan: CasePlan, cores: int, run_dir: Path) -> SolveOutcome:
                 read_surface_history(case, "supplyFlow"),
                 read_surface_history(case, "returnFlow"),
                 plan.loads.supplies,
-                added,
+                heat_added_w(fixed, gains),
             )
             outcome.convergence = check
             if check.decision == "settled":
@@ -197,7 +206,12 @@ def _solve(plan: CasePlan, cores: int, run_dir: Path) -> SolveOutcome:
         volumes.write(*row)
     monitors = read_monitors(case)
     write_history(
-        plan, run_dir, read_outlet_history(case), monitors, outcome.average_from
+        plan,
+        run_dir,
+        read_outlet_history(case),
+        monitors,
+        outcome.average_from,
+        envelope_gain_history(case, envelope),
     )
     if process.returncode != 0:
         raise ToolError(f"{SOLVER} failed:\n{_tail(log_path)}")
@@ -217,6 +231,9 @@ def _write_results(
     fields = SolvedFields(
         air_c=read_internal_field(time_dir / f"T{suffix}", cells) - KELVIN,
         velocity=read_internal_field(time_dir / f"U{suffix}", cells),
+        k=read_internal_field(time_dir / "k", cells)
+        if (time_dir / "k").exists()
+        else None,
     )
     history = read_outlet_history(case)
     window = AVERAGE_ITERATIONS if averaged else 200
@@ -229,7 +246,7 @@ def _write_results(
         read_surface_history(case, "supplyFlow"),
         read_surface_history(case, "returnFlow"),
         plan.loads.supplies,
-        sum(zone.watts for zone in plan.selection.heat),
+        summary["energy"]["added_w"],
         energy_window=window,
     )
     swing = outcome.convergence or final
@@ -297,7 +314,7 @@ def last_iteration(log_path: Path) -> int:
 def _request_stop(case: Path) -> None:
     control = case / "system/controlDict"
     text = control.read_text().replace("stopAt endTime;", "stopAt writeNow;")
-    control.write_text(text)
+    write_atomically(control, text)
 
 
 def _tool(case: Path, name: str, *args: str) -> None:

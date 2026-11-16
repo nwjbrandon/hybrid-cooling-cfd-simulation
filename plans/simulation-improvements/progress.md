@@ -110,6 +110,24 @@ Record here any change to the plan made while building (what, why, which part wa
 - 2026-11-17, PR 5: the box method holds velocity in its box (`vectorFixedValueConstraint`), so
   like the old fans it doesn't conserve mass cell by cell; it is used only for slots and nozzles.
 
+- 2026-11-17, PR 6: **walls are semi-implicit sources, not patches.** `externalWallHeatFluxTemperature`
+  is in `libthermoTools` and needs a `kappa` field (`kappaMethod lookup`), which the Boussinesq
+  solver doesn't have; the `codedMixed` fallback needs a compiler, and the run image has none.
+  Each wall's opaque part and glazing band is a `scalarSemiImplicitSource` beside it, Q = U A
+  (T_out - T_air): the same responsive heat. C13 (`alphatJayatillekeWallFunction`) therefore
+  doesn't apply. Surface temperatures for MRT come from T_air + q / h_in (7.7 W/m²K).
+- 2026-11-17, PR 6: per-point MRT uses exact solid angles (a sphere) instead of ISO 7726's
+  person angle factors, whose constants were recalled, not checked (rule 6). Radiant asymmetry
+  uses projected solid angles. SolarCal's direct-beam term only, with A_p/A_D 0.25 and
+  absorptivity 0.67 marked to verify. Obstacles aren't radiant surfaces.
+- 2026-11-17, PR 6: the case files the solver re-reads are now written atomically: an office
+  run failed when the solver read `controlDict` half-written during the stop request.
+- 2026-11-17, PR 6: the smoke test checks part 10's V1 (exhaust within 1 % of analytic) and
+  allows 3 % energy error for averaged runs; the sealed box's plume oscillates ±2.4 K and its
+  averaged balance scatters between -0.5 and -2.8 % from run to run.
+- 2026-11-17: the validation table was not re-run after PR 5 (the graded grids make the set about
+  2.5 h); it is re-run once, after PR 6.
+
 ## Research (2026-11-17)
 
 - [x] Sources the user gave, saved in `references/` (Medium saved by hand by the user)
@@ -186,7 +204,8 @@ To verify for aircraft:
 ## To verify
 
 - [ ] Buy SS 553:2026 and SS 554:2026; encode temperature, RH, air speed limits (decision 14)
-- [ ] ISO 7726 Table C.1 angle-factor constants (recalled in the review)
+- [ ] ISO 7726 Table C.1 angle-factor constants (recalled in the review); MRT uses sphere solid angles until checked
+- [ ] SolarCal projected area factor (0.25) and absorptivity (0.67) against ASHRAE 55 App. C
 - [ ] ASHRAE Fundamentals ch. 18 heat gains per person and radiant fractions
 - [ ] `externalWallHeatFluxTemperature` with `kappaMethod lookup` in `buoyantBoussinesqSimpleFoam` (spike)
 - [x] `buoyancyTurbSource` works with `RNGkEpsilon` in v2512: `selectionMode all; rho rhok;` in
@@ -279,7 +298,12 @@ All 14 decided on 2026-11-17: follow the recommendations.
     checked) but the 14 configurations (fans on, speeds, positions) aren't in the CSV: they're in
     the paper (to get by hand), so the V11 case isn't built yet. V6: Liu et al. 2018 on Dryad now
     needs a login (401): download by hand
-- [ ] PR 6: heat split; wall patches
+- [x] PR 6: heat split; walls and sun; per-point MRT and the new metrics (C10, C11, C12, C37; C13 n/a)
+  - Checked: 281 unit tests (radiant shares, sun patch, envelope zones, solid angles add to 4 pi,
+    half-space projected solid angle pi, warm window raises MRT, metric formulas by hand), lint,
+    smoke test (V1 criterion), office: wall gain responds (opaque 118 W, glazing 437 W), air at
+    1.2 m by the west wall 22.46 °C against 22.26 °C mid-room, energy +1.1 to +1.8 %, MRT
+    22.0-39.3 °C (sun beam), mean ASHRAE PMV -0.66 (was -0.97), page MRT/operative/draught maps
 - [ ] PR 7: benchmarks V2–V5, V7; turbulence decision
 - [ ] PR 8: people, scalars, openings; V8, V9
 - [ ] PR 9: checks, sweeps, minimum supply, report

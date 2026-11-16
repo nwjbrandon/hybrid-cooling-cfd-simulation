@@ -233,6 +233,9 @@
           <button data-field="speed" aria-pressed="false">Air speed</button>
           <button data-field="pmv" aria-pressed="false" title="PMV by ISO 7730, at the local air speed">PMV ISO</button>
           <button data-field="pmv_adjusted" aria-pressed="false" title="PMV by ASHRAE 55-2023 with the cooling effect of air movement">PMV ASHRAE</button>
+          <button data-field="mrt" aria-pressed="false" title="Mean radiant temperature at each point, from the room's surfaces and the sun">MRT</button>
+          <button data-field="t_op" aria-pressed="false" title="Operative temperature">Operative</button>
+          <button data-field="dr" aria-pressed="false" title="ISO 7730 draught rate; blank in fan jets and outside 20–26 °C">Draught</button>
         </div>
         <div class="seg" id="heightSeg"></div>
         <label class="small muted"><input type="checkbox" id="arrows" checked> Arrows</label>
@@ -294,6 +297,9 @@ const FIELDS = {
   temp: { label: "Temperature", unit: "°C", lo: 15, hi: 30, stops: ["#2c7bb6", "#abd9e9", "#ffffbf", "#fdae61", "#d7191c"] },
   speed: { label: "Air speed", unit: "m/s", lo: 0, hi: 2, stops: ["#f7fbff", "#9ecae1", "#4292c6", "#08519c", "#08306b"] },
   pmv: { label: "PMV (ISO 7730)", unit: "", lo: -3, hi: 3, stops: ["#2166ac", "#92c5de", "#f7f7f7", "#f4a582", "#b2182b"] },
+  mrt: { label: "Mean radiant temperature", unit: "°C", lo: 15, hi: 35, stops: ["#2c7bb6", "#abd9e9", "#ffffbf", "#fdae61", "#d7191c"] },
+  t_op: { label: "Operative temperature", unit: "°C", lo: 15, hi: 30, stops: ["#2c7bb6", "#abd9e9", "#ffffbf", "#fdae61", "#d7191c"] },
+  dr: { label: "Draught rate", unit: "%", lo: 0, hi: 40, stops: ["#f7fcf5", "#c7e9c0", "#74c476", "#fd8d3c", "#d94801"] },
   pmv_adjusted: { label: "PMV (ASHRAE 55, elevated air speed)", unit: "", lo: -3, hi: 3, stops: ["#2166ac", "#92c5de", "#f7f7f7", "#f4a582", "#b2182b"] },
 };
 const SCENARIO_FIELDS = [
@@ -334,7 +340,7 @@ const STEPS = [
   { key: "comfort", title: "Comfort", stage: "Scoring comfort" },
 ];
 /* Cell kinds in the mesh preview, by code: removed, air, people, lights, equipment, fan motor, wall, fan. */
-const KIND_COLOURS = [null, "#cfd8e3", "#e76f51", "#e9c46a", "#8e7dbe", "#2a9d8f", "#f4a261", "#2a9d8f", "#1f6feb"];
+const KIND_COLOURS = [null, "#cfd8e3", "#e76f51", "#e9c46a", "#8e7dbe", "#2a9d8f", "#f4a261", "#2a9d8f", "#1f6feb", "#ffb703", "#c9a7eb"];
 const $ = (id) => document.getElementById(id);
 
 async function api(path, options = {}) {
@@ -746,7 +752,7 @@ function layerFor(section, height = null) {
     return shapeLayer(m.grid, section, m.layers[key], null, {
       sectionY: m.section_y, colourOf: (v) => (KIND_COLOURS[v] ? hex(KIND_COLOURS[v]) : null), label: "Cell kinds" });
   }
-  const field = step === "solve" && state.field.startsWith("pmv") ? "temp" : state.field;
+  const field = step === "solve" && !["temp", "speed"].includes(state.field) ? "temp" : state.field;
   const source = step === "solve" ? state.snapshot : step === "comfort" ? state.slices : null;
   const grid = state.slices?.grid || m?.grid;
   if (!source || !grid) return null;
@@ -804,9 +810,9 @@ function drawScene() {
   const solving = step === "solve";
   $("viewSeg").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x.dataset.view === state.view));
   $("fieldSeg").querySelectorAll("button").forEach((x) => {
-    x.disabled = solving && x.dataset.field.startsWith("pmv");
+    x.disabled = solving && !["temp", "speed"].includes(x.dataset.field);
     x.title = x.disabled ? "Comfort is scored once, on the final result" : "";
-    const shown = solving && state.field.startsWith("pmv") ? "temp" : state.field;
+    const shown = solving && !["temp", "speed"].includes(state.field) ? "temp" : state.field;
     x.setAttribute("aria-pressed", x.dataset.field === shown);
   });
   $("fieldSeg").hidden = ["room", "grid", "cells", "mesh"].includes(step);
@@ -919,7 +925,7 @@ function stepInfo(key) {
       ? `SIMPLEC with relaxation raised after the ramp, and buoyancy production of turbulence. The run settles when the heat balances within ${h.energy_tolerance_pct}%, supply and return flows within ${h.mass_tolerance_pct}%, and the outlet and the ${h.monitors ? h.monitors.points.length : ""} grey point monitors at seated head height move under ${h.band_k} K for ${h.window} iterations. If they keep oscillating without drifting, it averages the fields over 1,500 more iterations instead${h.average_from ? ` (shaded, from iteration ${h.average_from})` : ""}.`
       : `The run stops once the outlet temperature stays within ${h?.band_k ?? 0.5} K for ${h?.window ?? 400} iterations and the heat balances within 3%.`}</p>`;
   }
-  return state.slices ? `<p><b>Comfort on the final result.</b> PMV is scored by ISO 7730 and by ASHRAE 55-2023 (with the cooling effect of moving air) in every slice cell, with the room's mean radiant temperature. Cells outside a model's range are hatched ▨, not scored. Pick a field and height below.</p>` : "<p>Waiting for the solver to finish.</p>";
+  return state.slices ? `<p><b>Comfort on the final result.</b> PMV is scored by ISO 7730 and by ASHRAE 55-2023 (with the cooling effect of moving air) in every slice cell, each with its own mean radiant temperature from the room's surfaces (warm glazing, the sunlit floor, the sun on people in its beam). Cells outside a model's range are hatched ▨, not scored. MRT, operative temperature and draught rate are also mapped; the chips below list the local discomfort metrics.</p>` : "<p>Waiting for the solver to finish.</p>";
 }
 
 /* ---------- iteration player and settling chart ---------- */
@@ -1051,9 +1057,24 @@ function renderCards() {
     `<span class="chip ${(s.convergence ? Math.abs(s.energy.error_pct) <= 1 : energyOk) ? "ok" : "warn"}">Energy balance ${s.energy.error_pct > 0 ? "+" : ""}${s.energy.error_pct}% (${kw(s.energy.removed_w)} removed, ${kw(s.energy.added_w)} added)</span>`,
     `<span class="chip">Exhaust ${fmt(s.exhaust_c)} °C · radiant ${fmt(s.radiant_c)} °C</span>`,
     `<span class="chip">${s.occupied.pct_above_target}% of occupied zone above 26 °C</span>`,
+    ...(s.metrics ? metricChips(s.metrics) : []),
     s.comfort ? `<span class="chip">${fmt(s.comfort.clo, 1)} clo · ${fmt(s.comfort.met, 1)} met · ${fmt(s.comfort.rh_pct, 0)}% RH${s.comfort.fans_controlled ? "" : " · fans not occupant-controlled"}</span>` : "",
     s.comfort && s.comfort.ce_filled_cells ? `<span class="chip warn" title="pythermalcomfort's solver failed just above 0.1 m/s; the cooling effect was filled in from 0 at 0.1 m/s">Cooling effect filled in at ${s.comfort.ce_filled_cells} cells</span>` : "",
   ].join("");
+}
+
+/* Local discomfort and other metrics (run format 6): a chip each, amber outside category B. */
+function metricChips(m) {
+  const chip = (ok, text, title = "") => `<span class="chip ${ok === null ? "" : ok ? "ok" : "warn"}" title="${escapeHtml(title)}">${text}</span>`;
+  const out = [];
+  if (m.mrt_c) out.push(chip(null, `MRT ${fmt(m.mrt_c.min)}–${fmt(m.mrt_c.max)} °C`, "Mean radiant temperature in the occupied zone, from each surface and the sun"));
+  if (m.draught && m.draught.scored) out.push(chip(m.draught.pct_b + m.draught.pct_out_of_range >= 99, `Draught B ${fmt(m.draught.pct_b, 0)}%${m.draught.pct_out_of_range ? ` · not scored ${fmt(m.draught.pct_out_of_range, 0)}%` : ""}`, "ISO 7730 draught rate under 20 %; not scored in fan jets and outside 20–26 °C"));
+  if (m.head_ankle && m.head_ankle.max_k !== null) out.push(chip(m.head_ankle.max_k < 3, `Head–ankle ΔT max ${fmt(m.head_ankle.max_k, 1)} K`, "Seated, 1.1 m minus 0.1 m; category B under 3 K"));
+  for (const f of m.floor || []) out.push(chip(f.temperature_c >= 19 && f.temperature_c <= 29, `${escapeHtml(f.surface)} ${fmt(f.temperature_c, 1)} °C`, "ISO 7730: 19–29 °C"));
+  if (m.asymmetry) out.push(chip(m.asymmetry.vertical_max_k < 5 && m.asymmetry.horizontal_max_k < 10, `Radiant asymmetry ${fmt(m.asymmetry.vertical_max_k, 1)} K up/down · ${fmt(m.asymmetry.horizontal_max_k, 1)} K sideways`, "Warm ceiling under 5 K, cool wall under 10 K"));
+  if (m.set_c) out.push(chip(null, `SET ${fmt(m.set_c.mean, 1)} °C`));
+  if (m.adpi_pct !== undefined) out.push(chip(m.adpi_pct >= m.adpi_target_pct, `ADPI ${fmt(m.adpi_pct, 0)}%`, "ASHRAE 113, 80 % or more for cooling; reported, not pass/fail, with fans"));
+  return out;
 }
 
 /* 3D view: z is up, to match the room's coordinates. */

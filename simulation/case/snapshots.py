@@ -170,20 +170,26 @@ def write_history(
     history: NDArray[np.float64],
     monitors: Monitors | None = None,
     average_from: int | None = None,
+    envelope_rows: NDArray[np.float64] | None = None,
 ) -> None:
     """Write the outlet temperature, energy balance and monitors for the chart."""
     if not len(history):
         return
     step = max(1, len(history) // MAX_HISTORY_POINTS)
     rows = history[::step]
-    added = sum(zone.watts for zone in plan.selection.heat)
+    fixed = plan.selection.fixed_heat_w()
     outlet_c = rows[:, 1] - KELVIN
+    if envelope_rows is not None and len(envelope_rows):
+        envelope = np.interp(rows[:, 0], envelope_rows[:, 0], envelope_rows[:, 1])
+    else:
+        envelope = np.full(len(rows), _estimated_envelope_w(plan))
+    added_series = fixed + envelope
     payload = {
         "iterations": rows[:, 0].astype(int).tolist(),
         "outlet_c": np.round(outlet_c, 3).tolist(),
         "energy_error_pct": [
-            round(energy_error_pct(t, plan.loads.supplies, added), 2)
-            for t in outlet_c.tolist()
+            round(energy_error_pct(t, plan.loads.supplies, a), 2)
+            for t, a in zip(outlet_c.tolist(), added_series.tolist(), strict=True)
         ],
         "estimate_c": round(plan.zone.room_c, 2),
         "band_k": MONITOR_BAND_K,
@@ -202,3 +208,10 @@ def write_history(
             "points": [list(p) for p in plan.monitor_points_cached],
         }
     (run_dir / HISTORY_FILE).write_text(json.dumps(payload))
+
+
+def _estimated_envelope_w(plan: CasePlan) -> float:
+    """Return the envelope gain at the estimate's room temperature."""
+    return sum(
+        z.ua_w_k * (z.outdoor_c - plan.zone.room_c) for z in plan.selection.envelope
+    )

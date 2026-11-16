@@ -177,17 +177,62 @@ class Obstacle(Placed):
     """A solid block air can't pass through: a table, cabinet, column or counter."""
 
 
+# Radiant share of each source's sensible heat [ASHRAE-RTS] (part 03). The
+# radiant part lands on the room's surfaces and reaches the air from there; only
+# the convective part heats the air around the source.
+PEOPLE_RADIANT_FRACTION = 0.70
+LIGHTS_RADIANT_FRACTION = {
+    "fluorescent": 0.67,
+    "recessed": 0.59,
+    "led": 0.50,
+    None: 0.50,
+}
+EQUIPMENT_RADIANT_FRACTION = {"with_fan": 0.20, "no_fan": 0.50, None: 0.20}
+
+
 class PeopleGroup(Placed):
-    """People spread evenly over a box: a seating area, desks or a queue."""
+    """People spread evenly over a box: a seating area, desks or a queue.
+
+    About 70 % of a seated person's sensible heat is radiant [ASHRAE-RTS];
+    `radiant_fraction` overrides it (a 50 % sensitivity case is reasonable).
+    """
 
     count: float = Field(ge=0)
+    radiant_fraction: float | None = Field(default=None, ge=0, le=1)
+
+    def radiant_share(self) -> float:
+        """Return the radiant share of the group's heat."""
+        if self.radiant_fraction is not None:
+            return self.radiant_fraction
+        return PEOPLE_RADIANT_FRACTION
 
 
 class HeatSource(Placed):
-    """Lights or equipment that give off heat into the air around them."""
+    """Lights or equipment that give off heat.
+
+    `subtype` picks the radiant share [ASHRAE-RTS]: lights `fluorescent` (67 %),
+    `recessed` (59 %) or `led` (50 %, the default: no standard value); equipment
+    `with_fan` (20 %, the default) or `no_fan` (50 %). `radiant_fraction`
+    overrides both.
+    """
 
     kind: Literal["lights", "equipment"]
     watts: float = Field(ge=0)
+    subtype: Literal["led", "fluorescent", "recessed", "with_fan", "no_fan"] | None = (
+        None
+    )
+    radiant_fraction: float | None = Field(default=None, ge=0, le=1)
+
+    def radiant_share(self) -> float:
+        """Return the radiant share of the source's heat."""
+        if self.radiant_fraction is not None:
+            return self.radiant_fraction
+        table = (
+            LIGHTS_RADIANT_FRACTION
+            if self.kind == "lights"
+            else EQUIPMENT_RADIANT_FRACTION
+        )
+        return table.get(self.subtype, table[None])
 
 
 class ExternalWall(BaseModel):
@@ -198,6 +243,15 @@ class ExternalWall(BaseModel):
     window_fraction: float = Field(default=0.0, ge=0, le=1)
     window_u_value: float = Field(default=2.8, gt=0, description="Glazing, W/m²K")
     solar_w: float = Field(default=0.0, ge=0, description="Solar gain through glass")
+    sill_m: float = Field(
+        default=0.9, ge=0, description="Glazing runs the wall's length from this height"
+    )
+    sun_altitude_deg: float = Field(
+        default=30.0,
+        gt=0,
+        lt=90,
+        description="Design sun altitude; the sun faces the wall square on",
+    )
 
 
 class Scenario(BaseModel):

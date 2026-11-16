@@ -69,3 +69,29 @@ def test_no_comfort_share_above_the_occupied_zone(tmp_path, box_room):
     assert "pmv_iso" not in above
     assert "pct_pmv_adjusted_within_0_5" not in above
     assert "pmv_iso" in summary["heights"]["1.2"]
+
+
+def test_mrt_per_point_and_metrics(plan):
+    cells = len(plan.selection.fluid)
+    fields = SolvedFields(
+        air_c=np.full(cells, 23.0),
+        velocity=np.tile([0.15, 0.0, 0.0], (cells, 1)),
+        k=np.full(cells, 1e-3),
+    )
+    slices, summary = summarise(plan, fields, exhaust_c=22.0)
+    layer = slices["plan"]["1.2"]
+    nx = plan.grid.counts[0]
+    mrt = np.array([np.nan if v is None else v for v in layer["mrt"]])
+    # The box room's edge 0 (y = 0) faces 33 °C outdoors with glazing: warmer surfaces.
+    near_wall = np.nanmean(mrt[:nx])
+    mid_room = np.nanmean(mrt[len(mrt) // 2 : len(mrt) // 2 + nx])
+    assert near_wall > mid_room > 23
+    metrics = summary["metrics"]
+    assert metrics["draught"]["scored"]
+    assert metrics["head_ankle"]["max_k"] == pytest.approx(0)
+    assert metrics["mrt_c"]["mean"] > 23
+    assert metrics["set_c"]["mean"] > 15
+    assert 0 <= metrics["adpi_pct"] <= 100
+    assert {"vertical_max_k", "horizontal_max_k"} <= set(metrics["asymmetry"])
+    assert any(f["surface"] == "sunlit floor" for f in metrics["floor"])
+    assert summary["radiant_c"] == pytest.approx(metrics["mrt_c"]["mean"], abs=0.01)

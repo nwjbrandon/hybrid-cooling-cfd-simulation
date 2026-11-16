@@ -46,11 +46,7 @@ def backfill(run_dir: Path) -> Path:
     grid = run_grid(run_dir)
     loads = resolve_loads(request.room, request.scenario)
     zone = zone_energy_balance(loads)
-    wall_watts = [
-        w.conductance_w_k * (loads.outdoor_c - zone.room_c) + w.solar_w
-        for w in loads.walls
-    ]
-    selection = select_cells(request.room, loads, grid, wall_watts)
+    selection = select_cells(request.room, loads, grid)
     template = plan_case(run_dir / "case", request.room, request.scenario, request.mesh)
     plan = CasePlan(
         case_dir=run_dir / "case",

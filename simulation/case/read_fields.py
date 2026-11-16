@@ -130,3 +130,15 @@ def read_patch_values(path: Path, patches: tuple[str, ...]) -> NDArray[np.float6
         if listed:
             values.extend(float(v) for v in listed.group(1).split())
     return np.array(values, dtype=float)
+
+
+def read_volume_history(case_dir: Path, name: str) -> NDArray[np.float64]:
+    """Return a `volFieldValue` function object's (iteration, value) rows."""
+    files = sorted(case_dir.glob(f"postProcessing/{name}/*/volFieldValue.dat"))
+    rows = [
+        tuple(float(v) for v in line.split()[:2])
+        for path in files
+        for line in path.read_text().splitlines()
+        if line.strip() and not line.startswith("#")
+    ]
+    return np.array(rows, dtype=float).reshape(-1, 2)

@@ -130,6 +130,25 @@ demo fills those cells in from 0 at 0.1 m/s and reports how many there were.
 Offices default to 0.7 clo, typical of Singapore office wear [Schiavon et al. 2017]; the office
 keeps the earlier 0.5 clo as the `light-clothing` scenario.
 
+### Radiant temperature and the other comfort metrics
+
+Each point has its own mean radiant temperature. The room's surfaces sit at the temperature of
+the air beside them plus the heat they pass over the inside surface coefficient (7.7 W/m²K):
+glazing and external walls warm with `U·(T_out - T_air)`, the floor, ceiling and walls with the
+radiant gains they absorb, and the sunlit floor strip with the sun. A point sees each surface
+in proportion to its solid angle (a small sphere's view; ISO 7726's angle factors for a person
+are still to be checked against the standard), and `T_r⁴ = Σ F·T⁴`. Someone in the sun's beam
+through the glazing also gets SolarCal's rise, `f_p·α·I / h_r` (projected area factor 0.25 and
+absorptivity 0.67 to verify) [Arens et al. 2015].
+
+The summary also reports, over the occupied zone: the ISO 7730 draught rate (from the local
+turbulence, scored only between 20 and 26 °C and below 0.5 m/s, so not in fan jets), the seated
+head-to-ankle temperature difference, the floor surfaces' temperatures and dissatisfied
+shares, the vertical and horizontal radiant asymmetry at the nine monitor points (plane radiant
+temperatures by projected solid angle), the operative temperature, SET on a sample of cells,
+and ASHRAE 113's ADPI. Singapore's SS 553:2026 and SS 554:2026 limits aren't public; they'll be
+added once the standards are bought.
+
 ## The CFD run
 
 ### The equations
@@ -226,8 +245,9 @@ Each sample is an ordinary run; the report gives the spread of the occupied-zone
 | Supply temperature | Fixed at the scenario's supply temperature; no turbulent heat diffusion through the supply face, so the supply's heat is carried only by its flow |
 | Returns | One patch per grille. With several, each takes a design share of the supply (`flow_m3_h`, or its face area) as `flowRateOutletVelocity`, and the largest stays at fixed pressure as the reference, so the ducts, not buoyancy, decide the split. Air leaves at whatever temperature reaches it |
 | Supply turbulence | 5% intensity; mixing length 0.1 of the opening's hydraulic diameter (6 cm for a 600 mm square face) |
-| People, lights, equipment, fan motors | Heat sources spread over the cells of their box: `Q / (ρ · cp)` K·m³/s |
-| External walls | A heat source in the layer of cells along the wall, sized from the heat balance's room temperature (below) |
+| People, lights, equipment, fan motors | The convective part of each source's heat spread over the cells of its box, `Q / (ρ · cp)` K·m³/s. The radiant part (people 70%, LED lights 50%, fluorescent 67%, recessed 59%, equipment with a fan 20% [ASHRAE RTS]; `radiant_fraction` or `subtype` override) goes to the cells along the floor, ceiling and walls, by area: with no radiation solve, surfaces pass it straight back to the air |
+| External walls and glazing | A semi-implicit source in the cells beside each wall's opaque part and its glazing band, `Q = U·A·(T_out - T_air)`, so the heat through the wall falls as the air beside it warms |
+| Sun | Heat on the floor strip the glazing projects onto along the sun (square on to the wall, at `sun_altitude_deg`, 30° by default), convected to the air from there |
 | Fans | A fixed thrust (N, divided by ρ) on the disc's cells, in eight sectors so a swirl force turns about the axis; ceiling and HVLS fans have a blocked hub; one thrust per speed setting [Babich et al. 2022]. A bladeless fan is a solid body with an intake and a jet patch carrying its primary flow (the jet at the intake's mean temperature), plus the rest of its thrust in front of the jet; under two cells across, a disc with the same thrust. `fan_model: fixed_velocity` keeps the first plan's fixed-velocity disc for a room |
 
 Fan thrust comes from a measured centreline speed: a round jet decays as `u_c = B·U0·D / x` with
@@ -237,11 +257,11 @@ Without a measured thrust, a fan's thrust is the momentum of its rated flow thro
 uncalibrated. Holding the velocity instead made downstream speed depend on how big the disc is
 drawn (4.1 m/s at 1.2 m in the office on the graded grid) and doesn't conserve mass cell by cell.
 
-One simplification remains:
-
-- **External walls** put their heat into the air next to them instead of through a wall boundary
-  condition. The wall gain uses the room temperature from the heat balance, so it is fixed
-  before the run rather than responding to the air next to each wall.
+Walls carry their heat into the air beside them as a source rather than through a wall boundary
+condition: OpenFOAM's `externalWallHeatFluxTemperature` needs a conductivity field this solver
+doesn't have, and a coded condition needs a compiler the image doesn't have. The source responds
+to the air beside the wall the same way. The energy check counts each wall's actual gain, from
+the solved air beside it.
 
 ### Settling
 

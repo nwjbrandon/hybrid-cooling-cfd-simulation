@@ -20,3 +20,13 @@ def test_foam_file_header(tmp_path):
     assert "class dictionary;" in text
     assert "object controlDict;" in text
     assert text.rstrip().endswith("endTime 10;")
+
+
+def test_files_are_replaced_in_one_step(tmp_path):
+    from simulation.case.foam_format import foam_file
+
+    path = tmp_path / "system/controlDict"
+    foam_file(path, "dictionary", {"endTime": 10})
+    foam_file(path, "dictionary", {"endTime": 20})
+    assert "endTime 20;" in path.read_text()
+    assert not list(path.parent.glob(".*partial"))

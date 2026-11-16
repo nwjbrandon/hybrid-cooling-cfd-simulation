@@ -1,5 +1,6 @@
 """Write Python values as OpenFOAM dictionary files."""
 
+import os
 from pathlib import Path
 
 FoamValue = str | int | float | tuple | list | dict
@@ -15,7 +16,19 @@ def foam_file(path: Path, foam_class: str, body: dict[str, FoamValue]) -> None:
     }
     path.parent.mkdir(parents=True, exist_ok=True)
     text = format_entries({"FoamFile": header}) + "\n" + format_entries(body)
-    path.write_text(text)
+    write_atomically(path, text)
+
+
+def write_atomically(path: Path, text: str) -> None:
+    """Replace a file in one step, so a running solver never reads half of it.
+
+    The solver re-reads `controlDict`, `fvSolution` and `fvSchemes` while it runs
+    (`runTimeModifiable`), and the run rewrites them to change relaxation, turn on
+    averaging or stop; a plain write can be read half done.
+    """
+    partial = path.with_name(f".{path.name}.partial")
+    partial.write_text(text)
+    os.replace(partial, path)
 
 
 def format_entries(entries: dict[str, FoamValue], indent: int = 0) -> str:

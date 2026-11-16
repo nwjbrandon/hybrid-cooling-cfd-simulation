@@ -24,7 +24,7 @@ from simulation.rooms import room_yaml
 RUNS_DIR = Path(__file__).resolve().parent.parent / "runs"
 
 FORMAT_FILE = "format.json"
-FORMAT_VERSION = 5
+FORMAT_VERSION = 6
 """Version 2: PMV slices are null outside each model's range; the summary has
 `comfort`, ISO categories and out-of-range shares. Version 3: one patch per
 return grille; `history.json` has point monitors and the averaging start; the
@@ -32,7 +32,8 @@ summary has `convergence` and `yplus`. Version 4: graded grids; `grid` in the
 slices and mesh preview has `x`, `y`, `z` line positions (`spacing` is the
 largest cell). Version 5: volume files for the 3D replay
 (`snapshots/<it>.vol.bin.gz`, `snapshots/volumes.json`, `volume.bin.gz`). Older
-files read as they are."""
+files read as they are. Version 6: per-point MRT; `mrt`, `dr` and `t_op`
+slice fields; `metrics` and `energy.envelope_w` in the summary."""
 # Bump when a run file's shape changes, and add a reader for the old shape.
 
 RunState = Literal["queued", "running", "succeeded", "failed", "stopped"]

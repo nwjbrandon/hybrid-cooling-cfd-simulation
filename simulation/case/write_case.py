@@ -146,11 +146,7 @@ def plan_case(
     loads = resolve_loads(room, scenario)
     zone = zone_energy_balance(loads)
     grid = grid_for_room(room, preset)
-    wall_watts = [
-        w.conductance_w_k * (loads.outdoor_c - zone.room_c) + w.solar_w
-        for w in loads.walls
-    ]
-    selection = select_cells(room, loads, grid, wall_watts)
+    selection = select_cells(room, loads, grid)
     return CasePlan(
         case_dir=case_dir,
         room=room,
@@ -225,7 +221,14 @@ def write_cell_sets(plan: CasePlan) -> None:
     """
     sets_dir = plan.case_dir / "constant/polyMesh/sets"
     _cell_set(sets_dir, "fluid", plan.selection.fluid)
-    for zone in [*plan.selection.heat, *plan.selection.fans, *_device_zones(plan)]:
+    zones = [
+        *plan.selection.heat,
+        *plan.selection.fans,
+        *_device_zones(plan),
+        *plan.selection.envelope,
+        *plan.selection.surfaces,
+    ]
+    for zone in zones:
         _cell_set(sets_dir, zone.name, zone.labels)
 
 
@@ -521,6 +524,21 @@ def _control(plan: CasePlan, average_from: int | None, end_time: int | None) -> 
                 "operation": "sum",
                 "fields": ("phi",),
             },
+            **{
+                f"air_{zone.name}": {
+                    "type": "volFieldValue",
+                    "libs": ("fieldFunctionObjects",),
+                    "writeControl": "timeStep",
+                    "writeInterval": 10,
+                    "log": False,
+                    "writeFields": False,
+                    "regionType": "cellZone",
+                    "name": zone.name,
+                    "operation": "volAverage",
+                    "fields": ("T",),
+                }
+                for zone in plan.selection.envelope
+            },
             "monitors": {
                 "type": "probes",
                 "libs": ("sampling",),
@@ -796,7 +814,24 @@ def _sources(plan: CasePlan) -> dict:
             "rho": "rhok",
         }
     }
-    for zone in plan.selection.heat:
+    rho_cp = AIR_DENSITY_KG_M3 * AIR_CP_J_KG_K
+    for zone in plan.selection.envelope:
+        # Q = U A (T_out - T): explicit U A T_out, implicit -U A, over rho cp.
+        explicit = zone.ua_w_k * (zone.outdoor_c + KELVIN) / rho_cp
+        implicit = -zone.ua_w_k / rho_cp
+        sources[zone.name] = {
+            "type": "scalarSemiImplicitSource",
+            "selectionMode": "cellZone",
+            "cellZone": zone.name,
+            "volumeMode": "absolute",
+            "sources": {
+                "T": {
+                    "explicit": _ramp(explicit),
+                    "implicit": _ramp(implicit),
+                }
+            },
+        }
+    for zone in [*plan.selection.heat, *plan.selection.surfaces]:
         kelvin_m3_s = zone.watts / (AIR_DENSITY_KG_M3 * AIR_CP_J_KG_K)
         ramp = f"table ((0 0) ({HEAT_RAMP_ITERATIONS} {kelvin_m3_s:.8g}))"
         sources[zone.name] = {
@@ -858,6 +893,11 @@ def mixing_length_m(size: tuple[float, float, float]) -> float:
     if b <= 0:
         return 0.1 * a
     return 0.1 * 4 * a * b / (2 * (a + b))
+
+
+def _ramp(value: float) -> str:
+    """Return a table that ramps a source from 0 over the heat ramp."""
+    return f"table ((0 0) ({HEAT_RAMP_ITERATIONS} {value:.8g}))"
 
 
 def _face_box(item: Placed, grid: MeshGrid) -> tuple[tuple, tuple]:

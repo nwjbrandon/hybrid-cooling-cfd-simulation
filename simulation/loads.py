@@ -43,22 +43,37 @@ class FanLoad:
 
 @dataclass(frozen=True)
 class HeatLoad:
-    """Heat given off into a box of air."""
+    """Heat given off by an object: part convected to the air, part radiant."""
 
     name: str
     kind: str
     centre: Vec3
     size: Vec3
     watts: float
+    radiant_fraction: float = 0.0
+
+    @property
+    def convective_w(self) -> float:
+        """Return the heat that goes straight into the air around the object."""
+        return self.watts * (1 - self.radiant_fraction)
+
+    @property
+    def radiant_w(self) -> float:
+        """Return the heat radiated to the room's surfaces."""
+        return self.watts * self.radiant_fraction
 
 
 @dataclass(frozen=True)
 class WallLoad:
-    """An external wall's conductance and solar gain."""
+    """An external wall: its opaque and glazed parts, and the sun through it."""
 
     edge: int
     conductance_w_k: float
     solar_w: float
+    opaque_w_k: float = 0.0
+    glass_w_k: float = 0.0
+    glass_band_m: tuple[float, float] = (0.0, 0.0)
+    sun_altitude_deg: float = 30.0
 
 
 @dataclass(frozen=True)
@@ -152,14 +167,17 @@ def resolve_loads(room: Room, scenario: Scenario) -> Loads:
     heat = [
         *_spread(
             "people",
-            [(p.name, p.centre, p.size, p.count) for p in room.people],
+            [
+                (p.name, p.centre, p.size, p.count, p.radiant_share())
+                for p in room.people
+            ],
             scenario.people,
             scenario.watts_per_person,
         ),
         *_spread(
             "lights",
             [
-                (h.name, h.centre, h.size, h.watts)
+                (h.name, h.centre, h.size, h.watts, h.radiant_share())
                 for h in room.heat_sources
                 if h.kind == "lights"
             ],
@@ -168,7 +186,7 @@ def resolve_loads(room: Room, scenario: Scenario) -> Loads:
         *_spread(
             "equipment",
             [
-                (h.name, h.centre, h.size, h.watts)
+                (h.name, h.centre, h.size, h.watts, h.radiant_share())
                 for h in room.heat_sources
                 if h.kind == "equipment"
             ],
@@ -190,8 +208,21 @@ def resolve_loads(room: Room, scenario: Scenario) -> Loads:
     for wall in room.external_walls:
         area = room.edge_length_m(wall.edge) * room.height_m
         glass = area * wall.window_fraction
-        conductance = (area - glass) * wall.u_value + glass * wall.window_u_value
-        walls.append(WallLoad(wall.edge, conductance, wall.solar_w))
+        opaque_ua = (area - glass) * wall.u_value
+        glass_ua = glass * wall.window_u_value
+        band = wall.window_fraction * room.height_m
+        sill = min(wall.sill_m, room.height_m - band)
+        walls.append(
+            WallLoad(
+                edge=wall.edge,
+                conductance_w_k=opaque_ua + glass_ua,
+                solar_w=wall.solar_w,
+                opaque_w_k=opaque_ua,
+                glass_w_k=glass_ua,
+                glass_band_m=(sill, sill + band),
+                sun_altitude_deg=wall.sun_altitude_deg,
+            )
+        )
     return Loads(
         supplies=supplies,
         fans=fans,
@@ -218,21 +249,21 @@ def _scale(total: float, values: list[float]) -> list[float]:
 
 def _spread(
     kind: str,
-    items: list[tuple[str, Vec3, Vec3, float]],
+    items: list[tuple[str, Vec3, Vec3, float, float]],
     total: float,
     multiplier: float = 1.0,
 ) -> list[HeatLoad]:
     if not items:
         return []
-    base = sum(value for *_, value in items)
+    base = sum(item[3] for item in items)
     shares = (
-        [value / base for *_, value in items]
+        [item[3] / base for item in items]
         if base > 0
         else [1 / len(items)] * len(items)
     )
     return [
-        HeatLoad(name, kind, centre, size, total * share * multiplier)
-        for (name, centre, size, _), share in zip(items, shares, strict=True)
+        HeatLoad(name, kind, centre, size, total * share * multiplier, radiant)
+        for (name, centre, size, _, radiant), share in zip(items, shares, strict=True)
     ]
 
 

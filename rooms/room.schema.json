@@ -76,6 +76,37 @@
           "title": "Solar W",
           "description": "Solar gain through glass",
           "default": 0.0
+        },
+        "sill_m": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+            }
+          ],
+          "title": "Sill M",
+          "description": "Glazing runs the wall's length from this height",
+          "default": 0.9
+        },
+        "sun_altitude_deg": {
+          "anyOf": [
+            {
+              "exclusiveMaximum": 90,
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+            }
+          ],
+          "title": "Sun Altitude Deg",
+          "description": "Design sun altitude; the sun faces the wall square on",
+          "default": 30.0
         }
       },
       "required": [
@@ -417,7 +448,7 @@
       "type": "object"
     },
     "HeatSource": {
-      "description": "Lights or equipment that give off heat into the air around them.",
+      "description": "Lights or equipment that give off heat.\n\n`subtype` picks the radiant share [ASHRAE-RTS]: lights `fluorescent` (67 %),\n`recessed` (59 %) or `led` (50 %, the default: no standard value); equipment\n`with_fan` (20 %, the default) or `no_fan` (50 %). `radiant_fraction`\noverrides both.",
       "properties": {
         "name": {
           "title": "Name",
@@ -526,6 +557,47 @@
             }
           ],
           "title": "Watts"
+        },
+        "subtype": {
+          "anyOf": [
+            {
+              "enum": [
+                "led",
+                "fluorescent",
+                "recessed",
+                "with_fan",
+                "no_fan"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Subtype"
+        },
+        "radiant_fraction": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Radiant Fraction"
         }
       },
       "required": [
@@ -638,7 +710,7 @@
       "type": "object"
     },
     "PeopleGroup": {
-      "description": "People spread evenly over a box: a seating area, desks or a queue.",
+      "description": "People spread evenly over a box: a seating area, desks or a queue.\n\nAbout 70 % of a seated person's sensible heat is radiant [ASHRAE-RTS];\n`radiant_fraction` overrides it (a 50 % sensitivity case is reasonable).",
       "properties": {
         "name": {
           "title": "Name",
@@ -739,6 +811,28 @@
             }
           ],
           "title": "Count"
+        },
+        "radiant_fraction": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Radiant Fraction"
         }
       },
       "required": [

@@ -96,6 +96,20 @@ Record here any change to the plan made while building (what, why, which part wa
   it to a worker if big rooms stutter. Volume probes are ASCII (13 MB of `postProcessing` text for
   the coarse meeting room run); binary probe output is part of PR 12's I/O work.
 
+- 2026-11-17, PR 5: `Room.fan_model` defaults to `thrust`, not the first plan's fixed velocity:
+  rule 9 keeps old files validating (they do), and the point of C17 is to change the behaviour.
+  `fixed_velocity` stays available per room.
+- 2026-11-17, PR 5: the office's fan thrust (0.074 N) is calibrated to the consultant's 1.08 m/s
+  peak at 1.2 m with B = 5.8 (to verify): one figure, recorded in the room file as an
+  assumption. On the coarse grid the 0.3 m bladeless units are under two cells across, so they
+  use fallback A (a disc with the same thrust); body B applies from medium up.
+- 2026-11-17, PR 5: the sealed-box smoke test now gives its diffuser the whole face as free area:
+  with the default 15 %, the 2 m box's jet oscillates ±1.2 K and the averaged balance is +2.4 %.
+  Typical free-area shares by kind (`EFFECTIVE_AREA_SHARE`) other than ceiling diffusers, and the
+  slot throw constant (3.0), are typical values to replace with catalogue data.
+- 2026-11-17, PR 5: the box method holds velocity in its box (`vectorFixedValueConstraint`), so
+  like the old fans it doesn't conserve mass cell by cell; it is used only for slots and nozzles.
+
 ## Research (2026-11-17)
 
 - [x] Sources the user gave, saved in `references/` (Medium saved by hand by the user)
@@ -180,7 +194,8 @@ To verify for aircraft:
 - [x] `relaxationFactors` as Function1 of iteration in v2512: not used; `fvSolution` is rewritten
   after the ramp instead (`runTimeModifiable`), as the part allowed
 - [ ] `hpc7g` availability in ap-southeast-1
-- [ ] Measured centreline speed of the actual bladeless fan (hot-wire traverse)
+- [ ] Measured centreline speed of the actual bladeless fan (hot-wire traverse); the office uses 0.074 N calibrated to the report's 1.08 m/s
+- [ ] Round-jet decay constant B = 5.8 [Hussein94] against the paper (Pope 2000, Table 5.1 also quotes it)
 - [ ] Measured data from a real room for calibration (none yet)
 
 ## Decisions (README)
@@ -253,7 +268,17 @@ All 14 decided on 2026-11-17: follow the recommendations.
     cell), meeting room run (30 volumes + final = 2.1 MB), backfill of a format-3 run (4,440 cells
     match), page in headless Chromium with SwiftShader WebGL: every layer on in Comfort and Solve,
     camera presets, layers in the link, video export (206 KB WebM), old run greyed
-- [ ] PR 5: diffusers and fans; calibration; V6
+- [x] PR 5: diffusers and fans; calibration (C14, C15, C16, C17, C18, C19, C68, C72); V6 and V11 data
+  part (C69, part of C57)
+  - Checked: 268 unit tests (momentum formula, box method throw constant, thrust sectors sum,
+    speeds and reverse, bladeless body and jet thrust, fallback A, per-diffuser temperature,
+    calibration formula), lint, smoke test, office run (peak 1.27 m/s at 1.2 m against the
+    study's 1.08 m/s; energy -0.6 %), bladeless option B in a meeting room (jet and intake
+    patches, jet at the intake's mean temperature 23.198 °C, energy -0.7 %)
+  - V11: Buckle et al. 2026 averaged data fetched (`scripts/fetch_validation_data.py`, MD5
+    checked) but the 14 configurations (fans on, speeds, positions) aren't in the CSV: they're in
+    the paper (to get by hand), so the V11 case isn't built yet. V6: Liu et al. 2018 on Dryad now
+    needs a login (401): download by hand
 - [ ] PR 6: heat split; wall patches
 - [ ] PR 7: benchmarks V2–V5, V7; turbulence decision
 - [ ] PR 8: people, scalars, openings; V8, V9

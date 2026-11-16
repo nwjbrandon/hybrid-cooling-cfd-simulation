@@ -32,6 +32,9 @@ def test_sealed_box_balances_heat(tmp_path):
                     "centre": [0.5, 1, 2.5],
                     "size": [0.4, 0.4, 0],
                     "flow_m3_h": 180,
+                    # The whole face as free area: a gentle jet, so this checks heat
+                    # conservation, not how a strong jet behaves in a 2 m box.
+                    "effective_area_m2": 0.16,
                 }
             ],
             "returns": [

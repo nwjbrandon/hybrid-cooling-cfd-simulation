@@ -33,17 +33,73 @@ class Placed(BaseModel):
         return low, high  # type: ignore[return-value]
 
 
-class Supply(Placed):
-    """A supply air diffuser on the ceiling or a wall.
+SupplyKind = Literal[
+    "ceiling_4way",
+    "swirl",
+    "slot",
+    "grille",
+    "nozzle",
+    "displacement",
+    "floor_swirl",
+    "floor_tile",
+]
 
-    `radial` is a 4-way or swirl ceiling diffuser that throws air out along the
-    ceiling; `straight` blows straight out of the surface, like a wall grille or
-    a jet nozzle. A radial supply off the ceiling blows straight.
+# Effective (free) area as a share of the gross face, when the catalogue value
+# isn't given. Ceiling diffusers discharge through roughly 10 to 20 % of their
+# face [SrebricChen02, Zhang09]; the rest are typical values to replace with
+# catalogue data (a warning says so).
+EFFECTIVE_AREA_SHARE: dict[str, float] = {
+    "ceiling_4way": 0.15,
+    "swirl": 0.15,
+    "slot": 0.5,
+    "grille": 0.75,
+    "nozzle": 1.0,
+    "displacement": 0.3,
+    "floor_swirl": 0.15,
+    "floor_tile": 0.25,
+}
+
+
+class Supply(Placed):
+    """A supply air diffuser or grille on the ceiling, a wall or the floor.
+
+    `kind` says how it throws air (part 04): a 4-way ceiling diffuser along the
+    ceiling, a swirl diffuser in a spiral, a slot, a wall grille, a long-throw
+    nozzle, a displacement panel, a floor swirl or a perforated floor tile.
+    Without `kind`, `throw: radial` is a 4-way ceiling diffuser and `straight` a
+    grille. `effective_area_m2` is the catalogue's free area (A_k), which sets
+    the jet's momentum; `discharge_angle_deg` is how far below the ceiling a
+    ceiling diffuser blows, or a grille's vane deflection. A slot or nozzle is
+    modelled by its throw (`throw_m` to 0.25 m/s, or `throw_constant` K).
     """
 
     flow_m3_h: float = Field(gt=0)
     temperature_c: float = 15.0
     throw: Literal["radial", "straight"] = "radial"
+    kind: SupplyKind | None = None
+    effective_area_m2: float | None = Field(default=None, gt=0)
+    discharge_angle_deg: float | None = Field(default=None, ge=-90, le=90)
+    throw_m: float | None = Field(default=None, gt=0)
+    throw_constant: float | None = Field(default=None, gt=0)
+
+    def resolved_kind(self, room_height_m: float) -> str:
+        """Return the kind, from `throw` when not given."""
+        if self.kind:
+            return self.kind
+        on_ceiling = self.centre[2] >= room_height_m - 1e-6
+        return "ceiling_4way" if self.throw == "radial" and on_ceiling else "grille"
+
+    def gross_area_m2(self) -> float:
+        """Return the face area: the two largest sides."""
+        a, b = sorted(self.size, reverse=True)[:2]
+        return max(a * b, 1e-6)
+
+    def effective_area(self, room_height_m: float) -> tuple[float, bool]:
+        """Return A_k and whether it is a typical value rather than the catalogue's."""
+        if self.effective_area_m2:
+            return self.effective_area_m2, False
+        share = EFFECTIVE_AREA_SHARE[self.resolved_kind(room_height_m)]
+        return share * self.gross_area_m2(), True
 
 
 class Return(Placed):
@@ -59,10 +115,35 @@ class Return(Placed):
     )
 
 
+class FanSpeed(BaseModel):
+    """One speed setting of a fan: its calibrated thrust and swirl.
+
+    Thrust comes from a measured centreline speed (part 04): for a round jet,
+    T = rho (pi / 4) (u_c x / B)^2 with B about 5.8. A ceiling fan needs one
+    value per speed step [Babich22].
+    """
+
+    name: str
+    thrust_n: float = Field(gt=0, description="Axial thrust, N")
+    swirl_n: float = Field(default=0.0, ge=0, description="Tangential force, N")
+    flow_m3_h: float | None = Field(default=None, gt=0)
+    power_w: float | None = Field(default=None, ge=0)
+    reverse: bool = Field(
+        default=False,
+        description="Runs against `direction`: an HVLS fan's upward setting [Yang23]",
+    )
+
+
 class Fan(Placed):
     """A fan that moves room air without adding any: a ceiling, bladeless or HVLS fan.
 
-    `size` is ignored; the fan is a disc of `diameter_m` facing `direction`.
+    `kind`: `disc` (a generic fan), `ceiling`, `hvls` (3 to 7 m) or `bladeless`.
+    The CFD gives it a fixed thrust (`speeds`), on a disc of `diameter_m` facing
+    `direction`, with swirl and a blocked hub for ceiling and HVLS fans. A
+    bladeless fan is a solid body (`size`, or about its loop's size) with an
+    intake and a jet carrying its primary flow, plus the thrust. Without
+    `speeds`, thrust is the momentum of `flow_m3_h` through the disc
+    (rho Q^2 / A), uncalibrated.
     """
 
     size: Vec3 = (0.0, 0.0, 0.0)
@@ -70,6 +151,26 @@ class Fan(Placed):
     flow_m3_h: float = Field(gt=0)
     direction: Vec3 = (0.0, 0.0, -1.0)
     power_w: float = Field(default=40.0, ge=0)
+    kind: Literal["disc", "ceiling", "hvls", "bladeless"] = "disc"
+    speeds: list[FanSpeed] = []
+    hub_fraction: float = Field(
+        default=0.2, ge=0, lt=1, description="Hub diameter over fan diameter"
+    )
+    primary_flow_m3_h: float = Field(
+        default=137.0,
+        gt=0,
+        description="Bladeless: air through the body (about 38 L/s), not entrained air",
+    )
+
+    def speed(self, name: str | None) -> FanSpeed | None:
+        """Return the named speed, or the one with the most thrust."""
+        if not self.speeds:
+            return None
+        if name:
+            for speed in self.speeds:
+                if speed.name == name:
+                    return speed
+        return max(self.speeds, key=lambda s: s.thrust_n)
 
 
 class Obstacle(Placed):
@@ -117,6 +218,9 @@ class Scenario(BaseModel):
     rh_pct: float = Field(default=60.0, ge=0, le=100)
     met: float = Field(default=1.1, ge=0.8, le=4)
     clo: float = Field(default=0.5, ge=0, le=2)
+    fan_speed: str | None = Field(
+        default=None, description="A fan speed name; the fastest when not given"
+    )
     fans_controlled: bool = Field(
         default=True,
         description="Occupants can adjust the fans: ASHRAE 55 then allows up to 2 m/s, "
@@ -139,6 +243,10 @@ class Room(BaseModel):
     people: list[PeopleGroup] = []
     heat_sources: list[HeatSource] = []
     external_walls: list[ExternalWall] = []
+    fan_model: Literal["thrust", "fixed_velocity"] = Field(
+        default="thrust",
+        description="Fans as a fixed thrust, or (the first plan's) a fixed velocity",
+    )
     outdoor_c: float = 33.0
     rh_pct: float = 60.0
     met: float = 1.1

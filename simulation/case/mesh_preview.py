@@ -18,7 +18,7 @@ MESH_FILE = "mesh.json.gz"
 
 # Cell kinds, in the order the page's legend lists them. A cell in several zones
 # shows the last that applies: a fan disc over a person zone shows as fan.
-REMOVED, AIR, PEOPLE, LIGHTS, EQUIPMENT, FAN_MOTOR, WALL, FAN = range(8)
+REMOVED, AIR, PEOPLE, LIGHTS, EQUIPMENT, FAN_MOTOR, WALL, FAN, DIFFUSER_JET = range(9)
 KIND_NAMES = [
     "removed",
     "air",
@@ -28,6 +28,7 @@ KIND_NAMES = [
     "fan motor",
     "external wall",
     "fan",
+    "diffuser jet",
 ]
 _HEAT_KINDS = {
     "people": PEOPLE,
@@ -47,6 +48,9 @@ def cell_kinds(plan: CasePlan) -> np.ndarray:
         kinds[zone.labels] = kind
     for zone in plan.selection.fans:
         kinds[zone.labels] = FAN
+    devices = plan.selection.devices
+    for zone in [*devices.momentum, *devices.velocity] if devices else []:
+        kinds[zone.labels] = FAN if zone.name.startswith("fan_") else DIFFUSER_JET
     return kinds
 
 
@@ -94,8 +98,47 @@ def write_mesh_preview(
                 "cells": len(zone.labels),
                 "speed_m_s": round(float(np.linalg.norm(zone.velocity)), 2),
             }
-            for zone, fan in zip(plan.selection.fans, plan.loads.fans, strict=True)
+            for zone, fan in zip(
+                plan.selection.fans,
+                plan.loads.fans if plan.selection.fans else [],
+                strict=True,
+            )
         ],
+        "devices": [
+            {
+                "name": zone.name,
+                "device": zone.device,
+                "cells": len(zone.labels),
+                "force_n": [round(f, 4) for f in zone.force_n],
+            }
+            for zone in (
+                plan.selection.devices.momentum if plan.selection.devices else []
+            )
+        ]
+        + [
+            {
+                "name": zone.name,
+                "device": zone.device,
+                "cells": len(zone.labels),
+                "velocity_m_s": [round(v, 3) for v in zone.velocity],
+            }
+            for zone in (
+                plan.selection.devices.velocity if plan.selection.devices else []
+            )
+        ],
+        "thrust_fans": [
+            {
+                "name": fan.name,
+                "kind": fan.kind,
+                "thrust_n": round(fan.thrust_n, 4),
+                "swirl_n": round(fan.swirl_n, 4),
+                "calibrated": fan.calibrated,
+            }
+            for fan in plan.loads.fans
+        ]
+        if plan.room.fan_model == "thrust"
+        else [],
+        "warnings": plan.selection.devices.warnings if plan.selection.devices else [],
         "patches": patch_faces,
         "estimate_c": round(plan.zone.room_c, 2),
         "max_iterations": plan.max_iterations,

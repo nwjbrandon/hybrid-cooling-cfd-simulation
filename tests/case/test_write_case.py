@@ -1,7 +1,6 @@
 import pytest
 
 from simulation.case.write_case import (
-    opening_area_m2,
     plan_case,
     write_cell_sets,
     write_fields,
@@ -27,7 +26,7 @@ def test_system_files(plan):
     assert f"({' '.join(map(str, plan.grid.counts))})" in block
     options = (case / "constant/fvOptions").read_text()
     assert "scalarSemiImplicitSource" in options
-    assert "vectorFixedValueConstraint" in options
+    assert "vectorSemiImplicitSource" in options  # diffuser jets and fan thrust
     control = (case / "system/controlDict").read_text()
     assert "type probes;" in control
     assert f"writeInterval {plan.snapshot_every};" in control
@@ -59,7 +58,8 @@ def test_cell_sets(plan):
     sets = plan.case_dir / "constant/polyMesh/sets"
     fluid = (sets / "fluid").read_text()
     assert f"\n{len(plan.selection.fluid)}\n(" in fluid
-    assert (sets / "fan_0").exists()
+    assert list(sets.glob("fan_0_sector_*"))
+    assert (sets / "supply_0_jet_0").exists()
 
 
 def test_fields_name_every_patch(plan):
@@ -69,16 +69,10 @@ def test_fields_name_every_patch(plan):
     assert "return_0" in velocity
     epsilon = (plan.case_dir / "0/epsilon").read_text()
     assert "mixingLength 0.05;" in epsilon  # 0.1 of a 0.5 m square face
-    # 0.1 m³/s down through the faces under the 0.5 m square diffuser, then 2.5
-    # times that outward. The faces' area is summed from the graded grid.
-    assert "type cylindricalInletVelocity;" in velocity
-    area = opening_area_m2(
-        plan.room.supplies[0].bounds(), plan.grid, plan.selection.fluid
-    )
-    assert 0.2 < area < 0.4
-    down = 0.1 / area
-    assert f"axialVelocity {down:.8g};" in velocity
-    assert f"radialVelocity {2.5 * down:.8g};" in velocity
+    # The 4-way diffuser is the gross face carrying the exact flow; its momentum
+    # comes from sources in the cells below it (part 04).
+    assert "type flowRateInletVelocity;" in velocity
+    assert "volumetricFlowRate 0.1;" in velocity
 
 
 def test_straight_supply_uses_flow_rate(tmp_path, box_room):

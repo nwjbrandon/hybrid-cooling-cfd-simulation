@@ -10,6 +10,7 @@ flow, and one stays the pressure reference [OF-prgh]. Temperatures are in
 kelvin inside the case.
 """
 
+import math
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
@@ -19,7 +20,7 @@ from numpy.typing import NDArray
 
 from simulation.case.foam_format import foam_file
 from simulation.case.mesh_grid import MeshGrid, MeshPreset, grid_for_room
-from simulation.case.select_cells import CellSelection, select_cells
+from simulation.case.select_cells import CellSelection, opening_area_m2, select_cells
 from simulation.case.slice_layers import layer_cells
 from simulation.case.volume_points import VolumeSampling, volume_sampling
 from simulation.constants import (
@@ -33,7 +34,7 @@ from simulation.constants import (
 )
 from simulation.energy_balance import ZoneEstimate, zone_energy_balance
 from simulation.loads import Loads, SupplyLoad, resolve_loads, return_flows
-from simulation.room import Placed, Room, Scenario, Vec3
+from simulation.room import Placed, Room, Scenario
 
 SOLVER = "buoyantBoussinesqSimpleFoam"
 KELVIN = 273.15
@@ -82,6 +83,14 @@ class CasePlan:
     def supply_patches(self) -> list[str]:
         """Return the supply patch names, one per diffuser."""
         return [f"supply_{i}" for i in range(len(self.loads.supplies))]
+
+    def bodies(self) -> list:
+        """Return the bladeless fan bodies, each with a jet and an intake patch."""
+        return self.selection.devices.bodies if self.selection.devices else []
+
+    def body_patches(self) -> list[str]:
+        """Return the bladeless jet and intake patch names."""
+        return [n for b in self.bodies() for n in (b.jet_patch, b.intake_patch)]
 
     def return_patches(self) -> list[str]:
         """Return the return patch names, one per grille."""
@@ -216,7 +225,7 @@ def write_cell_sets(plan: CasePlan) -> None:
     """
     sets_dir = plan.case_dir / "constant/polyMesh/sets"
     _cell_set(sets_dir, "fluid", plan.selection.fluid)
-    for zone in [*plan.selection.heat, *plan.selection.fans]:
+    for zone in [*plan.selection.heat, *plan.selection.fans, *_device_zones(plan)]:
         _cell_set(sets_dir, zone.name, zone.labels)
 
 
@@ -234,6 +243,18 @@ def write_fields(plan: CasePlan, patch_faces: dict[str, int]) -> None:
         patch: opening_area_m2(item.bounds(), plan.grid, plan.selection.fluid)
         for patch, item in zip(plan.supply_patches(), plan.room.supplies, strict=True)
     }
+    # A ceiling diffuser too small on this grid for momentum zones keeps the first
+    # plan's radial inlet; every other supply is the gross face plus its momentum.
+    devices = plan.selection.devices
+    jets = {z.name.split("_jet_")[0] for z in devices.momentum} if devices else set()
+    boxes = (
+        {z.name.rsplit("_box", 1)[0] for z in devices.velocity} if devices else set()
+    )
+    legacy = {
+        patch
+        for patch, supply in supplies
+        if supply.throw == "radial" and patch not in jets and patch not in boxes
+    }
 
     def field(
         name: str,
@@ -244,6 +265,8 @@ def write_fields(plan: CasePlan, patch_faces: dict[str, int]) -> None:
         inlet,
         out,
         designed=None,
+        jet=None,
+        intake=None,
     ):
         boundary = {f'"{walls}"': wall}
         for patch, supply in supplies:
@@ -252,6 +275,9 @@ def write_fields(plan: CasePlan, patch_faces: dict[str, int]) -> None:
             boundary[patch] = (
                 out if flow is None or designed is None else designed(flow)
             )
+        for body in plan.bodies():
+            boundary[body.jet_patch] = jet(body) if jet else wall
+            boundary[body.intake_patch] = intake(body) if intake else out
         foam_file(
             plan.case_dir / "0" / name,
             cls,
@@ -270,12 +296,27 @@ def write_fields(plan: CasePlan, patch_faces: dict[str, int]) -> None:
         zero_vector,
         {"type": "noSlip"},
         lambda s, patch: _supply_velocity(
-            s, patch, patch_faces, plan.grid, supply_areas.get(patch, 0.0)
+            s,
+            patch,
+            patch_faces,
+            plan.grid,
+            supply_areas.get(patch, 0.0),
+            legacy_radial=patch in legacy,
         ),
         {"type": "inletOutlet", "inletValue": zero_vector, "value": zero_vector},
         lambda flow: {
             "type": "flowRateOutletVelocity",
             "volumetricFlowRate": round(flow, 8),
+            "value": zero_vector,
+        },
+        jet=lambda b: {
+            "type": "flowRateInletVelocity",
+            "volumetricFlowRate": round(b.primary_flow_m3_s, 8),
+            "value": zero_vector,
+        },
+        intake=lambda b: {
+            "type": "flowRateOutletVelocity",
+            "volumetricFlowRate": round(b.primary_flow_m3_s, 8),
             "value": zero_vector,
         },
     )
@@ -294,7 +335,14 @@ def write_fields(plan: CasePlan, patch_faces: dict[str, int]) -> None:
             "inletValue": f"uniform {start_k:.4f}",
             "value": f"uniform {start_k:.4f}",
         },
+        jet=lambda b: {
+            # The jet blows out the air the intake drew in, at its mean temperature.
+            "type": "outletMappedUniformInlet",
+            "outlets": {b.intake_patch: {"fraction": 1}},
+            "value": f"uniform {start_k:.4f}",
+        },
     )
+
     field(
         "p_rgh",
         "volScalarField",
@@ -304,6 +352,8 @@ def write_fields(plan: CasePlan, patch_faces: dict[str, int]) -> None:
         lambda s, _: {"type": "fixedFluxPressure", "value": "uniform 0"},
         {"type": "fixedValue", "value": "uniform 0"},
         lambda flow: {"type": "fixedFluxPressure", "value": "uniform 0"},
+        jet=lambda b: {"type": "fixedFluxPressure", "value": "uniform 0"},
+        intake=lambda b: {"type": "fixedFluxPressure", "value": "uniform 0"},
     )
     field(
         "p",
@@ -313,6 +363,8 @@ def write_fields(plan: CasePlan, patch_faces: dict[str, int]) -> None:
         {"type": "calculated", "value": "uniform 0"},
         lambda s, _: {"type": "calculated", "value": "uniform 0"},
         {"type": "calculated", "value": "uniform 0"},
+        jet=lambda b: {"type": "calculated", "value": "uniform 0"},
+        intake=lambda b: {"type": "calculated", "value": "uniform 0"},
     )
     k = f"uniform {INITIAL_K_M2_S2}"
     epsilon = f"uniform {INITIAL_EPSILON_M2_S3}"
@@ -328,6 +380,11 @@ def write_fields(plan: CasePlan, patch_faces: dict[str, int]) -> None:
             "value": k,
         },
         {"type": "inletOutlet", "inletValue": k, "value": k},
+        jet=lambda b: {
+            "type": "turbulentIntensityKineticEnergyInlet",
+            "intensity": 0.05,
+            "value": k,
+        },
     )
     field(
         "epsilon",
@@ -341,6 +398,11 @@ def write_fields(plan: CasePlan, patch_faces: dict[str, int]) -> None:
             "value": epsilon,
         },
         {"type": "inletOutlet", "inletValue": epsilon, "value": epsilon},
+        jet=lambda b: {
+            "type": "turbulentMixingLengthDissipationRateInlet",
+            "mixingLength": round(0.1 * math.sqrt(b.face_area_m2), 4),
+            "value": epsilon,
+        },
     )
     field(
         "nut",
@@ -350,6 +412,8 @@ def write_fields(plan: CasePlan, patch_faces: dict[str, int]) -> None:
         {"type": "nutkWallFunction", "value": "uniform 0"},
         lambda s, _: {"type": "calculated", "value": "uniform 0"},
         {"type": "calculated", "value": "uniform 0"},
+        jet=lambda b: {"type": "calculated", "value": "uniform 0"},
+        intake=lambda b: {"type": "calculated", "value": "uniform 0"},
     )
     field(
         "alphat",
@@ -362,34 +426,9 @@ def write_fields(plan: CasePlan, patch_faces: dict[str, int]) -> None:
         # warm air next to it, which the energy balance can't see.
         lambda s, _: {"type": "fixedValue", "value": "uniform 0"},
         {"type": "calculated", "value": "uniform 0"},
+        jet=lambda b: {"type": "fixedValue", "value": "uniform 0"},
+        intake=lambda b: {"type": "calculated", "value": "uniform 0"},
     )
-
-
-def opening_area_m2(item_bounds: tuple[Vec3, Vec3], grid: MeshGrid, fluid) -> float:
-    """Return the area of the boundary faces an opening's patch takes.
-
-    The faces `topoSet` picks: those on the room's boundary, next to an air cell,
-    whose centres lie in the opening's box (grown to half a cell where it is
-    thinner). On a graded grid faces differ in size, so they are summed.
-    """
-    low, high = (list(b) for b in item_bounds)
-    normal = int(np.argmin([hi - lo for lo, hi in zip(low, high, strict=True)]))
-    for axis in range(3):
-        size = grid.local_size(axis, (low[axis] + high[axis]) / 2)
-        if high[axis] - low[axis] < size:
-            middle = (low[axis] + high[axis]) / 2
-            low[axis], high[axis] = middle - 0.51 * size, middle + 0.51 * size
-    centres = grid.centres()[fluid]
-    sizes = grid.label_sizes(np.asarray(fluid))
-    plane = (low[normal] + high[normal]) / 2
-    touching = np.abs(centres[:, normal] - plane) <= 0.5 * sizes[:, normal] + 1e-9
-    inside = np.ones(len(centres), dtype=bool)
-    for axis in range(3):
-        if axis != normal:
-            inside &= (centres[:, axis] >= low[axis]) & (centres[:, axis] <= high[axis])
-    picked = sizes[touching & inside]
-    in_plane = [a for a in range(3) if a != normal]
-    return float((picked[:, in_plane[0]] * picked[:, in_plane[1]]).sum())
 
 
 def _supply_velocity(
@@ -398,8 +437,9 @@ def _supply_velocity(
     patch_faces: dict[str, int],
     grid: MeshGrid,
     area_m2: float,
+    legacy_radial: bool = True,
 ) -> dict:
-    if supply.throw == "radial":
+    if supply.throw == "radial" and legacy_radial:
         dx, dy, _ = grid.spacing
         area = area_m2 or patch_faces[patch] * dx * dy
         down = supply.flow_m3_s / area
@@ -688,11 +728,34 @@ def _face_sets(plan: CasePlan) -> dict:
         opening(name, supply)
     for name, grille in zip(plan.return_patches(), plan.room.returns, strict=True):
         opening(name, grille)
+    for body in plan.bodies():
+        for name, box in (
+            (body.jet_patch, body.jet_box),
+            (body.intake_patch, body.intake_box),
+        ):
+            actions.append(
+                {
+                    "name": name,
+                    "type": "faceSet",
+                    "action": "new",
+                    "source": "patchToFace",
+                    "patches": patches,
+                }
+            )
+            actions.append(
+                {
+                    "name": name,
+                    "type": "faceSet",
+                    "action": "subset",
+                    "source": "boxToFace",
+                    "box": f"{_inline(box[0])} {_inline(box[1])}",
+                }
+            )
     return {"actions": actions}
 
 
 def _create_patches(plan: CasePlan) -> dict:
-    names = [*plan.supply_patches(), *plan.return_patches()]
+    names = [*plan.supply_patches(), *plan.return_patches(), *plan.body_patches()]
     return {
         "pointSync": False,
         "patches": [
@@ -716,6 +779,11 @@ def _transport(plan: CasePlan) -> dict:
         "Pr": AIR_PRANDTL,
         "Prt": TURBULENT_PRANDTL,
     }
+
+
+def _device_zones(plan: CasePlan) -> list:
+    devices = plan.selection.devices
+    return [*devices.momentum, *devices.velocity] if devices else []
 
 
 def _sources(plan: CasePlan) -> dict:
@@ -742,6 +810,31 @@ def _sources(plan: CasePlan) -> dict:
                     "implicit": 0,
                 }
             },
+        }
+    devices = plan.selection.devices
+    for zone in devices.momentum if devices else []:
+        # Momentum per unit mass: the force in newtons over rho (part 04), ramped in
+        # with the heat sources so the flow can start moving first.
+        value = tuple(round(f / AIR_DENSITY_KG_M3, 10) for f in zone.force_n)
+        sources[zone.name] = {
+            "type": "vectorSemiImplicitSource",
+            "selectionMode": "cellZone",
+            "cellZone": zone.name,
+            "volumeMode": "absolute",
+            "sources": {
+                "U": {
+                    "explicit": "table ((0 (0 0 0)) "
+                    f"({HEAT_RAMP_ITERATIONS} {_inline(value)}))",
+                    "implicit": 0,
+                }
+            },
+        }
+    for zone in devices.velocity if devices else []:
+        sources[zone.name] = {
+            "type": "vectorFixedValueConstraint",
+            "selectionMode": "cellZone",
+            "cellZone": zone.name,
+            "fieldValues": {"U": zone.velocity},
         }
     for zone in plan.selection.fans:
         # Holding the zone at the velocity that carries the fan's rated flow keeps

@@ -248,9 +248,9 @@ grille a size of 0 in the direction it faces, and put its centre on the surface.
 | `id`, `name`, `description` | Unique id (the file name without `.yaml`), and what the page shows |
 | `footprint` | The floor outline, as `[x, y]` corners in order; any shape that doesn't cross itself |
 | `height_m` | Floor to ceiling |
-| `supplies` | Diffusers: `centre`, `size`, `flow_m3_h`, `temperature_c`, `throw` (`radial` for a 4-way ceiling diffuser, `straight` for a jet or wall grille) |
+| `supplies` | Diffusers: `centre`, `size`, `flow_m3_h`, `temperature_c` (each diffuser keeps its own; the scenario moves them all), `kind` (`ceiling_4way`, `swirl`, `slot`, `grille`, `nozzle`, `displacement`, `floor_swirl`, `floor_tile`), `effective_area_m2` (the catalogue's free area, which sets the jet's momentum), `discharge_angle_deg`, and for slots and nozzles `throw_m` or `throw_constant`. Older files' `throw: radial` is a 4-way ceiling diffuser and `straight` a grille |
 | `returns` | Return or exhaust grilles: `centre`, `size`; at least one |
-| `fans` | `centre`, `diameter_m`, `flow_m3_h`, `direction` (default straight down `[0, 0, -1]`), `power_w` |
+| `fans` | `centre`, `diameter_m`, `flow_m3_h`, `direction` (default straight down `[0, 0, -1]`), `power_w`, `kind` (`disc`, `ceiling`, `hvls`, `bladeless`), and `speeds`: `[{name, thrust_n, swirl_n, flow_m3_h, power_w, reverse}]`, the thrust per speed setting from a measured speed (`python -m simulation.fan_calibration SPEED DISTANCE`). Without `speeds` the thrust is uncalibrated. `fan_model: fixed_velocity` on the room keeps the first plan's fans |
 | `obstacles` | Solid blocks air can't pass: tables, counters, columns |
 | `people` | Zones people are spread over: `centre`, `size`, `count` |
 | `heat_sources` | `kind` (`lights` or `equipment`), `centre`, `size`, `watts` |

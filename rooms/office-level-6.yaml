@@ -19,19 +19,31 @@ returns:
     centre: [11.2, 6.8, 3]
     size: [1.2, 0.6, 0]  # assumed: one return near a wall
 fans:  # 4 bladeless fans (report); 1,200 m³/h each at 2.7 m is assumed (typical small bladeless fan)
+  # Thrust calibrated to the study's peak 1.08 m/s at 1.2 m, 1.5 m below the fans:
+  # T = rho (pi/4) (u_c x / B)^2 with B = 5.8 (round jet, to verify) = 0.074 N
+  # (python -m simulation.fan_calibration 1.08 1.5). One figure from the report, so
+  # an assumption: replace with a hot-wire traverse of the real unit when available.
   - name: Bladeless fan 1
+    kind: bladeless
+    speeds: [{name: high, thrust_n: 0.074, flow_m3_h: 1200, power_w: 40}]
     centre: [3, 2.4, 2.7]
     diameter_m: 0.3
     flow_m3_h: 1200
   - name: Bladeless fan 2
+    kind: bladeless
+    speeds: [{name: high, thrust_n: 0.074, flow_m3_h: 1200, power_w: 40}]
     centre: [9, 2.4, 2.7]
     diameter_m: 0.3
     flow_m3_h: 1200
   - name: Bladeless fan 3
+    kind: bladeless
+    speeds: [{name: high, thrust_n: 0.074, flow_m3_h: 1200, power_w: 40}]
     centre: [3, 5.6, 2.7]
     diameter_m: 0.3
     flow_m3_h: 1200
   - name: Bladeless fan 4
+    kind: bladeless
+    speeds: [{name: high, thrust_n: 0.074, flow_m3_h: 1200, power_w: 40}]
     centre: [9, 5.6, 2.7]
     diameter_m: 0.3
     flow_m3_h: 1200

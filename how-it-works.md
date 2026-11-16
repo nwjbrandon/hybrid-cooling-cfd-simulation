@@ -221,19 +221,24 @@ Each sample is an ordinary run; the report gives the spread of the occupied-zone
 | Item | How it is modelled |
 | --- | --- |
 | Walls, floor, ceiling | No slip; no heat flux through them (envelope heat is a source, below) |
-| Radial ceiling diffuser | `cylindricalInletVelocity`: downward speed `Q / A` (A summed over the patch's faces, which differ in size on a graded grid) so the flow is exact, and 2.5 times that outward, so air spreads along the ceiling |
-| Straight supply | `flowRateInletVelocity`: the flow normal to the face |
+| Diffusers and grilles (momentum method) | `flowRateInletVelocity` over the gross face carries the exact flow; a `vectorSemiImplicitSource` in the first layer of cells in front adds the momentum the real jet has, `ΔM = ρQ[(Q/A_k)·d - (Q/A_face)·n]`, A_k the catalogue's effective area (typical values by kind when not given, with a warning) and d the discharge direction: four sides 3° below the ceiling for a 4-way diffuser, six spiralling sectors for a swirl diffuser, the vane angle for a grille [Srebric and Chen 2002] |
+| Slots and long-throw nozzles (box method) | The velocity in a box in front of the opening is held at the jet's speed there, `V = K·Q / (x·√A_k)`, from the catalogue's throw [Nielsen 1992] |
 | Supply temperature | Fixed at the scenario's supply temperature; no turbulent heat diffusion through the supply face, so the supply's heat is carried only by its flow |
 | Returns | One patch per grille. With several, each takes a design share of the supply (`flow_m3_h`, or its face area) as `flowRateOutletVelocity`, and the largest stays at fixed pressure as the reference, so the ducts, not buoyancy, decide the split. Air leaves at whatever temperature reaches it |
 | Supply turbulence | 5% intensity; mixing length 0.1 of the opening's hydraulic diameter (6 cm for a 600 mm square face) |
 | People, lights, equipment, fan motors | Heat sources spread over the cells of their box: `Q / (ρ · cp)` K·m³/s |
 | External walls | A heat source in the layer of cells along the wall, sized from the heat balance's room temperature (below) |
-| Fans | The velocity in the fan's disc of cells is held at the speed that carries its rated flow: `Q / A_disc`, in its direction |
+| Fans | A fixed thrust (N, divided by ρ) on the disc's cells, in eight sectors so a swirl force turns about the axis; ceiling and HVLS fans have a blocked hub; one thrust per speed setting [Babich et al. 2022]. A bladeless fan is a solid body with an intake and a jet patch carrying its primary flow (the jet at the intake's mean temperature), plus the rest of its thrust in front of the jet; under two cells across, a disc with the same thrust. `fan_model: fixed_velocity` keeps the first plan's fixed-velocity disc for a room |
 
-Two of these are simplifications chosen for stability:
+Fan thrust comes from a measured centreline speed: a round jet decays as `u_c = B·U0·D / x` with
+`B ≈ 5.8`, so `T = ρ·(π/4)·(u_c·x / B)²` (`python -m simulation.fan_calibration SPEED DISTANCE`).
+Without a measured thrust, a fan's thrust is the momentum of its rated flow through its disc,
+`ρQ²/A`, which is what the first plan's fixed-velocity fans put in, and the run warns that it is
+uncalibrated. Holding the velocity instead made downstream speed depend on how big the disc is
+drawn (4.1 m/s at 1.2 m in the office on the graded grid) and doesn't conserve mass cell by cell.
 
-- **Fans** hold a velocity instead of adding a force. A small fan's thrust, put on a few coarse
-  cells, made the solver diverge; holding the velocity carries the rated flow at any cell size.
+One simplification remains:
+
 - **External walls** put their heat into the air next to them instead of through a wall boundary
   condition. The wall gain uses the room temperature from the heat balance, so it is fixed
   before the run rather than responding to the air next to each wall.
@@ -339,27 +344,31 @@ A sealed 2 × 2 × 2.5 m box with 500 W and 180 m³/h of 15 °C air must exhaust
 
 The office room reproduces the study this demo is based on: one 2,780 m³/h diffuser at 15 °C,
 four bladeless fans, 24 people and 829 W of lights, with 33 °C outdoors. The study doesn't give
-the room's size, the walls, the sun or the fans' flow, so the demo assumes a 12 × 8 × 3 m room,
-one west-facing wall with 40% glazing and 3.5 kW of afternoon sun, 1,200 m³/h per fan, and 0.7
-clo.
+the room's size, the walls, the sun or the fans' thrust, so the demo assumes a 12 × 8 × 3 m room,
+one west-facing wall with 40% glazing and 3.5 kW of afternoon sun, and 0.7 clo. The fans' thrust
+(0.074 N each) is calibrated to the study's own 1.08 m/s peak at 1.2 m, so the speed row below
+checks the jet model rather than predicting the study.
 
-| | Study | Demo (coarse) |
+| | Study | Demo (graded coarse mesh, 2026-11-17) |
 | --- | --- | --- |
-| Room below 26 °C | yes | yes: occupied zone mean 22.6 °C |
-| Highest speed at 1.2 m | 1.08 m/s | 2.6 m/s, in the fan jets |
-| Lowest PMV at 1.2 m | about -0.99 | -1.6 by ISO 7730 and -1.8 by ASHRAE 55 where valid; the fan jets above 1 m/s are out of ISO 7730's range |
-| Supply could be reduced | yes | yes: the estimate shows 3.6 kW spare and PMV -0.9 in still air |
+| Room below 26 °C | yes | yes: occupied zone mean 22.8 °C |
+| Highest speed at 1.2 m | 1.08 m/s | 1.27 m/s |
+| Lowest PMV at 1.2 m | about -0.99 | -1.7 by ISO 7730 and -1.9 by ASHRAE 55 |
+| Supply could be reduced | yes | yes: the estimate shows 3.6 kW spare and PMV -0.5 in still air |
 
-The demo's fans are stronger than the study's, which the study's 1.08 m/s suggests; lower
-**Flow per fan** to match. Both agree the room is cool and the supply could be reduced.
+With fixed-thrust fans the jets now match the study's speeds (they were 2.6 m/s with the first
+plan's fixed-velocity fans), and the heat balance closes to -0.6%. The room is still cooler than
+the study's, so its lowest PMV is lower: the study's heat gains and surfaces aren't published,
+and this demo still puts every source's heat straight into the air.
 
 ## What the model leaves out
 
 - **Steady state only.** No pull-down after start-up, and no changes over a day.
 - **No radiation in the solve.** Sun is a heat source in the air by the glazing, not light
   landing on the floor; the mean radiant temperature is one value per room.
-- **Simplified devices.** Fans hold a velocity in a disc of cells; diffusers have one throw angle;
-  people and lights are heat spread over a box, not bodies and fittings.
+- **Simplified devices.** Diffusers and fans are momentum sources calibrated to catalogue areas
+  and measured speeds, not resolved geometry; people and lights are heat spread over a box, not
+  bodies and fittings.
 - **Grid geometry.** Shapes follow the grid, in steps of one cell.
 - **Humidity is fixed.** It enters PMV only; there is no moisture in the air or condensation.
 - **Not calibrated against sensors.** The results show how a design behaves, not a measured room.

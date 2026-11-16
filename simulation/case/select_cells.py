@@ -5,6 +5,12 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 
+from simulation.case.device_zones import (
+    DeviceZones,
+    fan_solids,
+    fan_zones,
+    supply_zones,
+)
 from simulation.case.mesh_grid import (
     MeshGrid,
     inside_box,
@@ -46,11 +52,17 @@ class FanZone:
 
 @dataclass(frozen=True)
 class CellSelection:
-    """The air cells and the source zones within them."""
+    """The air cells and the source zones within them.
+
+    `fans` holds fixed-velocity fan zones (the first plan's model, kept per room
+    as `fan_model: fixed_velocity`); `devices` holds the momentum and box zones
+    of diffusers and thrust fans, and bladeless bodies.
+    """
 
     fluid: NDArray[np.int64]
     heat: list[HeatZone]
     fans: list[FanZone]
+    devices: DeviceZones | None = None
 
 
 def select_cells(
@@ -66,6 +78,10 @@ def select_cells(
     fluid = inside_polygon(centres, room.footprint)
     for obstacle in room.obstacles:
         fluid &= ~inside_box(centres, *_grown(obstacle.bounds(), grid, grow=False))
+    thrust = room.fan_model == "thrust"
+    solids, bodies = fan_solids(loads.fans, grid, centres) if thrust else (None, [])
+    if solids is not None:
+        fluid &= ~solids
     if not fluid.any():
         raise ValueError("The room has no air cells: check the footprint")
 
@@ -101,8 +117,30 @@ def select_cells(
             )
         )
 
+    labels = np.flatnonzero(fluid)
+    areas = [
+        opening_area_m2(_box(s.centre, s.size), grid, labels) for s in loads.supplies
+    ]
+    momentum, velocity, warnings = supply_zones(
+        loads.supplies, room, grid, centres, fluid, areas
+    )
+    if thrust:
+        momentum += fan_zones(loads.fans, grid, centres, fluid, bodies)
+        for fan in loads.fans:
+            if not fan.calibrated:
+                warnings.append(
+                    f"{fan.name}: thrust {fan.thrust_n:.2f} N from its flow and disc, "
+                    "uncalibrated: give `speeds` with a measured thrust"
+                )
+    devices = DeviceZones(
+        momentum,
+        velocity,
+        bodies,
+        solids if solids is not None else fluid & False,
+        warnings,
+    )
     fans = []
-    for index, fan in enumerate(loads.fans):
+    for index, fan in enumerate([] if thrust else loads.fans):
         largest = max(grid.local_size(a, fan.centre[a]) for a in range(3))
         radius = max(fan.diameter_m / 2, 0.6 * largest)
         thickness = max(FAN_DISC_THICKNESS_M, 1.01 * largest)
@@ -123,7 +161,34 @@ def select_cells(
                 ),
             )
         )
-    return CellSelection(fluid=np.flatnonzero(fluid), heat=heat, fans=fans)
+    return CellSelection(fluid=labels, heat=heat, fans=fans, devices=devices)
+
+
+def opening_area_m2(item_bounds: tuple[Vec3, Vec3], grid: MeshGrid, fluid) -> float:
+    """Return the area of the boundary faces an opening's patch takes.
+
+    The faces `topoSet` picks: those on the room's boundary, next to an air cell,
+    whose centres lie in the opening's box (grown to half a cell where it is
+    thinner). On a graded grid faces differ in size, so they are summed.
+    """
+    low, high = (list(b) for b in item_bounds)
+    normal = int(np.argmin([hi - lo for lo, hi in zip(low, high, strict=True)]))
+    for axis in range(3):
+        size = grid.local_size(axis, (low[axis] + high[axis]) / 2)
+        if high[axis] - low[axis] < size:
+            middle = (low[axis] + high[axis]) / 2
+            low[axis], high[axis] = middle - 0.51 * size, middle + 0.51 * size
+    centres = grid.centres()[fluid]
+    sizes = grid.label_sizes(np.asarray(fluid))
+    plane = (low[normal] + high[normal]) / 2
+    touching = np.abs(centres[:, normal] - plane) <= 0.5 * sizes[:, normal] + 1e-9
+    inside = np.ones(len(centres), dtype=bool)
+    for axis in range(3):
+        if axis != normal:
+            inside &= (centres[:, axis] >= low[axis]) & (centres[:, axis] <= high[axis])
+    picked = sizes[touching & inside]
+    in_plane = [a for a in range(3) if a != normal]
+    return float((picked[:, in_plane[0]] * picked[:, in_plane[1]]).sum())
 
 
 def _cross_section(

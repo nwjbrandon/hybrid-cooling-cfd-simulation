@@ -46,8 +46,8 @@ def test_small_source_grows_to_a_cell(box_room):
     assert len(laptop.labels) >= 1
 
 
-def test_fan_velocity_carries_its_flow(box_room):
-    _, selection = _select(box_room)
+def test_fixed_velocity_fan_carries_its_flow(box_room):
+    _, selection = _select(box_room.model_copy(update={"fan_model": "fixed_velocity"}))
     fan = selection.fans[0]
     speed = -fan.velocity[2]
     assert speed * fan.cross_section_m2 == fan.flow_m3_s

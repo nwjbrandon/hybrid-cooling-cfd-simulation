@@ -23,7 +23,12 @@ def test_cell_kinds(plan):
     kinds = cell_kinds(plan)
     assert (kinds[plan.selection.fluid] != REMOVED).all()
     assert (kinds == REMOVED).sum() == plan.grid.cell_count - len(plan.selection.fluid)
-    assert (kinds[plan.selection.fans[0].labels] == FAN).all()
+    fan_zones = [
+        z for z in plan.selection.devices.momentum if z.name.startswith("fan_")
+    ]
+    assert fan_zones
+    for zone in fan_zones:
+        assert (kinds[zone.labels] == FAN).all()
     assert (kinds == AIR).any()
 
 
@@ -37,7 +42,10 @@ def test_preview_before_and_after_meshing(tmp_path, plan):
     nx, ny, _ = plan.grid.counts
     assert len(preview["layers"]["1.2"]) == nx * ny
     assert [s["kind"] for s in preview["sources"]][-1] == "wall"
-    assert preview["fans"][0]["cells"] >= 1
+    assert preview["thrust_fans"][0]["thrust_n"] > 0
+    assert not preview["thrust_fans"][0]["calibrated"]
+    assert any(d["name"].startswith("supply_0_jet") for d in preview["devices"])
+    assert any("uncalibrated" in w for w in preview["warnings"])
     write_mesh_preview(plan, tmp_path, {"supply_0": 4, "outlet": 4})
     assert _read_gz(tmp_path / MESH_FILE)["patches"]["supply_0"] == 4
 

@@ -9,3 +9,4 @@ deploy/.terraform/
 deploy/*.tfstate*
 deploy/.terraform.lock.hcl
 references/**/*.pdf
+references/data/

@@ -85,7 +85,7 @@
       "type": "object"
     },
     "Fan": {
-      "description": "A fan that moves room air without adding any: a ceiling, bladeless or HVLS fan.\n\n`size` is ignored; the fan is a disc of `diameter_m` facing `direction`.",
+      "description": "A fan that moves room air without adding any: a ceiling, bladeless or HVLS fan.\n\n`kind`: `disc` (a generic fan), `ceiling`, `hvls` (3 to 7 m) or `bladeless`.\nThe CFD gives it a fixed thrust (`speeds`), on a disc of `diameter_m` facing\n`direction`, with swirl and a blocked hub for ceiling and HVLS fans. A\nbladeless fan is a solid body (`size`, or about its loop's size) with an\nintake and a jet carrying its primary flow, plus the thrust. Without\n`speeds`, thrust is the momentum of `flow_m3_h` through the disc\n(rho Q^2 / A), uncalibrated.",
       "properties": {
         "name": {
           "title": "Name",
@@ -263,6 +263,56 @@
           ],
           "title": "Power W",
           "default": 40.0
+        },
+        "kind": {
+          "default": "disc",
+          "enum": [
+            "disc",
+            "ceiling",
+            "hvls",
+            "bladeless"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "speeds": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/FanSpeed"
+          },
+          "title": "Speeds",
+          "type": "array"
+        },
+        "hub_fraction": {
+          "anyOf": [
+            {
+              "exclusiveMaximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+            }
+          ],
+          "title": "Hub Fraction",
+          "description": "Hub diameter over fan diameter",
+          "default": 0.2
+        },
+        "primary_flow_m3_h": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+            }
+          ],
+          "title": "Primary Flow M3 H",
+          "description": "Bladeless: air through the body (about 38 L/s), not entrained air",
+          "default": 137.0
         }
       },
       "required": [
@@ -272,6 +322,98 @@
         "flow_m3_h"
       ],
       "title": "Fan",
+      "type": "object"
+    },
+    "FanSpeed": {
+      "description": "One speed setting of a fan: its calibrated thrust and swirl.\n\nThrust comes from a measured centreline speed (part 04): for a round jet,\nT = rho (pi / 4) (u_c x / B)^2 with B about 5.8. A ceiling fan needs one\nvalue per speed step [Babich22].",
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "thrust_n": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+            }
+          ],
+          "title": "Thrust N",
+          "description": "Axial thrust, N"
+        },
+        "swirl_n": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+            }
+          ],
+          "title": "Swirl N",
+          "description": "Tangential force, N",
+          "default": 0.0
+        },
+        "flow_m3_h": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Flow M3 H"
+        },
+        "power_w": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Power W"
+        },
+        "reverse": {
+          "default": false,
+          "description": "Runs against `direction`: an HVLS fan's upward setting [Yang23]",
+          "title": "Reverse",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "thrust_n"
+      ],
+      "title": "FanSpeed",
       "type": "object"
     },
     "HeatSource": {
@@ -730,7 +872,7 @@
       "type": "object"
     },
     "Supply": {
-      "description": "A supply air diffuser on the ceiling or a wall.\n\n`radial` is a 4-way or swirl ceiling diffuser that throws air out along the\nceiling; `straight` blows straight out of the surface, like a wall grille or\na jet nozzle. A radial supply off the ceiling blows straight.",
+      "description": "A supply air diffuser or grille on the ceiling, a wall or the floor.\n\n`kind` says how it throws air (part 04): a 4-way ceiling diffuser along the\nceiling, a swirl diffuser in a spiral, a slot, a wall grille, a long-throw\nnozzle, a displacement panel, a floor swirl or a perforated floor tile.\nWithout `kind`, `throw: radial` is a 4-way ceiling diffuser and `straight` a\ngrille. `effective_area_m2` is the catalogue's free area (A_k), which sets\nthe jet's momentum; `discharge_angle_deg` is how far below the ceiling a\nceiling diffuser blows, or a grille's vane deflection. A slot or nozzle is\nmodelled by its throw (`throw_m` to 0.25 m/s, or `throw_constant` K).",
       "properties": {
         "name": {
           "title": "Name",
@@ -853,6 +995,113 @@
           ],
           "title": "Throw",
           "type": "string"
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "enum": [
+                "ceiling_4way",
+                "swirl",
+                "slot",
+                "grille",
+                "nozzle",
+                "displacement",
+                "floor_swirl",
+                "floor_tile"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kind"
+        },
+        "effective_area_m2": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Effective Area M2"
+        },
+        "discharge_angle_deg": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "maximum": 90,
+                  "minimum": -90,
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Discharge Angle Deg"
+        },
+        "throw_m": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Throw M"
+        },
+        "throw_constant": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Throw Constant"
         }
       },
       "required": [
@@ -3342,6 +3591,16 @@
       "title": "External Walls",
       "type": "array"
     },
+    "fan_model": {
+      "default": "thrust",
+      "description": "Fans as a fixed thrust, or (the first plan's) a fixed velocity",
+      "enum": [
+        "thrust",
+        "fixed_velocity"
+      ],
+      "title": "Fan Model",
+      "type": "string"
+    },
     "outdoor_c": {
       "anyOf": [
         {
@@ -3591,6 +3850,19 @@
           "title": "Clo",
           "default": 0.5
         },
+        "fan_speed": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A fan speed name; the fastest when not given",
+          "title": "Fan Speed"
+        },
         "fans_controlled": {
           "default": true,
           "description": "Occupants can adjust the fans: ASHRAE 55 then allows up to 2 m/s, otherwise 0.8 m/s",
@@ -3775,6 +4047,19 @@
             ],
             "title": "Clo",
             "default": 0.5
+          },
+          "fan_speed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A fan speed name; the fastest when not given",
+            "title": "Fan Speed"
           },
           "fans_controlled": {
             "default": true,

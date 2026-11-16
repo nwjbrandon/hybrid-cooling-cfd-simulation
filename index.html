@@ -92,6 +92,7 @@
   .editor-host { border: 1px solid var(--line); border-radius: 6px; height: 52vh; overflow: auto; background: var(--bg); }
   .editor-host .cm-editor { height: 100%; font-size: 12.5px; }
   .editor-host textarea { width: 100%; height: 100%; border: 0; resize: none; font: 12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--bg); color: var(--ink); padding: 8px; }
+  .warn-list { color: var(--warn); margin: 4px 0 0; padding-left: 18px; }
   .layers { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; font-size: 12px; margin: 6px 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; }
   .layers label { display: inline-flex; gap: 4px; align-items: center; }
   .layers input[type="range"] { width: 90px; }
@@ -333,7 +334,7 @@ const STEPS = [
   { key: "comfort", title: "Comfort", stage: "Scoring comfort" },
 ];
 /* Cell kinds in the mesh preview, by code: removed, air, people, lights, equipment, fan motor, wall, fan. */
-const KIND_COLOURS = [null, "#cfd8e3", "#e76f51", "#e9c46a", "#8e7dbe", "#2a9d8f", "#f4a261", "#2a9d8f"];
+const KIND_COLOURS = [null, "#cfd8e3", "#e76f51", "#e9c46a", "#8e7dbe", "#2a9d8f", "#f4a261", "#2a9d8f", "#1f6feb"];
 const $ = (id) => document.getElementById(id);
 
 async function api(path, options = {}) {
@@ -894,12 +895,20 @@ function stepInfo(key) {
   }
   if (key === "cells") {
     if (!m) return "<p>Waiting for the cells.</p>";
-    return `<p><b>Which cells are air, and which carry sources.</b> ${m.air_cells.toLocaleString()} cells are air; ${m.removed_cells.toLocaleString()} are outside the footprint or inside obstacles and are removed. Each heat source is spread over the cells of its box (at least one), each external wall heats the layer of cells along it, and each fan holds the air in its disc at the speed that carries its flow${m.fans.length ? ` (${m.fans.map((f) => `${f.cells} cells at ${f.speed_m_s} m/s`).join(", ")})` : ""}.</p>`;
+    const devices = m.devices || [];
+    const jets = devices.filter((d) => d.name.startsWith("supply_"));
+    const thrust = m.thrust_fans || [];
+    const fanText = thrust.length
+      ? `each fan pushes the air in its disc with a fixed thrust (${thrust.map((f) => `${escapeHtml(f.name)} ${fmt(f.thrust_n, 3)} N${f.swirl_n ? ` + ${fmt(f.swirl_n, 3)} N swirl` : ""}${f.calibrated ? "" : ", uncalibrated"}`).join("; ")})`
+      : `each fan holds the air in its disc at the speed that carries its flow${m.fans.length ? ` (${m.fans.map((f) => `${f.cells} cells at ${f.speed_m_s} m/s`).join(", ")})` : ""}`;
+    const jetText = jets.length ? ` Diffusers carry their exact flow through the face, and ${jets.length} momentum zones (blue) in front of them add the jet's real momentum, from each diffuser's effective area.` : "";
+    const warnings = (m.warnings || []).map((w) => `<li>${escapeHtml(w)}</li>`).join("");
+    return `<p><b>Which cells are air, and which carry sources.</b> ${m.air_cells.toLocaleString()} cells are air; ${m.removed_cells.toLocaleString()} are outside the footprint or inside obstacles and are removed. Each heat source is spread over the cells of its box (at least one), each external wall heats the layer of cells along it, and ${fanText}.${jetText}</p>${warnings ? `<ul class="small warn-list">${warnings}</ul>` : ""}`;
   }
   if (key === "mesh") {
     if (!m?.patches) return "<p>Waiting for the mesh: <code>setsToZones</code>, <code>subsetMesh</code>, <code>topoSet</code> and <code>createPatch</code> are running.</p>";
     const p = m.patches;
-    const openings = Object.entries(p).filter(([k]) => k.startsWith("supply") || k.startsWith("return") || k === "outlet").map(([k, v]) => `${k.replace("supply_", "supply ").replace("return_", "return ")}: ${v} faces`).join(" · ");
+    const openings = Object.entries(p).filter(([k]) => k.startsWith("supply") || k.startsWith("return") || k.startsWith("jet") || k.startsWith("intake") || k === "outlet").map(([k, v]) => `${k.replace("supply_", "supply ").replace("return_", "return ").replace("jet_", "fan jet ").replace("intake_", "fan intake ")}: ${v} faces`).join(" · ");
     return `<p><b>The mesh and its openings.</b> <code>subsetMesh</code> keeps the air cells; faces next to removed cells become walls. <code>topoSet</code> and <code>createPatch</code> turn the wall, floor and ceiling faces under each diffuser and grille into openings: ${openings}. Walls: ${(p.floor || 0) + (p.ceiling || 0) + (p.walls || 0)} faces.</p>`;
   }
   if (key === "solve") {
@@ -1453,9 +1462,9 @@ const NEW_ITEM = {
   equipment: (c) => ({ name: "Equipment", kind: "equipment", centre: [c[0], c[1], 0.9], size: [1, 0.6, 0.2], watts: 200 }),
 };
 const ITEM_FIELDS = {
-  supplies: [["flow_m3_h", "Flow m³/h"], ["temperature_c", "Supply °C"], ["throw", "Throw", ["radial", "straight"]]],
+  supplies: [["flow_m3_h", "Flow m³/h"], ["temperature_c", "Supply °C"], ["kind", "Kind", ["ceiling_4way", "swirl", "slot", "grille", "nozzle", "displacement", "floor_swirl", "floor_tile"]], ["effective_area_m2", "Free area m²"], ["discharge_angle_deg", "Angle °"]],
   returns: [],
-  fans: [["diameter_m", "Diameter m"], ["flow_m3_h", "Flow m³/h"], ["power_w", "Power W"]],
+  fans: [["kind", "Kind", ["disc", "ceiling", "hvls", "bladeless"]], ["diameter_m", "Diameter m"], ["flow_m3_h", "Flow m³/h"], ["power_w", "Power W"]],
   obstacles: [],
   people: [["count", "People"]],
   heat_sources: [["kind", "Kind", ["lights", "equipment"]], ["watts", "Watts"]],

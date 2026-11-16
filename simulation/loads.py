@@ -7,7 +7,7 @@ from simulation.room import Room, Scenario, Vec3
 
 @dataclass(frozen=True)
 class SupplyLoad:
-    """A diffuser with its scenario flow and temperature."""
+    """A diffuser with its scenario flow and temperature, and how it throws air."""
 
     name: str
     centre: Vec3
@@ -15,17 +15,30 @@ class SupplyLoad:
     flow_m3_s: float
     temperature_c: float
     throw: str = "straight"
+    kind: str = "grille"
+    effective_area_m2: float = 0.0
+    effective_area_typical: bool = False
+    discharge_angle_deg: float | None = None
+    throw_m: float | None = None
+    throw_constant: float | None = None
 
 
 @dataclass(frozen=True)
 class FanLoad:
-    """A running fan."""
+    """A running fan, with the thrust and swirl it puts into the air."""
 
     name: str
     centre: Vec3
     diameter_m: float
     direction: Vec3
     flow_m3_s: float
+    kind: str = "disc"
+    thrust_n: float = 0.0
+    swirl_n: float = 0.0
+    calibrated: bool = False
+    hub_fraction: float = 0.0
+    body_size: Vec3 = (0.0, 0.0, 0.0)
+    primary_flow_m3_s: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -87,28 +100,55 @@ def resolve_loads(room: Room, scenario: Scenario) -> Loads:
     supply_scale = _scale(
         scenario.supply_flow_m3_h, [s.flow_m3_h for s in room.supplies]
     )
-    supplies = [
-        SupplyLoad(
-            name=s.name,
-            centre=s.centre,
-            size=s.size,
-            flow_m3_s=scale * s.flow_m3_h / 3600,
-            temperature_c=scenario.supply_c,
-            throw=s.throw if s.centre[2] >= room.height_m - 1e-6 else "straight",
+    # Each diffuser keeps its own temperature; the scenario moves them all by the
+    # same amount (C72): the first diffuser's temperature is the scenario's.
+    shift = scenario.supply_c - room.supplies[0].temperature_c
+    supplies = []
+    for s, scale in zip(room.supplies, supply_scale, strict=True):
+        area, typical = s.effective_area(room.height_m)
+        supplies.append(
+            SupplyLoad(
+                name=s.name,
+                centre=s.centre,
+                size=s.size,
+                flow_m3_s=scale * s.flow_m3_h / 3600,
+                temperature_c=s.temperature_c + shift,
+                throw=s.throw if s.centre[2] >= room.height_m - 1e-6 else "straight",
+                kind=s.resolved_kind(room.height_m),
+                effective_area_m2=area,
+                effective_area_typical=typical,
+                discharge_angle_deg=s.discharge_angle_deg,
+                throw_m=s.throw_m,
+                throw_constant=s.throw_constant,
+            )
         )
-        for s, scale in zip(room.supplies, supply_scale, strict=True)
-    ]
-    fans = [
-        FanLoad(
-            name=f.name,
-            centre=f.centre,
-            diameter_m=f.diameter_m,
-            direction=_unit(f.direction),
-            flow_m3_s=scenario.fan_flow_m3_h / 3600,
+    fans = []
+    for f in room.fans[: scenario.fans_on]:
+        speed = f.speed(scenario.fan_speed)
+        flow = scenario.fan_flow_m3_h / 3600
+        if speed is None and flow <= 0:
+            continue
+        disc = 3.141592653589793 * f.diameter_m**2 / 4
+        fans.append(
+            FanLoad(
+                name=f.name,
+                centre=f.centre,
+                diameter_m=f.diameter_m,
+                direction=_unit(
+                    tuple(-c for c in f.direction)  # type: ignore[arg-type]
+                    if speed and speed.reverse
+                    else f.direction
+                ),
+                flow_m3_s=flow,
+                kind=f.kind,
+                thrust_n=speed.thrust_n if speed else 1.2 * flow**2 / disc,
+                swirl_n=speed.swirl_n if speed else 0.0,
+                calibrated=speed is not None,
+                hub_fraction=f.hub_fraction if f.kind in ("ceiling", "hvls") else 0.0,
+                body_size=f.size,
+                primary_flow_m3_s=f.primary_flow_m3_h / 3600,
+            )
         )
-        for f in room.fans[: scenario.fans_on]
-        if scenario.fan_flow_m3_h > 0
-    ]
     heat = [
         *_spread(
             "people",
@@ -140,10 +180,10 @@ def resolve_loads(room: Room, scenario: Scenario) -> Loads:
                 kind="fan",
                 centre=f.centre,
                 size=(f.diameter_m, f.diameter_m, f.diameter_m),
-                watts=f.power_w,
+                watts=_fan_power(f, scenario),
             )
             for f in room.fans[: scenario.fans_on]
-            if scenario.fan_flow_m3_h > 0 and f.power_w > 0
+            if (scenario.fan_flow_m3_h > 0 or f.speeds) and _fan_power(f, scenario) > 0
         ),
     ]
     walls = []
@@ -162,6 +202,11 @@ def resolve_loads(room: Room, scenario: Scenario) -> Loads:
         met=scenario.met,
         clo=scenario.clo,
     )
+
+
+def _fan_power(fan, scenario: Scenario) -> float:
+    speed = fan.speed(scenario.fan_speed)
+    return speed.power_w if speed and speed.power_w is not None else fan.power_w
 
 
 def _scale(total: float, values: list[float]) -> list[float]:

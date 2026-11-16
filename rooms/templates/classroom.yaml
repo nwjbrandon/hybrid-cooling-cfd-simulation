@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=../room.schema.json
+# Starter template: a classroom with rows of desks. Typical values, not measured.
+id: template-classroom
+name: Classroom (template)
+description: >-
+  A 9 × 7 × 3 m classroom: five rows of six seats with a centre aisle, two
+  wall-mounted fans, two ceiling diffusers and a teacher's area at the front.
+vars:
+  width: 9
+  depth: 7
+  height: 3
+  rows: 5
+  seats: 6
+footprint: [[0, 0], ["${width}", 0], ["${width}", "${depth}"], [0, "${depth}"]]
+height_m: ${height}
+supplies:
+  - pattern: {line: 2, spacing: "${width / 2}", origin: ["${width / 4}", "${depth / 2}", "${height}"]}
+    item: {name: Diffuser, size: [0.6, 0.6, 0], flow_m3_h: 600, temperature_c: 15}
+returns:
+  - {name: Return grille, centre: ["${width / 2}", "${depth - 0.4}", "${height}"], size: [1.2, 0.4, 0]}
+fans:
+  - pattern: {along_wall: 1, count: 2, z: 2.6, inset: 0.4}
+    item: {name: Wall fan, diameter_m: 0.4, flow_m3_h: 1500, direction: [-1, 0, -0.3], power_w: 50}
+people:
+  - pattern: {rows: "${rows}", seats_per_row: "${seats}", row_pitch: 0.9, seat_pitch: 0.7, origin: ["${(width - (seats - 1) * 0.7 - 0.7) / 2}", 1.6, 0.6], aisle_after: "${seats / 2}"}
+    item: {name: Seat, size: [0.6, 0.6, 1.2], count: 1}
+  - {name: Teacher, centre: ["${width / 2}", 0.7, 0.85], size: [2, 0.8, 1.7], count: 1}
+heat_sources:
+  - {name: Lights, kind: lights, centre: ["${width / 2}", "${depth / 2}", "${height - 0.1}"], size: ["${width - 1}", "${depth - 1}", 0.2], watts: "${round(width * depth * 8)}"}
+  - {name: Projector and PC, kind: equipment, centre: ["${width / 2}", 0.6, 0.9], size: [1, 0.6, 0.2], watts: 350}
+external_walls:
+  - {edge: 0, window_fraction: 0.3, solar_w: 900}

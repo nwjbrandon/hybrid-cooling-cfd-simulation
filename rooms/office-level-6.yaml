@@ -95,3 +95,7 @@ external_walls:  # assumed: one west wall, U = 0.5 W/m²K, 40 % glazing, 3.5 kW 
   - edge: 0
     window_fraction: 0.4
     solar_w: 3500
+scenarios:  # the first plan's what-ifs, from the consultant's study
+  reduced-supply: {supply_flow_m3_h: 1800}  # the report's recommendation
+  no-fans: {fans_on: 0}
+  peak: {people: 36, outdoor_c: 35}

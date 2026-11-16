@@ -4,38 +4,78 @@
       "description": "A footprint edge that faces outdoors; heat comes in through it.",
       "properties": {
         "edge": {
-          "description": "Edge from footprint point `edge` to the next",
-          "minimum": 0,
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+            }
+          ],
           "title": "Edge",
-          "type": "integer"
+          "description": "Edge from footprint point `edge` to the next"
         },
         "u_value": {
-          "default": 0.5,
-          "description": "Opaque wall, W/m²K",
-          "exclusiveMinimum": 0,
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+            }
+          ],
           "title": "U Value",
-          "type": "number"
+          "description": "Opaque wall, W/m²K",
+          "default": 0.5
         },
         "window_fraction": {
-          "default": 0.0,
-          "maximum": 1,
-          "minimum": 0,
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+            }
+          ],
           "title": "Window Fraction",
-          "type": "number"
+          "default": 0.0
         },
         "window_u_value": {
-          "default": 2.8,
-          "description": "Glazing, W/m²K",
-          "exclusiveMinimum": 0,
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+            }
+          ],
           "title": "Window U Value",
-          "type": "number"
+          "description": "Glazing, W/m²K",
+          "default": 2.8
         },
         "solar_w": {
-          "default": 0.0,
-          "description": "Solar gain through glass",
-          "minimum": 0,
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+            }
+          ],
           "title": "Solar W",
-          "type": "number"
+          "description": "Solar gain through glass",
+          "default": 0.0
         }
       },
       "required": [
@@ -56,13 +96,37 @@
           "minItems": 3,
           "prefixItems": [
             {
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
             },
             {
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
             },
             {
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
             }
           ],
           "title": "Centre",
@@ -78,27 +142,67 @@
           "minItems": 3,
           "prefixItems": [
             {
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
             },
             {
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
             },
             {
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
             }
           ],
           "title": "Size",
           "type": "array"
         },
         "diameter_m": {
-          "exclusiveMinimum": 0,
-          "title": "Diameter M",
-          "type": "number"
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+            }
+          ],
+          "title": "Diameter M"
         },
         "flow_m3_h": {
-          "exclusiveMinimum": 0,
-          "title": "Flow M3 H",
-          "type": "number"
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+            }
+          ],
+          "title": "Flow M3 H"
         },
         "direction": {
           "default": [
@@ -110,23 +214,55 @@
           "minItems": 3,
           "prefixItems": [
             {
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
             },
             {
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
             },
             {
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
             }
           ],
           "title": "Direction",
           "type": "array"
         },
         "power_w": {
-          "default": 40.0,
-          "minimum": 0,
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+            }
+          ],
           "title": "Power W",
-          "type": "number"
+          "default": 40.0
         }
       },
       "required": [
@@ -150,13 +286,37 @@
           "minItems": 3,
           "prefixItems": [
             {
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
             },
             {
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
             },
             {
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
             }
           ],
           "title": "Centre",
@@ -168,13 +328,37 @@
           "minItems": 3,
           "prefixItems": [
             {
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
             },
             {
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
             },
             {
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
             }
           ],
           "title": "Size",
@@ -189,9 +373,17 @@
           "type": "string"
         },
         "watts": {
-          "minimum": 0,
-          "title": "Watts",
-          "type": "number"
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+            }
+          ],
+          "title": "Watts"
         }
       },
       "required": [
@@ -216,13 +408,37 @@
           "minItems": 3,
           "prefixItems": [
             {
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
             },
             {
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
             },
             {
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
             }
           ],
           "title": "Centre",
@@ -234,13 +450,37 @@
           "minItems": 3,
           "prefixItems": [
             {
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
             },
             {
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
             },
             {
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
             }
           ],
           "title": "Size",
@@ -267,13 +507,37 @@
           "minItems": 3,
           "prefixItems": [
             {
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
             },
             {
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
             },
             {
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
             }
           ],
           "title": "Centre",
@@ -285,22 +549,54 @@
           "minItems": 3,
           "prefixItems": [
             {
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
             },
             {
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
             },
             {
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
             }
           ],
           "title": "Size",
           "type": "array"
         },
         "count": {
-          "minimum": 0,
-          "title": "Count",
-          "type": "number"
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+            }
+          ],
+          "title": "Count"
         }
       },
       "required": [
@@ -324,13 +620,37 @@
           "minItems": 3,
           "prefixItems": [
             {
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
             },
             {
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
             },
             {
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
             }
           ],
           "title": "Centre",
@@ -342,13 +662,37 @@
           "minItems": 3,
           "prefixItems": [
             {
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
             },
             {
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
             },
             {
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
             }
           ],
           "title": "Size",
@@ -375,13 +719,37 @@
           "minItems": 3,
           "prefixItems": [
             {
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
             },
             {
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
             },
             {
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
             }
           ],
           "title": "Centre",
@@ -393,27 +761,67 @@
           "minItems": 3,
           "prefixItems": [
             {
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
             },
             {
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
             },
             {
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
             }
           ],
           "title": "Size",
           "type": "array"
         },
         "flow_m3_h": {
-          "exclusiveMinimum": 0,
-          "title": "Flow M3 H",
-          "type": "number"
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+            }
+          ],
+          "title": "Flow M3 H"
         },
         "temperature_c": {
-          "default": 15.0,
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+            }
+          ],
           "title": "Temperature C",
-          "type": "number"
+          "default": 15.0
         },
         "throw": {
           "default": "radial",
@@ -456,10 +864,26 @@
         "minItems": 2,
         "prefixItems": [
           {
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+              }
+            ]
           },
           {
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+              }
+            ]
           }
         ],
         "type": "array"
@@ -469,58 +893,2424 @@
       "type": "array"
     },
     "height_m": {
-      "exclusiveMinimum": 1.5,
-      "maximum": 20,
-      "title": "Height M",
-      "type": "number"
+      "anyOf": [
+        {
+          "exclusiveMinimum": 1.5,
+          "maximum": 20,
+          "type": "number"
+        },
+        {
+          "type": "string",
+          "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+        }
+      ],
+      "title": "Height M"
     },
     "supplies": {
-      "items": {
-        "$ref": "#/$defs/Supply"
-      },
-      "minItems": 1,
-      "title": "Supplies",
-      "type": "array"
+      "anyOf": [
+        {
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Supply"
+              },
+              {
+                "type": "object",
+                "description": "Copies of `item` placed by a pattern (grid, line, rows, along_wall or fill)",
+                "properties": {
+                  "pattern": {
+                    "type": "object",
+                    "properties": {
+                      "grid": {
+                        "type": "array",
+                        "items": {
+                          "anyOf": [
+                            {
+                              "type": "integer"
+                            },
+                            {
+                              "type": "string",
+                              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                            }
+                          ]
+                        }
+                      },
+                      "line": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "rows": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "along_wall": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "fill": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "spacing": {},
+                      "origin": {
+                        "type": "array"
+                      },
+                      "direction": {
+                        "type": "array"
+                      },
+                      "seats_per_row": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "row_pitch": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "seat_pitch": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "aisle_after": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "aisle_width": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "count": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "inset": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "z": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "area": {
+                        "type": "array"
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "item": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "pattern",
+                  "item"
+                ]
+              }
+            ]
+          },
+          "minItems": 1,
+          "title": "Supplies",
+          "type": "array"
+        },
+        {
+          "type": "object",
+          "description": "Change the template's list: add items, remove or set items by name",
+          "properties": {
+            "add": {
+              "items": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Supply"
+                  },
+                  {
+                    "type": "object",
+                    "description": "Copies of `item` placed by a pattern (grid, line, rows, along_wall or fill)",
+                    "properties": {
+                      "pattern": {
+                        "type": "object",
+                        "properties": {
+                          "grid": {
+                            "type": "array",
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "string",
+                                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                                }
+                              ]
+                            }
+                          },
+                          "line": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "rows": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "along_wall": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "fill": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "spacing": {},
+                          "origin": {
+                            "type": "array"
+                          },
+                          "direction": {
+                            "type": "array"
+                          },
+                          "seats_per_row": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "row_pitch": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "seat_pitch": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "aisle_after": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "aisle_width": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "count": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "inset": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "z": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "area": {
+                            "type": "array"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "item": {
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "pattern",
+                      "item"
+                    ]
+                  }
+                ]
+              },
+              "minItems": 1,
+              "title": "Supplies",
+              "type": "array"
+            },
+            "remove": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "set": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object"
+              }
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
     },
     "returns": {
-      "items": {
-        "$ref": "#/$defs/Return"
-      },
-      "minItems": 1,
-      "title": "Returns",
-      "type": "array"
+      "anyOf": [
+        {
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Return"
+              },
+              {
+                "type": "object",
+                "description": "Copies of `item` placed by a pattern (grid, line, rows, along_wall or fill)",
+                "properties": {
+                  "pattern": {
+                    "type": "object",
+                    "properties": {
+                      "grid": {
+                        "type": "array",
+                        "items": {
+                          "anyOf": [
+                            {
+                              "type": "integer"
+                            },
+                            {
+                              "type": "string",
+                              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                            }
+                          ]
+                        }
+                      },
+                      "line": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "rows": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "along_wall": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "fill": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "spacing": {},
+                      "origin": {
+                        "type": "array"
+                      },
+                      "direction": {
+                        "type": "array"
+                      },
+                      "seats_per_row": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "row_pitch": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "seat_pitch": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "aisle_after": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "aisle_width": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "count": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "inset": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "z": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "area": {
+                        "type": "array"
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "item": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "pattern",
+                  "item"
+                ]
+              }
+            ]
+          },
+          "minItems": 1,
+          "title": "Returns",
+          "type": "array"
+        },
+        {
+          "type": "object",
+          "description": "Change the template's list: add items, remove or set items by name",
+          "properties": {
+            "add": {
+              "items": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Return"
+                  },
+                  {
+                    "type": "object",
+                    "description": "Copies of `item` placed by a pattern (grid, line, rows, along_wall or fill)",
+                    "properties": {
+                      "pattern": {
+                        "type": "object",
+                        "properties": {
+                          "grid": {
+                            "type": "array",
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "string",
+                                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                                }
+                              ]
+                            }
+                          },
+                          "line": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "rows": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "along_wall": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "fill": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "spacing": {},
+                          "origin": {
+                            "type": "array"
+                          },
+                          "direction": {
+                            "type": "array"
+                          },
+                          "seats_per_row": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "row_pitch": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "seat_pitch": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "aisle_after": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "aisle_width": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "count": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "inset": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "z": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "area": {
+                            "type": "array"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "item": {
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "pattern",
+                      "item"
+                    ]
+                  }
+                ]
+              },
+              "minItems": 1,
+              "title": "Returns",
+              "type": "array"
+            },
+            "remove": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "set": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object"
+              }
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
     },
     "fans": {
-      "default": [],
-      "items": {
-        "$ref": "#/$defs/Fan"
-      },
-      "title": "Fans",
-      "type": "array"
+      "anyOf": [
+        {
+          "default": [],
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Fan"
+              },
+              {
+                "type": "object",
+                "description": "Copies of `item` placed by a pattern (grid, line, rows, along_wall or fill)",
+                "properties": {
+                  "pattern": {
+                    "type": "object",
+                    "properties": {
+                      "grid": {
+                        "type": "array",
+                        "items": {
+                          "anyOf": [
+                            {
+                              "type": "integer"
+                            },
+                            {
+                              "type": "string",
+                              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                            }
+                          ]
+                        }
+                      },
+                      "line": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "rows": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "along_wall": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "fill": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "spacing": {},
+                      "origin": {
+                        "type": "array"
+                      },
+                      "direction": {
+                        "type": "array"
+                      },
+                      "seats_per_row": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "row_pitch": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "seat_pitch": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "aisle_after": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "aisle_width": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "count": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "inset": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "z": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "area": {
+                        "type": "array"
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "item": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "pattern",
+                  "item"
+                ]
+              }
+            ]
+          },
+          "title": "Fans",
+          "type": "array"
+        },
+        {
+          "type": "object",
+          "description": "Change the template's list: add items, remove or set items by name",
+          "properties": {
+            "add": {
+              "default": [],
+              "items": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Fan"
+                  },
+                  {
+                    "type": "object",
+                    "description": "Copies of `item` placed by a pattern (grid, line, rows, along_wall or fill)",
+                    "properties": {
+                      "pattern": {
+                        "type": "object",
+                        "properties": {
+                          "grid": {
+                            "type": "array",
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "string",
+                                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                                }
+                              ]
+                            }
+                          },
+                          "line": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "rows": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "along_wall": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "fill": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "spacing": {},
+                          "origin": {
+                            "type": "array"
+                          },
+                          "direction": {
+                            "type": "array"
+                          },
+                          "seats_per_row": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "row_pitch": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "seat_pitch": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "aisle_after": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "aisle_width": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "count": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "inset": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "z": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "area": {
+                            "type": "array"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "item": {
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "pattern",
+                      "item"
+                    ]
+                  }
+                ]
+              },
+              "title": "Fans",
+              "type": "array"
+            },
+            "remove": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "set": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object"
+              }
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
     },
     "obstacles": {
-      "default": [],
-      "items": {
-        "$ref": "#/$defs/Obstacle"
-      },
-      "title": "Obstacles",
-      "type": "array"
+      "anyOf": [
+        {
+          "default": [],
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Obstacle"
+              },
+              {
+                "type": "object",
+                "description": "Copies of `item` placed by a pattern (grid, line, rows, along_wall or fill)",
+                "properties": {
+                  "pattern": {
+                    "type": "object",
+                    "properties": {
+                      "grid": {
+                        "type": "array",
+                        "items": {
+                          "anyOf": [
+                            {
+                              "type": "integer"
+                            },
+                            {
+                              "type": "string",
+                              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                            }
+                          ]
+                        }
+                      },
+                      "line": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "rows": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "along_wall": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "fill": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "spacing": {},
+                      "origin": {
+                        "type": "array"
+                      },
+                      "direction": {
+                        "type": "array"
+                      },
+                      "seats_per_row": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "row_pitch": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "seat_pitch": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "aisle_after": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "aisle_width": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "count": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "inset": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "z": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "area": {
+                        "type": "array"
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "item": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "pattern",
+                  "item"
+                ]
+              }
+            ]
+          },
+          "title": "Obstacles",
+          "type": "array"
+        },
+        {
+          "type": "object",
+          "description": "Change the template's list: add items, remove or set items by name",
+          "properties": {
+            "add": {
+              "default": [],
+              "items": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Obstacle"
+                  },
+                  {
+                    "type": "object",
+                    "description": "Copies of `item` placed by a pattern (grid, line, rows, along_wall or fill)",
+                    "properties": {
+                      "pattern": {
+                        "type": "object",
+                        "properties": {
+                          "grid": {
+                            "type": "array",
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "string",
+                                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                                }
+                              ]
+                            }
+                          },
+                          "line": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "rows": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "along_wall": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "fill": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "spacing": {},
+                          "origin": {
+                            "type": "array"
+                          },
+                          "direction": {
+                            "type": "array"
+                          },
+                          "seats_per_row": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "row_pitch": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "seat_pitch": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "aisle_after": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "aisle_width": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "count": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "inset": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "z": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "area": {
+                            "type": "array"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "item": {
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "pattern",
+                      "item"
+                    ]
+                  }
+                ]
+              },
+              "title": "Obstacles",
+              "type": "array"
+            },
+            "remove": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "set": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object"
+              }
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
     },
     "people": {
-      "default": [],
-      "items": {
-        "$ref": "#/$defs/PeopleGroup"
-      },
-      "title": "People",
-      "type": "array"
+      "anyOf": [
+        {
+          "default": [],
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/PeopleGroup"
+              },
+              {
+                "type": "object",
+                "description": "Copies of `item` placed by a pattern (grid, line, rows, along_wall or fill)",
+                "properties": {
+                  "pattern": {
+                    "type": "object",
+                    "properties": {
+                      "grid": {
+                        "type": "array",
+                        "items": {
+                          "anyOf": [
+                            {
+                              "type": "integer"
+                            },
+                            {
+                              "type": "string",
+                              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                            }
+                          ]
+                        }
+                      },
+                      "line": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "rows": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "along_wall": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "fill": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "spacing": {},
+                      "origin": {
+                        "type": "array"
+                      },
+                      "direction": {
+                        "type": "array"
+                      },
+                      "seats_per_row": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "row_pitch": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "seat_pitch": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "aisle_after": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "aisle_width": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "count": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "inset": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "z": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "area": {
+                        "type": "array"
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "item": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "pattern",
+                  "item"
+                ]
+              }
+            ]
+          },
+          "title": "People",
+          "type": "array"
+        },
+        {
+          "type": "object",
+          "description": "Change the template's list: add items, remove or set items by name",
+          "properties": {
+            "add": {
+              "default": [],
+              "items": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PeopleGroup"
+                  },
+                  {
+                    "type": "object",
+                    "description": "Copies of `item` placed by a pattern (grid, line, rows, along_wall or fill)",
+                    "properties": {
+                      "pattern": {
+                        "type": "object",
+                        "properties": {
+                          "grid": {
+                            "type": "array",
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "string",
+                                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                                }
+                              ]
+                            }
+                          },
+                          "line": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "rows": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "along_wall": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "fill": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "spacing": {},
+                          "origin": {
+                            "type": "array"
+                          },
+                          "direction": {
+                            "type": "array"
+                          },
+                          "seats_per_row": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "row_pitch": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "seat_pitch": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "aisle_after": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "aisle_width": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "count": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "inset": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "z": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "area": {
+                            "type": "array"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "item": {
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "pattern",
+                      "item"
+                    ]
+                  }
+                ]
+              },
+              "title": "People",
+              "type": "array"
+            },
+            "remove": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "set": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object"
+              }
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
     },
     "heat_sources": {
-      "default": [],
-      "items": {
-        "$ref": "#/$defs/HeatSource"
-      },
-      "title": "Heat Sources",
-      "type": "array"
+      "anyOf": [
+        {
+          "default": [],
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/HeatSource"
+              },
+              {
+                "type": "object",
+                "description": "Copies of `item` placed by a pattern (grid, line, rows, along_wall or fill)",
+                "properties": {
+                  "pattern": {
+                    "type": "object",
+                    "properties": {
+                      "grid": {
+                        "type": "array",
+                        "items": {
+                          "anyOf": [
+                            {
+                              "type": "integer"
+                            },
+                            {
+                              "type": "string",
+                              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                            }
+                          ]
+                        }
+                      },
+                      "line": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "rows": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "along_wall": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "fill": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "spacing": {},
+                      "origin": {
+                        "type": "array"
+                      },
+                      "direction": {
+                        "type": "array"
+                      },
+                      "seats_per_row": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "row_pitch": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "seat_pitch": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "aisle_after": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "aisle_width": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "count": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "inset": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "z": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "area": {
+                        "type": "array"
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "item": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "pattern",
+                  "item"
+                ]
+              }
+            ]
+          },
+          "title": "Heat Sources",
+          "type": "array"
+        },
+        {
+          "type": "object",
+          "description": "Change the template's list: add items, remove or set items by name",
+          "properties": {
+            "add": {
+              "default": [],
+              "items": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/HeatSource"
+                  },
+                  {
+                    "type": "object",
+                    "description": "Copies of `item` placed by a pattern (grid, line, rows, along_wall or fill)",
+                    "properties": {
+                      "pattern": {
+                        "type": "object",
+                        "properties": {
+                          "grid": {
+                            "type": "array",
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "string",
+                                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                                }
+                              ]
+                            }
+                          },
+                          "line": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "rows": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "along_wall": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "fill": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "spacing": {},
+                          "origin": {
+                            "type": "array"
+                          },
+                          "direction": {
+                            "type": "array"
+                          },
+                          "seats_per_row": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "row_pitch": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "seat_pitch": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "aisle_after": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "aisle_width": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "count": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "inset": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "z": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "area": {
+                            "type": "array"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "item": {
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "pattern",
+                      "item"
+                    ]
+                  }
+                ]
+              },
+              "title": "Heat Sources",
+              "type": "array"
+            },
+            "remove": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "set": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object"
+              }
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
     },
     "external_walls": {
       "default": [],
@@ -531,34 +3321,444 @@
       "type": "array"
     },
     "outdoor_c": {
-      "default": 33.0,
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string",
+          "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+        }
+      ],
       "title": "Outdoor C",
-      "type": "number"
+      "default": 33.0
     },
     "rh_pct": {
-      "default": 60.0,
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string",
+          "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+        }
+      ],
       "title": "Rh Pct",
-      "type": "number"
+      "default": 60.0
     },
     "met": {
-      "default": 1.1,
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string",
+          "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+        }
+      ],
       "title": "Met",
-      "type": "number"
+      "default": 1.1
     },
     "clo": {
-      "default": 0.5,
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string",
+          "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+        }
+      ],
       "title": "Clo",
-      "type": "number"
+      "default": 0.5
+    },
+    "extends": {
+      "type": "string",
+      "description": "A room or template in the library to start from"
+    },
+    "vars": {
+      "type": "object",
+      "description": "Numbers used in ${...} expressions",
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "string",
+            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+          }
+        ]
+      }
+    },
+    "remove": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Fields of the template to drop, such as `fans`"
+    },
+    "scenario": {
+      "description": "Overrides on the default scenario",
+      "properties": {
+        "supply_flow_m3_h": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+            }
+          ],
+          "title": "Supply Flow M3 H"
+        },
+        "supply_c": {
+          "anyOf": [
+            {
+              "maximum": 30,
+              "minimum": 5,
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+            }
+          ],
+          "title": "Supply C"
+        },
+        "fans_on": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+            }
+          ],
+          "title": "Fans On"
+        },
+        "fan_flow_m3_h": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+            }
+          ],
+          "title": "Fan Flow M3 H",
+          "description": "Per fan"
+        },
+        "people": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+            }
+          ],
+          "title": "People"
+        },
+        "watts_per_person": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+            }
+          ],
+          "title": "Watts Per Person",
+          "description": "Sensible heat",
+          "default": 75.0
+        },
+        "lights_w": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+            }
+          ],
+          "title": "Lights W"
+        },
+        "equipment_w": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+            }
+          ],
+          "title": "Equipment W"
+        },
+        "outdoor_c": {
+          "anyOf": [
+            {
+              "maximum": 50,
+              "minimum": -10,
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+            }
+          ],
+          "title": "Outdoor C",
+          "default": 33.0
+        },
+        "rh_pct": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+            }
+          ],
+          "title": "Rh Pct",
+          "default": 60.0
+        },
+        "met": {
+          "anyOf": [
+            {
+              "maximum": 4,
+              "minimum": 0.8,
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+            }
+          ],
+          "title": "Met",
+          "default": 1.1
+        },
+        "clo": {
+          "anyOf": [
+            {
+              "maximum": 2,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+            }
+          ],
+          "title": "Clo",
+          "default": 0.5
+        }
+      },
+      "title": "Scenario",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "scenarios": {
+      "type": "object",
+      "description": "Named scenarios: overrides on the default scenario",
+      "additionalProperties": {
+        "description": "The what-if knobs applied on top of a room's devices.\n\nTotals are spread over the room's objects in proportion to their own values.",
+        "properties": {
+          "supply_flow_m3_h": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+              }
+            ],
+            "title": "Supply Flow M3 H"
+          },
+          "supply_c": {
+            "anyOf": [
+              {
+                "maximum": 30,
+                "minimum": 5,
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+              }
+            ],
+            "title": "Supply C"
+          },
+          "fans_on": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "string",
+                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+              }
+            ],
+            "title": "Fans On"
+          },
+          "fan_flow_m3_h": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+              }
+            ],
+            "title": "Fan Flow M3 H",
+            "description": "Per fan"
+          },
+          "people": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+              }
+            ],
+            "title": "People"
+          },
+          "watts_per_person": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+              }
+            ],
+            "title": "Watts Per Person",
+            "description": "Sensible heat",
+            "default": 75.0
+          },
+          "lights_w": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+              }
+            ],
+            "title": "Lights W"
+          },
+          "equipment_w": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+              }
+            ],
+            "title": "Equipment W"
+          },
+          "outdoor_c": {
+            "anyOf": [
+              {
+                "maximum": 50,
+                "minimum": -10,
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+              }
+            ],
+            "title": "Outdoor C",
+            "default": 33.0
+          },
+          "rh_pct": {
+            "anyOf": [
+              {
+                "maximum": 100,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+              }
+            ],
+            "title": "Rh Pct",
+            "default": 60.0
+          },
+          "met": {
+            "anyOf": [
+              {
+                "maximum": 4,
+                "minimum": 0.8,
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+              }
+            ],
+            "title": "Met",
+            "default": 1.1
+          },
+          "clo": {
+            "anyOf": [
+              {
+                "maximum": 2,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+              }
+            ],
+            "title": "Clo",
+            "default": 0.5
+          },
+          "room": {
+            "type": "object",
+            "description": "Changes to the room for this scenario, merged like `extends`"
+          }
+        },
+        "title": "Scenario",
+        "type": "object",
+        "additionalProperties": false
+      }
     }
   },
-  "required": [
-    "id",
-    "name",
-    "footprint",
-    "height_m",
-    "supplies",
-    "returns"
-  ],
   "title": "Room",
   "type": "object"
 }

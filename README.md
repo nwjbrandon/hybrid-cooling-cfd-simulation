@@ -159,6 +159,52 @@ completion and errors as you type. After changing the `Room` model, regenerate t
 YAML anchors, aliases and tags, are refused, because uploads aren't trusted. A file that doesn't
 validate is rejected with the line of each problem.
 
+### Building rooms quickly
+
+A room file can start from a template and change only what differs, place repeated objects with
+patterns, use variables, and carry named scenarios. The loader resolves all of it into an
+ordinary room, so runs and replays never see templates or patterns.
+
+```yaml
+extends: templates/open-office.yaml       # 12 × 8 × 3 m office: diffusers, desks, lights
+id: office-level-7-east
+name: Office, Level 7 east wing
+vars: {width: 18, depth: 10}              # the template's layout follows these
+fans:
+  - pattern: {line: 3, spacing: 6, origin: [3, 5, 2.7]}
+    item: {name: Ceiling fan, diameter_m: 1.2, flow_m3_h: 6000}
+scenarios:
+  no-fans: {fans_on: 0}
+  rearranged: {room: {obstacles: {remove: [Desk cluster 2-2]}}}
+```
+
+- **Templates** (`extends`): maps merge key by key; a list is replaced, or changed with
+  `{add: [...]}`, `{remove: [names]}` or `{set: {name: {changes}}}`; `null` deletes a key and
+  `remove: [fans]` at the top drops a whole list. Starter templates are in `rooms/templates/`.
+- **Patterns**: any object list takes `{pattern: {...}, item: {...}}` with `grid`, `line`,
+  `rows` (seating with aisles), `along_wall` or `fill` (by density). Copies are named with their
+  index (`Diffuser 1-3`), so they can be removed or changed by name.
+- **Variables**: `vars` and `${...}` expressions with numbers, `+ - * /`, brackets, `min`, `max`
+  and `round`. They are parsed, never run as code.
+- **Scenarios**: `scenario` overrides the defaults; each entry under `scenarios` is a named
+  what-if, which can also change the room. Pick one with **Scenario** on the page, or press
+  **Run all scenarios** to queue one run per scenario.
+
+**Edit room** opens the file beside the 3D view: the room, the estimate and the cell count update
+as you type, mistakes are underlined with their line, and **Save to library** writes it to
+`rooms/`. From the command line:
+
+```bash
+uv run python -m simulation.rooms check rooms/office-level-7-east.yaml     # errors, warnings
+uv run python -m simulation.rooms resolve rooms/office-level-7-east.yaml   # the resolved room
+uv run python -m simulation.rooms render rooms/office-level-7-east.yaml -o room.png
+```
+
+Warnings flag what is valid but probably wrong: a diffuser past a wall or off every surface,
+diffusers under 0.5 m apart, people inside an obstacle, and a mesh over 3 M cells.
+
+### Fields
+
 Coordinates are metres. `x` and `y` are on the floor, from a corner of the footprint, and `z` is
 up from the floor. Every object is a box given by its `centre` and `size`; give a diffuser or
 grille a size of 0 in the direction it faces, and put its centre on the surface.

@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import asdict
@@ -11,17 +12,19 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
+from simulation import rooms as rooms_module
 from simulation.case.mesh_grid import grid_for_room
 from simulation.case.mesh_preview import MESH_FILE
 from simulation.case.snapshots import HISTORY_FILE, INDEX_FILE, SNAPSHOTS_DIR
 from simulation.estimate_room import estimate_room
 from simulation.room import Room, Scenario
+from simulation.room_checks import check_room as check_room_layout
+from simulation.room_source import ResolvedRoom, resolve_text
 from simulation.room_text import MAX_BYTES
 from simulation.rooms import (
     RoomFileError,
     find_room,
-    list_rooms,
-    parse_room,
+    list_library,
     room_yaml,
 )
 from simulation.run_queue import RunQueue
@@ -81,42 +84,119 @@ def page() -> FileResponse:
 
 @app.get("/api/rooms")
 def rooms() -> list[dict]:
-    """Return every library room with its default scenario."""
+    """Return every library room with its default and named scenarios."""
     return [
-        {"room": room, "scenario": room.default_scenario()} for room in list_rooms()
+        {**_resolved_body(resolved), "file": path.name, "source": path.read_text()}
+        for path, resolved in list_library()
     ]
 
 
-@app.post(
-    "/api/rooms/check",
-    openapi_extra={
-        "requestBody": {
-            "content": {"text/yaml": {"schema": {"type": "string"}}},
-            "required": True,
-        }
-    },
-)
+TEXT_BODY = {
+    "requestBody": {
+        "content": {"text/yaml": {"schema": {"type": "string"}}},
+        "required": True,
+    }
+}
+
+
+@app.post("/api/rooms/check", openapi_extra=TEXT_BODY)
 async def check_room(request: Request) -> dict:
     """Validate an uploaded room file (YAML or JSON).
 
-    Returns the room, its default scenario and mesh sizes. A bad file gets a
-    422 whose details give each problem's line and column.
+    Returns the resolved room, its scenarios, warnings and mesh sizes. A bad
+    file gets a 422 whose details give each problem's line and column.
     """
-    body = await request.body()
-    if len(body) > MAX_BYTES:
-        raise HTTPException(413, "Room files are limited to 1 MB")
+    text = await _text_body(request)
     try:
-        room = parse_room(body.decode("utf-8", errors="replace"), "upload")
+        resolved = resolve_text(text, "upload")
     except RoomFileError as error:
         raise HTTPException(422, _problems(error)) from error
+    return _resolved_body(resolved)
+
+
+@app.post("/api/rooms/resolve", openapi_extra=TEXT_BODY)
+async def resolve_room(request: Request) -> dict:
+    """Resolve room-file text as it's being edited.
+
+    Always answers 200: `problems` lists errors with line and column (empty
+    when the text is a valid room), and the rest is filled in when it is.
+    """
+    text = await _text_body(request)
+    try:
+        resolved = resolve_text(text, "editor")
+    except RoomFileError as error:
+        return {"ok": False, "problems": _problems(error)}
+    body = _resolved_body(resolved)
+    try:
+        body["estimate"] = asdict(estimate_room(resolved.room, resolved.scenario))
+    except ValueError as error:
+        body["estimate"] = None
+        body["warnings"].append({"message": str(error), "item": None})
+    return {"ok": True, "problems": [], **body}
+
+
+SAVE_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,63}\.yaml")
+
+
+@app.post("/api/rooms/save", openapi_extra=TEXT_BODY)
+async def save_room(name: str, request: Request) -> dict:
+    """Save room-file text to the library as `rooms/NAME`.
+
+    Only plain names in the library folder are allowed (no paths), and only a
+    file that resolves to a valid room is written.
+    """
+    if not SAVE_NAME.fullmatch(name):
+        raise HTTPException(
+            422, "Name the file like level-7-east.yaml (lower case, digits, dashes)"
+        )
+    text = await _text_body(request)
+    try:
+        resolved = resolve_text(text, name)
+    except RoomFileError as error:
+        raise HTTPException(422, _problems(error)) from error
+    path = rooms_module.ROOMS_DIR / name
+    for other_path, other in list_library():
+        if other.room.id == resolved.room.id and other_path.name != name:
+            raise HTTPException(
+                409, f"{other_path.name} already has the id {resolved.room.id}"
+            )
+    path.write_text(text)
+    return {"file": name, "room": resolved.room}
+
+
+@app.get("/api/rooms/{room_id}/source")
+def room_source_text(room_id: str) -> Response:
+    """Return a library room's file as written, for the editor."""
+    for path, resolved in list_library():
+        if resolved.room.id == room_id:
+            return Response(path.read_text(), media_type="text/yaml; charset=utf-8")
+    raise HTTPException(404, "No such room")
+
+
+def _resolved_body(resolved: ResolvedRoom) -> dict:
+    room = resolved.room
     return {
         "room": room,
-        "scenario": room.default_scenario(),
+        "scenario": resolved.scenario,
+        "scenarios": [
+            {"name": s.name, "scenario": s.scenario, "room": s.room}
+            for s in resolved.scenarios
+        ],
+        "warnings": [
+            {"message": w.message, "item": w.item} for w in check_room_layout(room)
+        ],
         "cells": {
             preset: grid_for_room(room, preset).cell_count
             for preset in ("coarse", "medium", "fine")
         },
     }
+
+
+async def _text_body(request: Request) -> str:
+    body = await request.body()
+    if len(body) > MAX_BYTES:
+        raise HTTPException(413, "Room files are limited to 1 MB")
+    return body.decode("utf-8", errors="replace")
 
 
 @app.get("/api/rooms/{room_id}.yaml")
@@ -143,13 +223,20 @@ def _yaml_response(room: Room) -> Response:
     )
 
 
+def _where(problem: dict) -> str:
+    if not problem["line"]:
+        return ""
+    in_file = f"{problem['file']}, " if problem.get("file") else ""
+    return f" ({in_file}line {problem['line']})"
+
+
 def _problems(error: RoomFileError) -> list[dict]:
     """Shape room-file problems like FastAPI's validation details, plus positions."""
     return [
         {
             "loc": ["body", *problem["path"]],
-            "msg": problem["message"]
-            + (f" (line {problem['line']})" if problem["line"] else ""),
+            "msg": problem["message"] + _where(problem),
+            "file": problem.get("file"),
             "line": problem["line"],
             "column": problem["column"],
         }

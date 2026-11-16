@@ -2,6 +2,7 @@
 
 A run folder holds `format.json` (the folder's format version), `request.json`
 (room, scenario, mesh), `room.yaml` (the same room, for people to read),
+`source.yaml` (the room file as written, when the page sent it),
 `status.json`, the OpenFOAM `case/`, and once it succeeds, `summary.json` and
 `slices.json.gz`. Folders without `format.json` are version 1.
 """
@@ -14,7 +15,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from simulation.case.mesh_grid import MeshPreset
 from simulation.room import Room, Scenario
@@ -36,6 +37,15 @@ class RunRequest(BaseModel):
     room: Room
     scenario: Scenario
     mesh: MeshPreset = "coarse"
+    scenario_name: str | None = Field(
+        default=None, description="The named scenario in the room file, if any"
+    )
+    source_yaml: str | None = Field(
+        default=None,
+        exclude=True,
+        max_length=1_000_000,
+        description="The room file as written; saved as `source.yaml`",
+    )
 
 
 class StageTime(BaseModel):
@@ -52,6 +62,7 @@ class RunStatus(BaseModel):
     id: str
     room_name: str
     mesh: MeshPreset
+    scenario_name: str | None = None
     state: RunState = "queued"
     stage: str = "Queued"
     progress: float = 0.0
@@ -87,11 +98,14 @@ def create_run(
     (folder / FORMAT_FILE).write_text(json.dumps({"version": FORMAT_VERSION}))
     (folder / "request.json").write_text(request.model_dump_json(indent=2))
     (folder / "room.yaml").write_text(room_yaml(request.room))
+    if request.source_yaml:
+        (folder / "source.yaml").write_text(request.source_yaml)
     now = utc_now()
     status = RunStatus(
         id=run_id,
         room_name=request.room.name,
         mesh=request.mesh,
+        scenario_name=request.scenario_name,
         state=state,
         created_at=now,
         updated_at=now,

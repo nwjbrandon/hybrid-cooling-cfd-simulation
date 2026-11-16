@@ -86,6 +86,16 @@
   .progress i { display: block; height: 100%; background: var(--accent); }
   .banner { display: none; background: var(--bad); color: #fff; border-radius: 8px; padding: 8px 12px; margin-top: 10px; }
   .error { color: var(--bad); font-size: 12px; white-space: pre-wrap; }
+  .layout.editing { grid-template-columns: minmax(360px, 42%) minmax(0, 1fr); }
+  .editor-bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+  .editor-bar input { flex: 1; min-width: 120px; }
+  .editor-host { border: 1px solid var(--line); border-radius: 6px; height: 52vh; overflow: auto; background: var(--bg); }
+  .editor-host .cm-editor { height: 100%; font-size: 12.5px; }
+  .editor-host textarea { width: 100%; height: 100%; border: 0; resize: none; font: 12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--bg); color: var(--ink); padding: 8px; }
+  .problems { list-style: none; padding: 0; margin: 6px 0; font-size: 12px; max-height: 20vh; overflow: auto; }
+  .problems li { padding: 3px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+  .problems .sev { display: inline-block; min-width: 54px; font-weight: 600; }
+  .problems .err .sev { color: var(--bad); } .problems .warn .sev { color: var(--warn); }
   .viewing { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; margin-bottom: 8px; }
   .pinned { display: none; }
   .stepper { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; margin-bottom: 8px; }
@@ -134,6 +144,9 @@
     <h1>Hybrid cooling simulation</h1>
     <label class="muted" for="roomPick">Room</label>
     <select id="roomPick" aria-label="Room"></select>
+    <label class="muted" for="scenarioPick">Scenario</label>
+    <select id="scenarioPick" aria-label="Scenario"></select>
+    <button class="btn" id="editBtn" title="Edit the room file, with a live 3D preview">Edit room</button>
     <button class="btn" id="uploadBtn" title="Load a room from a YAML or JSON file">Load room file…</button>
     <button class="btn" id="downloadBtn" title="Save this room as YAML">Download room</button>
     <input type="file" id="uploadInput" accept=".yaml,.yml,.json,application/json,text/yaml" hidden>
@@ -141,6 +154,18 @@
   <div class="banner" id="banner"></div>
 
   <div class="layout">
+    <aside class="panel" id="editor" hidden>
+      <div class="editor-bar">
+        <h2 style="margin:0">Edit room</h2>
+        <input id="editName" aria-label="File name" placeholder="room-name.yaml">
+        <button class="btn" id="editSave" title="Save to the room library">Save to library</button>
+        <button class="btn" id="editDownload">Download</button>
+        <button class="btn" id="editClose" aria-label="Close the editor">✕</button>
+      </div>
+      <div class="editor-host" id="editorHost"></div>
+      <div class="small muted" id="editStatus">Type to see the room update.</div>
+      <ul class="problems" id="problems"></ul>
+    </aside>
     <aside class="panel" id="scenario">
       <p class="desc" id="roomDesc"></p>
       <div class="facts" id="roomFacts"></div>
@@ -158,6 +183,7 @@
         </div>
         <span class="muted small" id="meshNote"></span>
         <button class="btn primary" id="runBtn">Run CFD</button>
+        <button class="btn" id="runAllBtn" hidden title="Queue one run per scenario in the room file">Run all scenarios</button>
       </div>
     </aside>
 
@@ -240,6 +266,7 @@ const GAIN_COLOURS = { people: "#e76f51", lights: "#e9c46a", equipment: "#8e7dbe
 
 const state = {
   rooms: [], room: null, defaults: null, scenario: null, mesh: "coarse",
+  entry: null, scenarioName: null, editing: false,
   view: matchMedia("(max-width: 899px)").matches ? "top" : "3d",
   field: "temp", height: 1.2, runs: [], viewed: null, slices: null, summary: null, viewedRoom: null,
   /* A viewed run's steps: its status, mesh preview, history and snapshots. */
@@ -289,8 +316,27 @@ async function loadRooms() {
   const remembered = safeGet("room");
   const index = Math.max(0, state.rooms.findIndex((r) => r.room.id === remembered));
   pick.value = String(index);
-  selectRoom(state.rooms[index].room, state.rooms[index].scenario);
+  pickEntry(state.rooms[index]);
 }
+
+/* A room entry is a resolved room file: room, default scenario, named scenarios. */
+function pickEntry(entry, scenarioName = "") {
+  state.entry = entry;
+  const pick = $("scenarioPick");
+  const named = entry.scenarios || [];
+  pick.innerHTML = [`<option value="">Default</option>`, ...named.map((s) => `<option value="${escapeHtml(s.name)}">${escapeHtml(s.name)}</option>`)].join("");
+  pick.disabled = !named.length;
+  $("runAllBtn").hidden = !named.length;
+  pick.value = named.some((s) => s.name === scenarioName) ? scenarioName : "";
+  applyScenario(pick.value);
+}
+function applyScenario(name) {
+  const entry = state.entry;
+  const named = (entry.scenarios || []).find((s) => s.name === name);
+  state.scenarioName = named ? named.name : null;
+  selectRoom(named && named.room ? named.room : entry.room, named ? named.scenario : entry.scenario);
+}
+$("scenarioPick").addEventListener("change", (e) => { clearViewed(); applyScenario(e.target.value); });
 
 function selectRoom(room, scenario) {
   state.room = room;
@@ -332,8 +378,9 @@ $("resetBtn").addEventListener("click", () => { state.scenario = structuredClone
 
 $("roomPick").addEventListener("change", (e) => {
   const r = state.rooms[Number(e.target.value)];
+  if (state.editing) closeEditor();
   clearViewed();
-  selectRoom(r.room, r.scenario);
+  pickEntry(r);
 });
 
 $("uploadBtn").addEventListener("click", () => $("uploadInput").click());
@@ -348,15 +395,15 @@ $("uploadInput").addEventListener("change", async (event) => {
       headers: { "Content-Type": isJson ? "application/json" : "text/yaml" },
       body: await file.text(),
     });
-    state.rooms.push({ room: checked.room, scenario: checked.scenario });
+    state.rooms.push({ room: checked.room, scenario: checked.scenario, scenarios: checked.scenarios, source: await file.text(), file: file.name, uploaded: true });
     const option = document.createElement("option");
     option.value = String(state.rooms.length - 1);
     option.textContent = `${checked.room.name} (uploaded)`;
     $("roomPick").append(option);
     $("roomPick").value = option.value;
     clearViewed();
-    selectRoom(checked.room, checked.scenario);
-    banner("");
+    pickEntry(state.rooms[state.rooms.length - 1]);
+    banner(checked.warnings.length ? `Loaded with warnings:\n${checked.warnings.map((w) => w.message).join("\n")}` : "");
   } catch (error) {
     banner(`That room file isn't valid:\n${error.message}`);
   }
@@ -420,13 +467,31 @@ $("meshSeg").addEventListener("click", (e) => {
   updateMeshNote();
 });
 
+function runBody(room, scenario, scenarioName) {
+  const body = { room, scenario, mesh: state.mesh };
+  if (scenarioName) body.scenario_name = scenarioName;
+  const source = state.editing ? editorText() : state.entry && state.entry.source;
+  if (source) body.source_yaml = source;
+  return JSON.stringify(body);
+}
 async function startRun() {
   try {
-    await api("/api/runs", { method: "POST", body: JSON.stringify({ room: state.room, scenario: state.scenario, mesh: state.mesh }) });
+    await api("/api/runs", { method: "POST", body: runBody(state.room, state.scenario, state.scenarioName) });
     $("scenario").classList.remove("open");
     await refreshRuns();
   } catch (error) { banner(`Couldn't start the run: ${error.message}`); }
 }
+/* Run all scenarios: the default and each named one, each an ordinary run with its own replay. */
+async function runAll() {
+  const entry = state.entry;
+  const all = [{ name: null, room: entry.room, scenario: entry.scenario }, ...(entry.scenarios || []).map((s) => ({ name: s.name, room: s.room || entry.room, scenario: s.scenario }))];
+  try {
+    for (const s of all) await api("/api/runs", { method: "POST", body: runBody(s.room, s.scenario, s.name || "default") });
+    banner("");
+    await refreshRuns();
+  } catch (error) { banner(`Couldn't queue every scenario: ${error.message}`); }
+}
+$("runAllBtn").addEventListener("click", runAll);
 $("runBtn").addEventListener("click", startRun);
 $("runBtnMobile").addEventListener("click", startRun);
 $("sheetBtn").addEventListener("click", () => $("scenario").classList.toggle("open"));
@@ -459,7 +524,7 @@ function renderRuns() {
       : s.state === "running" ? `${s.stage} · iteration ${s.iteration}` : s.state === "failed" ? `<span class="error">${escapeHtml((s.error || "").split("\n")[0])}</span>` : s.stage;
     return `<div class="run ${state.viewed === s.id ? "active" : ""}">
       <span class="dot ${s.state}"></span>
-      <div><div class="title">${escapeHtml(s.room_name)} · ${s.mesh}</div><div class="muted small">${new Date(s.created_at).toLocaleString()} · ${detail}</div>
+      <div><div class="title">${escapeHtml(s.room_name)}${s.scenario_name ? ` · ${escapeHtml(s.scenario_name)}` : ""} · ${s.mesh}</div><div class="muted small">${new Date(s.created_at).toLocaleString()} · ${detail}</div>
         ${s.state === "running" ? `<div class="progress"><i style="width:${Math.round(s.progress * 100)}%"></i></div>` : ""}</div>
       <div><button class="link" data-act="view" data-id="${s.id}">Watch</button>
         ${live ? `<button class="link" data-act="stop" data-id="${s.id}">Stop</button>` : ""}
@@ -1052,6 +1117,157 @@ function writeHash() {
   if (state.viewed) { params.set("run", state.viewed); params.set("step", state.step); }
   history.replaceState(null, "", `#${params}`);
 }
+
+
+/* ---------- room editor: YAML with a live 3D preview ---------- */
+
+/* CodeMirror 6 from a CDN, loaded on first use. Every package shares one pinned copy of
+   state, view, language and lezer, or extensions from different copies won't mix. */
+const CM_DEPS = "?deps=@codemirror/state@6.7.6,@codemirror/view@6.43.15,@codemirror/language@6.13.1,@lezer/common@1.5.5,@lezer/highlight@1.2.5,@codemirror/autocomplete@6.20.4";
+let codeMirror = null;
+let editorView = null;
+let resolveTimer = 0;
+let resolveSeq = 0;
+
+async function loadCodeMirror() {
+  if (codeMirror) return codeMirror;
+  try {
+    const [core, yamlLang, lint] = await Promise.all([
+      import(`https://esm.sh/codemirror@6.0.2${CM_DEPS}`),
+      import(`https://esm.sh/@codemirror/lang-yaml@6.1.3${CM_DEPS}`),
+      import(`https://esm.sh/@codemirror/lint@6.9.7${CM_DEPS}`),
+    ]);
+    codeMirror = { ...core, ...yamlLang, ...lint };
+  } catch (error) {
+    console.warn("CodeMirror didn't load; using a plain text box", error);
+    codeMirror = false;
+  }
+  return codeMirror;
+}
+
+function editorText() {
+  if (editorView) return editorView.state.doc.toString();
+  const area = $("editorHost").querySelector("textarea");
+  return area ? area.value : "";
+}
+
+async function openEditor() {
+  const entry = state.entry;
+  let text = entry.source;
+  try {
+    if (!text && entry.file && !entry.uploaded) text = await api(`/api/rooms/${encodeURIComponent(entry.room.id)}/source`);
+    if (!text) text = await api("/api/rooms/yaml", { method: "POST", body: JSON.stringify(state.room) });
+  } catch (error) { banner(`Couldn't open the room file: ${error.message}`); return; }
+  clearViewed();
+  state.editing = true;
+  $("editor").hidden = false;
+  $("scenario").hidden = true;
+  document.querySelector(".layout").classList.add("editing");
+  $("editName").value = entry.file || `${entry.room.id}.yaml`;
+  const cm = await loadCodeMirror();
+  const host = $("editorHost");
+  host.innerHTML = "";
+  editorView = null;
+  if (cm) {
+    editorView = new cm.EditorView({
+      doc: text,
+      parent: host,
+      extensions: [cm.basicSetup, cm.yaml(), cm.lintGutter(), cm.EditorView.updateListener.of((u) => { if (u.docChanged) scheduleResolve(); })],
+    });
+  } else {
+    const area = document.createElement("textarea");
+    area.spellcheck = false;
+    area.value = text;
+    area.addEventListener("input", scheduleResolve);
+    host.append(area);
+  }
+  resolveNow();
+}
+
+function closeEditor() {
+  state.editing = false;
+  $("editor").hidden = true;
+  $("scenario").hidden = false;
+  document.querySelector(".layout").classList.remove("editing");
+  editorView = null;
+}
+
+function scheduleResolve() {
+  clearTimeout(resolveTimer);
+  $("editStatus").textContent = "Checking…";
+  resolveTimer = setTimeout(resolveNow, 400);
+}
+
+async function resolveNow() {
+  const seq = ++resolveSeq;
+  const text = editorText();
+  let body;
+  try {
+    body = await api("/api/rooms/resolve", { method: "POST", headers: { "Content-Type": "text/yaml" }, body: text });
+  } catch (error) { $("editStatus").textContent = `Couldn't check: ${error.message}`; return; }
+  if (seq !== resolveSeq || !state.editing) return;
+  showProblems(body.problems, body.warnings || []);
+  if (!body.ok) { $("editStatus").textContent = `${body.problems.length} problem${body.problems.length === 1 ? "" : "s"}; the view shows the last valid room.`; return; }
+  const entry = { room: body.room, scenario: body.scenario, scenarios: body.scenarios, source: text, file: $("editName").value, edited: true };
+  const keep = state.scenarioName;
+  pickEntry(entry, keep || "");
+  const e = body.estimate;
+  $("editStatus").textContent = `${body.room.name}: ${body.room.supplies.length} supplies, ${body.room.fans.length} fans, ${fmt(body.room.people.reduce((n, p) => n + p.count, 0), 0)} people`
+    + (e ? ` · room ≈ ${fmt(e.room_c)} °C` : "") + ` · ${state.mesh} ≈ ${body.cells[state.mesh].toLocaleString()} cells`;
+}
+
+function lineOffset(text, line, column) {
+  let offset = 0;
+  const lines = text.split("\n");
+  for (let i = 0; i < Math.min(line - 1, lines.length); i++) offset += lines[i].length + 1;
+  const length = (lines[line - 1] || "").length;
+  return { from: offset + Math.min(Math.max(column - 1, 0), length), to: offset + length };
+}
+
+function showProblems(problems, warnings) {
+  const items = [
+    ...problems.map((p) => ({ sev: "err", label: "error", line: p.line, column: p.column, file: p.file, text: p.msg })),
+    ...warnings.map((w) => ({ sev: "warn", label: "warning", text: w.message })),
+  ];
+  $("problems").innerHTML = items.map((p, i) => `<li class="${p.sev}" data-i="${i}"><span class="sev">${p.label}</span>${p.line ? `${p.file ? escapeHtml(p.file) + ":" : ""}${p.line}:${p.column} ` : ""}${escapeHtml(p.text)}</li>`).join("");
+  $("problems").onclick = (event) => {
+    const li = event.target.closest("li"); if (!li || !editorView) return;
+    const p = items[Number(li.dataset.i)];
+    if (!p.line || p.file) return;
+    const { from } = lineOffset(editorText(), p.line, p.column || 1);
+    editorView.dispatch({ selection: { anchor: from }, scrollIntoView: true });
+    editorView.focus();
+  };
+  if (editorView && codeMirror) {
+    const text = editorText();
+    const diagnostics = problems.filter((p) => p.line && !p.file).map((p) => ({ ...lineOffset(text, p.line, p.column || 1), severity: "error", message: p.msg }));
+    editorView.dispatch(codeMirror.setDiagnostics(editorView.state, diagnostics));
+  }
+}
+
+async function saveEdited() {
+  const name = $("editName").value.trim();
+  try {
+    await api(`/api/rooms/save?name=${encodeURIComponent(name)}`, { method: "POST", headers: { "Content-Type": "text/yaml" }, body: editorText() });
+    const roomId = state.entry.room.id;
+    await loadRooms();
+    const index = state.rooms.findIndex((r) => r.room.id === roomId);
+    if (index >= 0) { $("roomPick").value = String(index); pickEntry(state.rooms[index]); }
+    $("editStatus").textContent = `Saved as rooms/${name}.`;
+  } catch (error) { $("editStatus").textContent = `Not saved: ${error.message}`; }
+}
+
+$("editBtn").addEventListener("click", () => (state.editing ? closeEditor() : openEditor()));
+$("editClose").addEventListener("click", closeEditor);
+$("editSave").addEventListener("click", saveEdited);
+$("editDownload").addEventListener("click", () => {
+  const blob = new Blob([editorText()], { type: "text/yaml" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = $("editName").value || "room.yaml";
+  link.click();
+  URL.revokeObjectURL(link.href);
+});
 
 const linkedRun = readHash();
 loadRooms()

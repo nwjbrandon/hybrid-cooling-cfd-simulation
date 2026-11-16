@@ -143,3 +143,76 @@ def test_run_lifecycle(client, office):
     assert client.delete(f"/api/runs/{run_id}").status_code == 204
     assert client.fake.stopped == [run_id, run_id]
     assert client.get(f"/api/runs/{run_id}").status_code == 404
+
+
+def test_rooms_list_scenarios_and_files(client):
+    rooms = {r["room"]["id"]: r for r in client.get("/api/rooms").json()}
+    office = rooms["office-level-6"]
+    assert office["file"] == "office-level-6.yaml"
+    assert office["source"].startswith("# yaml-language-server")
+    names = [s["name"] for s in office["scenarios"]]
+    assert names == ["reduced-supply", "no-fans", "peak"]
+    assert office["scenarios"][0]["scenario"]["supply_flow_m3_h"] == 1800
+    assert office["warnings"] == []
+    assert "templates" not in {r["file"] for r in rooms.values()}
+
+
+def test_resolve_returns_room_estimate_and_positioned_problems(client):
+    text = "extends: templates/open-office.yaml\nid: x\nname: X\nvars: {width: 15}\n"
+    body = client.post("/api/rooms/resolve", content=text).json()
+    assert body["ok"]
+    assert body["room"]["footprint"][1] == [15, 0]
+    assert len(body["room"]["supplies"]) == 12
+    assert 15 < body["estimate"]["room_c"] < 30
+    bad = client.post(
+        "/api/rooms/resolve", content=text + "obstacles: {remove: [Nope]}\n"
+    ).json()
+    assert not bad["ok"]
+    (problem,) = bad["problems"]
+    assert (problem["line"], problem["file"]) == (5, None)
+    assert "Nope" in problem["msg"]
+
+
+def test_save_writes_only_plain_names_in_the_library(client, tmp_path, monkeypatch):
+    from simulation import rooms as rooms_module
+
+    library = tmp_path / "library"
+    (library / "templates").mkdir(parents=True)
+    for path in rooms_module.ROOMS_DIR.glob("templates/*.yaml"):
+        (library / "templates" / path.name).write_text(path.read_text())
+    monkeypatch.setattr(rooms_module, "ROOMS_DIR", library)
+    text = "extends: templates/open-office.yaml\nid: level-9\nname: Level 9\n"
+    for name in ("../evil.yaml", "a/b.yaml", "x.json", "Level9.yaml", ".hidden.yaml"):
+        response = client.post("/api/rooms/save", params={"name": name}, content=text)
+        assert response.status_code == 422, name
+    saved = client.post(
+        "/api/rooms/save", params={"name": "level-9.yaml"}, content=text
+    )
+    assert saved.status_code == 200
+    assert (library / "level-9.yaml").read_text() == text
+    clash = client.post("/api/rooms/save", params={"name": "other.yaml"}, content=text)
+    assert clash.status_code == 409
+    invalid = client.post(
+        "/api/rooms/save", params={"name": "bad.yaml"}, content="id: x\n"
+    )
+    assert invalid.status_code == 422
+    assert not (library / "bad.yaml").exists()
+
+
+def test_room_source_text(client):
+    text = client.get("/api/rooms/office-level-7-east/source").text
+    assert text.startswith("# yaml-language-server")
+    assert "extends: templates/open-office.yaml" in text
+    assert client.get("/api/rooms/nope/source").status_code == 404
+
+
+def test_run_keeps_scenario_name_and_source(client, office):
+    body = {**office, "scenario_name": "no-fans", "source_yaml": "id: office\n"}
+    status = client.post("/api/runs", json=body).json()
+    assert status["scenario_name"] == "no-fans"
+    folder = run_folder(status["id"])
+    assert (folder / "source.yaml").read_text() == "id: office\n"
+    assert "source_yaml" not in json.loads((folder / "request.json").read_text())
+    assert client.get(f"/api/runs/{status['id']}").json()["request"][
+        "scenario_name"
+    ] == ("no-fans")

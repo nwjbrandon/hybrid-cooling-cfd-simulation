@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=../room.schema.json
+# Starter template: an internal meeting room. Typical values, not measured.
+id: template-meeting-room
+name: Meeting room (template)
+description: >-
+  A 6 × 4 × 2.8 m internal meeting room with one diffuser, a table and ten people.
+  A starting point for `extends`.
+vars:
+  width: 6
+  depth: 4
+  height: 2.8
+  people: 10
+footprint: [[0, 0], ["${width}", 0], ["${width}", "${depth}"], [0, "${depth}"]]
+height_m: ${height}
+supplies:
+  - {name: Ceiling diffuser, centre: ["${width / 4}", "${depth / 2}", "${height}"], size: [0.6, 0.6, 0], flow_m3_h: "${people * 60}", temperature_c: 16}
+returns:
+  - {name: Return grille, centre: ["${width - 0.8}", "${depth / 2}", "${height}"], size: [0.6, 0.6, 0]}
+obstacles:
+  - {name: Meeting table, centre: ["${width / 2}", "${depth / 2}", 0.375], size: ["${width * 0.6}", "${depth * 0.3}", 0.75]}
+people:
+  - {name: Around the table, centre: ["${width / 2}", "${depth / 2}", 0.6], size: ["${width - 1.4}", "${depth * 0.6}", 1.2], count: "${people}"}
+heat_sources:
+  - {name: Lights, kind: lights, centre: ["${width / 2}", "${depth / 2}", "${height - 0.1}"], size: ["${width - 1}", "${depth - 1}", 0.2], watts: "${round(width * depth * 8)}"}
+  - {name: Display and laptops, kind: equipment, centre: ["${width / 2}", "${depth / 2}", 0.9], size: ["${width / 2}", 1, 0.2], watts: "${100 + people * 35}"}
+rh_pct: 55
+clo: 0.6

@@ -1,0 +1,35 @@
+# yaml-language-server: $schema=../room.schema.json
+# Starter template: an open-plan office. Change `vars` to resize it; diffusers,
+# desks and lights follow. Typical values, not measured.
+id: template-open-office
+name: Open office (template)
+description: >-
+  A 12 × 8 × 3 m open-plan office with one ceiling diffuser per 8 m² or so, six desk
+  clusters of four and rows of linear lights. A starting point for `extends`.
+vars:
+  width: 12
+  depth: 8
+  height: 3
+  diffuser_flow: 250          # m³/h each: about 6 air changes per hour in total
+  people_per_cluster: 4
+footprint: [[0, 0], ["${width}", 0], ["${width}", "${depth}"], [0, "${depth}"]]
+height_m: ${height}
+supplies:
+  - pattern: {grid: [4, 3], spacing: ["${width / 4}", "${depth / 3}"], origin: ["${width / 8}", "${depth / 6}", "${height}"]}
+    item: {name: Diffuser, size: [0.6, 0.6, 0], flow_m3_h: "${diffuser_flow}", temperature_c: 15}
+returns:
+  - pattern: {along_wall: 2, count: 2, z: "${height}", inset: 0.5}
+    item: {name: Return grille, size: [1.2, 0.6, 0]}
+obstacles:
+  - pattern: {grid: [3, 2], spacing: ["${width / 3}", "${depth / 2}"], origin: ["${width / 6}", "${depth / 4}", 0.375]}
+    item: {name: Desk cluster, size: [2.4, 1.2, 0.75]}
+people:
+  - pattern: {grid: [3, 2], spacing: ["${width / 3}", "${depth / 2}"], origin: ["${width / 6}", "${depth / 4}", 0.6]}
+    item: {name: Desks, size: [3.4, 2.4, 1.2], count: "${people_per_cluster}"}
+heat_sources:
+  - pattern: {line: 4, spacing: "${depth / 4}", direction: [0, 1, 0], origin: ["${width / 2}", "${depth / 8}", "${height - 0.1}"]}
+    item: {name: Linear lights, kind: lights, size: ["${width - 2}", 0.2, 0.2], watts: "${round(width * depth * 7 / 4)}"}   # 7 W/m² LED
+  - pattern: {grid: [3, 2], spacing: ["${width / 3}", "${depth / 2}"], origin: ["${width / 6}", "${depth / 4}", 0.85]}
+    item: {name: PCs, kind: equipment, size: [2, 1, 0.2], watts: "${people_per_cluster * 60}"}   # 60 W per desk
+external_walls:
+  - {edge: 0, window_fraction: 0.4, solar_w: "${width * 150}"}

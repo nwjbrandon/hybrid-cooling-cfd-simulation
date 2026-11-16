@@ -1,0 +1,29 @@
+# yaml-language-server: $schema=room.schema.json
+# A variant built from the open-office template in a few lines. Invented for the demo.
+extends: templates/open-office.yaml
+id: office-level-7-east
+name: Office, Level 7 east wing
+description: >-
+  An 18 × 10 m open office from the open-office template, with nine desk clusters
+  of six and three ceiling fans down the middle. Shows `extends`, `vars`, patterns
+  and named scenarios.
+vars: {width: 18, depth: 10, diffuser_flow: 320, people_per_cluster: 6}
+obstacles:
+  - pattern: {grid: [3, 3], spacing: [6, 3.2], origin: [3, 1.8, 0.375]}
+    item: {name: Desk cluster, size: [2.4, 1.6, 0.75]}
+people:
+  - pattern: {grid: [3, 3], spacing: [6, 3.2], origin: [3, 1.8, 0.6]}
+    item: {name: Desks, size: [3.4, 2.6, 1.2], count: 6}
+heat_sources:
+  remove: [PCs 1-1, PCs 2-1, PCs 3-1, PCs 1-2, PCs 2-2, PCs 3-2]
+  add:
+    - pattern: {grid: [3, 3], spacing: [6, 3.2], origin: [3, 1.8, 0.85]}
+      item: {name: PCs, kind: equipment, size: [2, 1.4, 0.2], watts: 360}
+fans:
+  - pattern: {line: 3, spacing: 6, origin: [3, 5, 2.7]}
+    item: {name: Ceiling fan, diameter_m: 1.2, flow_m3_h: 6000, power_w: 30}
+scenarios:
+  no-fans: {fans_on: 0}
+  reduced-supply: {supply_flow_m3_h: 2800}
+  peak: {people: 70, outdoor_c: 35}
+  rearranged: {room: {obstacles: {remove: [Desk cluster 2-2]}, people: {remove: [Desks 2-2]}}}

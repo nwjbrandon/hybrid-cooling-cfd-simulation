@@ -5,6 +5,7 @@ description = "Room cooling CFD and thermal comfort demo"
 requires-python = ">=3.14"
 dependencies = [
     "fastapi>=0.162.5",
+    "matplotlib>=3.11.2",
     "numpy>=2.5.4",
     "pydantic>=2.14.3",
     "pythermalcomfort>=4.8.1",
@@ -15,6 +16,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "httpx2>=2.16.0",
+    "jsonschema>=4.26.0",
     "pytest>=9.2.0",
     "ruff>=0.17.4",
 ]

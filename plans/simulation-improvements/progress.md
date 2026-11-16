@@ -26,6 +26,15 @@ Record here any change to the plan made while building (what, why, which part wa
   has no browser harness); it opens each run at all six steps by link, plays **Solve**, and
   uploads and downloads a room.
 
+- 2026-11-17, PR 1b: the flow-balance and "opening on an internal wall" warnings wait for return
+  design flows (PR 3, C7) and openings (PR 8). "Object past the walls" applies to diffusers and
+  grilles only: zones of people, lights and equipment may cover an L-shaped room's bounding box,
+  since only their cells inside the room are used. The cell budget for the warning is 3 M cells.
+- 2026-11-17, PR 1b: the room schema describes files as written (expressions, patterns, list
+  operations, scenarios) and requires nothing at the top level; resolving validates fully.
+- 2026-11-17, PR 1b: `/api/rooms` includes each file's source text, so runs of library rooms save
+  `source.yaml` too.
+
 ## Research (2026-11-17)
 
 - [x] Sources the user gave, saved in `references/` (Medium saved by hand by the user)
@@ -140,7 +149,14 @@ All 14 decided on 2026-11-17: follow the recommendations.
     difference from where the loose convergence check stops), page replay of both fixtures and
     the new run through all six steps with **Solve** playback, YAML upload/download, positioned
     upload errors
-- [ ] PR 1b: templates, patterns, components, vars, named scenarios; CLI; live 3D preview
+- [x] PR 1b: templates, patterns, vars, named scenarios; CLI; live 3D preview (C79, C80, C82, C83 named scenarios, C84)
+  - Templates: open office, meeting room, classroom; `office-level-7-east` extends the open office;
+    `office-level-6` carries the first plan's scenarios (reduced-supply, no-fans, peak)
+  - Checked: 192 unit tests, lint, smoke test; page: scenario picker, editor (CodeMirror loaded,
+    live 3D and facts update, errors underlined and listed with line), **Run all scenarios** queued
+    and ran 4 office runs (default 22.4 °C, reduced-supply 25.9 °C / PMV −0.15, peak 23.5 °C,
+    no-fans max speed 0.8 m/s vs 2.9 m/s), a scenario run replays all six steps
+  - reduced-supply hit the 5,000-iteration cap without settling: to be fixed by PR 3 (C4)
 - [ ] PR 1c: 3D room editor with YAML round trip
 - [ ] PR 2: comfort fixes; CE lookup table
 - [ ] PR 3: solver fixes and convergence

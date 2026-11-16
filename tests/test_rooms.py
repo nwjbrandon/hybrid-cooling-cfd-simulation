@@ -96,3 +96,39 @@ def test_room_yaml_round_trips_and_is_readable(box_room):
     assert text.startswith("# yaml-language-server: $schema=room.schema.json")
     assert "centre: [1, 1.5, 2.5]" in text
     assert parse_room(text) == box_room
+
+
+def test_cli_check_resolve_and_render(tmp_path, capsys):
+    from simulation.rooms import main
+
+    path = ROOMS_DIR / "office-level-7-east.yaml"
+    assert main(["check", str(path)]) == 0
+    assert (
+        "scenarios: no-fans, reduced-supply, peak, rearranged"
+        in capsys.readouterr().out
+    )
+    assert main(["resolve", str(path)]) == 0
+    resolved = parse_room(capsys.readouterr().out)
+    assert len(resolved.supplies) == 12
+    image = tmp_path / "room.png"
+    assert main(["render", str(path), "-o", str(image)]) == 0
+    assert image.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+def test_cli_check_reports_positions(tmp_path, capsys):
+    from simulation.rooms import main
+
+    path = tmp_path / "bad.yaml"
+    path.write_text("id: x\nname: X\nheight_m: 1\n")
+    assert main(["check", str(path)]) == 1
+    assert "error: bad.yaml:3:1: " in capsys.readouterr().out
+
+
+def test_templates_resolve_and_stay_out_of_the_library():
+    from simulation.room_source import resolve_file
+
+    templates = sorted((ROOMS_DIR / "templates").glob("*.yaml"))
+    assert {t.stem for t in templates} >= {"open-office", "meeting-room", "classroom"}
+    for template in templates:
+        assert resolve_file(template).room.id.startswith("template-")
+    assert not any(r.id.startswith("template-") for r in list_rooms())

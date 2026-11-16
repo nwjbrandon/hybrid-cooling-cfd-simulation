@@ -11,25 +11,35 @@ import os
 import re
 import subprocess
 import time
+from dataclasses import dataclass
 from pathlib import Path
+
+import numpy as np
 
 from simulation.case.mesh_preview import write_mesh_preview
 from simulation.case.read_fields import (
     latest_time_dir,
     read_internal_field,
+    read_monitors,
     read_outlet_history,
+    read_patch_values,
+    read_surface_history,
 )
 from simulation.case.snapshots import ProbeReader, SnapshotWriter, write_history
-from simulation.case.steady_state import exhaust_c, is_settled
+from simulation.case.steady_state import Convergence, assess, exhaust_c
 from simulation.case.summarise_results import SolvedFields, summarise
 from simulation.case.write_case import (
+    AVERAGE_ITERATIONS,
+    HEAT_RAMP_ITERATIONS,
     KELVIN,
-    OUTLET_PATCH,
     SOLVER,
+    WALL_PATCHES,
     CasePlan,
     plan_case,
     write_cell_sets,
+    write_control,
     write_fields,
+    write_solution,
     write_system,
 )
 from simulation.runs import begin_stage, finish_stages, read_request, update_status
@@ -56,7 +66,9 @@ def run_simulation(run_dir: Path, cores: int) -> None:
     try:
         request = read_request(run_dir)
         begin_stage(run_dir, "Planning", state="running", progress=0)
-        plan = plan_case(case_dir, request.room, request.scenario, request.mesh)
+        plan = plan_case(
+            case_dir, request.room, request.scenario, request.mesh, request.turbulence
+        )
         cores = cores_for(len(plan.selection.fluid), cores)
         write_system(plan, cores)
         write_mesh_preview(plan, run_dir)
@@ -65,9 +77,9 @@ def run_simulation(run_dir: Path, cores: int) -> None:
         write_mesh_preview(plan, run_dir, patch_faces)
         write_fields(plan, patch_faces)
         begin_stage(run_dir, "Solving", progress=0.02)
-        reason = _solve(plan, cores, run_dir)
+        outcome = _solve(plan, cores, run_dir)
         begin_stage(run_dir, "Scoring comfort", progress=0.97)
-        _write_results(plan, run_dir, reason, cores, time.monotonic() - started)
+        _write_results(plan, run_dir, outcome, cores, time.monotonic() - started)
         finish_stages(
             run_dir, state="succeeded", stage="Done", progress=1.0, error=None
         )
@@ -87,12 +99,22 @@ def _mesh(plan: CasePlan) -> dict[str, int]:
     for patch, supply in zip(plan.supply_patches(), plan.room.supplies, strict=True):
         if not sizes.get(patch):
             raise ValueError(f"{supply.name} doesn't touch a wall, floor or ceiling")
-    if not sizes.get(OUTLET_PATCH):
-        raise ValueError("No return grille touches a wall, floor or ceiling")
+    for patch, grille in zip(plan.return_patches(), plan.room.returns, strict=True):
+        if not sizes.get(patch):
+            raise ValueError(f"{grille.name} doesn't touch a wall, floor or ceiling")
     return sizes
 
 
-def _solve(plan: CasePlan, cores: int, run_dir: Path) -> str:
+@dataclass
+class SolveOutcome:
+    """How the solve ended: why, its last convergence check, and averaging."""
+
+    reason: str = "max_iterations"
+    convergence: Convergence | None = None
+    average_from: int | None = None
+
+
+def _solve(plan: CasePlan, cores: int, run_dir: Path) -> SolveOutcome:
     case = plan.case_dir
     if cores > 1:
         _tool(case, "decomposePar", "-force")
@@ -101,7 +123,9 @@ def _solve(plan: CasePlan, cores: int, run_dir: Path) -> str:
         command = [SOLVER, "-case", str(case)]
     log_path = case / "log.solver"
     added = sum(zone.watts for zone in plan.selection.heat)
-    reason = "max_iterations"
+    outcome = SolveOutcome()
+    end_time = plan.max_iterations
+    relaxed = False
     probes = ProbeReader(case)
     snapshots = SnapshotWriter(plan, run_dir)
     with log_path.open("w") as log:
@@ -114,44 +138,114 @@ def _solve(plan: CasePlan, cores: int, run_dir: Path) -> str:
             update_status(
                 run_dir,
                 iteration=iteration,
-                progress=round(0.02 + 0.95 * iteration / plan.max_iterations, 3),
+                progress=round(0.02 + 0.95 * min(1, iteration / end_time), 3),
             )
+            if not relaxed and iteration >= HEAT_RAMP_ITERATIONS:
+                write_solution(plan, after_ramp=True)
+                relaxed = True
             history = read_outlet_history(case)
-            write_history(plan, run_dir, history)
-            if reason != "settled" and is_settled(history, plan.loads.supplies, added):
-                reason = "settled"
+            monitors = read_monitors(case)
+            write_history(plan, run_dir, history, monitors, outcome.average_from)
+            if outcome.reason != "max_iterations":
+                continue
+            if outcome.average_from is not None:
+                if iteration >= outcome.average_from + AVERAGE_ITERATIONS:
+                    outcome.reason = "averaged"
+                    _request_stop(case)
+                continue
+            check = assess(
+                history,
+                monitors,
+                read_surface_history(case, "supplyFlow"),
+                read_surface_history(case, "returnFlow"),
+                plan.loads.supplies,
+                added,
+            )
+            outcome.convergence = check
+            if check.decision == "settled":
+                outcome.reason = "settled"
                 _request_stop(case)
+            elif check.decision == "average":
+                outcome.average_from = iteration
+                end_time = max(end_time, iteration + AVERAGE_ITERATIONS + 10)
+                write_control(plan, average_from=iteration, end_time=end_time)
     for row in probes.read():
         snapshots.write(*row)
-    write_history(plan, run_dir, read_outlet_history(case))
+    monitors = read_monitors(case)
+    write_history(
+        plan, run_dir, read_outlet_history(case), monitors, outcome.average_from
+    )
     if process.returncode != 0:
         raise ToolError(f"{SOLVER} failed:\n{_tail(log_path)}")
     if cores > 1:
         _tool(case, "reconstructPar", "-latestTime")
-    return reason
+    return outcome
 
 
 def _write_results(
-    plan: CasePlan, run_dir: Path, reason: str, cores: int, seconds: float
+    plan: CasePlan, run_dir: Path, outcome: SolveOutcome, cores: int, seconds: float
 ) -> None:
-    time_dir = latest_time_dir(plan.case_dir)
+    case = plan.case_dir
+    time_dir = latest_time_dir(case)
     cells = len(plan.selection.fluid)
+    averaged = outcome.reason == "averaged" and (time_dir / "TMean").exists()
+    suffix = "Mean" if averaged else ""
     fields = SolvedFields(
-        air_c=read_internal_field(time_dir / "T", cells) - KELVIN,
-        velocity=read_internal_field(time_dir / "U", cells),
+        air_c=read_internal_field(time_dir / f"T{suffix}", cells) - KELVIN,
+        velocity=read_internal_field(time_dir / f"U{suffix}", cells),
     )
-    exhaust = exhaust_c(read_outlet_history(plan.case_dir))
+    history = read_outlet_history(case)
+    window = AVERAGE_ITERATIONS if averaged else 200
+    exhaust = exhaust_c(history, window)
     slices, summary = summarise(plan, fields, exhaust)
+    final = assess(
+        history,
+        read_monitors(case),
+        read_surface_history(case, "supplyFlow"),
+        read_surface_history(case, "returnFlow"),
+        plan.loads.supplies,
+        sum(zone.watts for zone in plan.selection.heat),
+        energy_window=window,
+    )
+    swing = outcome.convergence or final
     summary |= {
         "mesh": plan.preset,
         "iterations": int(float(time_dir.name)),
-        "settled": reason == "settled",
+        "settled": outcome.reason in ("settled", "averaged"),
         "cores": cores,
         "runtime_s": round(seconds),
+        "turbulence": plan.turbulence,
+        "convergence": {
+            **final.as_dict(),
+            "stopped": outcome.reason,
+            "averaged": averaged,
+            "average_from": outcome.average_from,
+            "oscillation_k": round(swing.oscillation_k, 3),
+            "oscillation_pct": round(swing.oscillation_pct, 1),
+            "unsteady": swing.unsteady,
+        },
+        "yplus": _yplus(time_dir),
     }
     with gzip.open(run_dir / "slices.json.gz", "wt") as file:
         json.dump(slices, file, separators=(",", ":"))
     (run_dir / "summary.json").write_text(json.dumps(summary, indent=2))
+
+
+def _yplus(time_dir: Path) -> dict | None:
+    """Return y+ on the walls at the end: 5th, 50th and 95th percentile."""
+    path = time_dir / "yPlus"
+    if not path.exists():
+        return None
+    values = read_patch_values(path, WALL_PATCHES)
+    values = values[values > 0]
+    if not len(values):
+        return None
+    p5, p50, p95 = np.percentile(values, [5, 50, 95])
+    return {
+        "p5": round(float(p5), 1),
+        "p50": round(float(p50), 1),
+        "p95": round(float(p95), 1),
+    }
 
 
 def cores_for(cells: int, available: int) -> int:

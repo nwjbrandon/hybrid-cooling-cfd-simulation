@@ -17,9 +17,12 @@ from numpy.typing import NDArray
 
 from simulation.case.slice_layers import SECTION, layer_cells, slice_layers, to_grid
 from simulation.case.steady_state import (
-    BAND_K,
+    ENERGY_TOLERANCE_PCT,
     KELVIN,
+    MASS_TOLERANCE_PCT,
+    MONITOR_BAND_K,
     WINDOW_ITERATIONS,
+    Monitors,
     energy_error_pct,
 )
 from simulation.case.write_case import CasePlan
@@ -121,8 +124,14 @@ class SnapshotWriter:
         (self.folder / INDEX_FILE).write_text(json.dumps(sorted(self.iterations)))
 
 
-def write_history(plan: CasePlan, run_dir: Path, history: NDArray[np.float64]) -> None:
-    """Write the outlet temperature and energy balance by iteration, for the chart."""
+def write_history(
+    plan: CasePlan,
+    run_dir: Path,
+    history: NDArray[np.float64],
+    monitors: Monitors | None = None,
+    average_from: int | None = None,
+) -> None:
+    """Write the outlet temperature, energy balance and monitors for the chart."""
     if not len(history):
         return
     step = max(1, len(history) // MAX_HISTORY_POINTS)
@@ -137,8 +146,19 @@ def write_history(plan: CasePlan, run_dir: Path, history: NDArray[np.float64]) -
             for t in outlet_c.tolist()
         ],
         "estimate_c": round(plan.zone.room_c, 2),
-        "band_k": BAND_K,
+        "band_k": MONITOR_BAND_K,
         "window": WINDOW_ITERATIONS,
+        "energy_tolerance_pct": ENERGY_TOLERANCE_PCT,
+        "mass_tolerance_pct": MASS_TOLERANCE_PCT,
         "max_iterations": plan.max_iterations,
+        "average_from": average_from,
     }
+    if monitors is not None and len(monitors.iterations):
+        step_m = max(1, len(monitors.iterations) // MAX_HISTORY_POINTS)
+        payload["monitors"] = {
+            "iterations": monitors.iterations[::step_m].astype(int).tolist(),
+            "temp_c": np.round(monitors.temperature_k[::step_m] - KELVIN, 3).T.tolist(),
+            "speed_m_s": np.round(monitors.speed_m_s[::step_m], 3).T.tolist(),
+            "points": [list(p) for p in plan.monitor_points_cached],
+        }
     (run_dir / HISTORY_FILE).write_text(json.dumps(payload))

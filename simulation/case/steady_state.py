@@ -1,9 +1,24 @@
-"""Decide when a steady run has settled, from its outlet temperature history.
+"""Decide when a steady run has converged, or should be averaged instead.
 
-Buoyant room flows rarely meet SIMPLE's residual targets: the plume wobbles a
-little forever. A run counts as settled once the outlet temperature stays in a
-narrow band and the heat the supply air removes matches the heat put in.
+Criteria [ChenSrebric02, Celik08], checked as the solver runs:
+
+1. at least 1,500 iterations, and 300 after the heat sources finish ramping;
+2. mass: supply and return flows within 0.1 %;
+3. energy: heat removed by the supply air within 1 % of the heat added;
+4. monitors steady: over the last 200 iterations the outlet temperature and
+   the occupied-zone point monitors move by under 0.05 K, and their speeds by
+   under 2 % (or 0.01 m/s, for nearly still air).
+
+Buoyant rooms often never meet 4: plumes wobble with no trend. When the
+monitors oscillate without drifting, the run averages the fields over 1,500
+more iterations instead [Ramponi12, Blocken15] and reports the oscillation
+amplitude (half the peak-to-peak swing). Above 0.3 K or 20 % of the local
+speed it is flagged as unsteady: a
+transient run would describe it better. Those two thresholds, and the 0.01 m/s
+floor, are our judgement, not published values.
 """
+
+from dataclasses import asdict, dataclass
 
 import numpy as np
 from numpy.typing import NDArray
@@ -13,9 +28,71 @@ from simulation.loads import SupplyLoad
 
 KELVIN = 273.15
 MIN_ITERATIONS = 1500
-WINDOW_ITERATIONS = 400
+RAMP_ITERATIONS = 300
+WINDOW_ITERATIONS = 200
+TREND_WINDOW_ITERATIONS = 1000
+MASS_ROWS = 20
+TREND_FLOOR_K = 0.1
+MASS_TOLERANCE_PCT = 0.1
+ENERGY_TOLERANCE_PCT = 1.0
+MONITOR_BAND_K = 0.05
+MONITOR_BAND_SPEED = 0.02
+MONITOR_SPEED_FLOOR_M_S = 0.01
+UNSTEADY_K = 0.3
+UNSTEADY_SPEED = 0.2
+AVERAGE_AFTER_ITERATIONS = 2000
+"""Earliest iteration at which an oscillating run switches to averaging."""
+
+# Kept for format-1 history files and the page's text about them.
 BAND_K = 0.5
-ENERGY_TOLERANCE_PCT = 3.0
+WINDOW_ITERATIONS_V1 = 400
+
+
+@dataclass(frozen=True)
+class Monitors:
+    """Occupied-zone point monitors: iterations, temperature (K) and speed per point."""
+
+    iterations: NDArray[np.float64]
+    temperature_k: NDArray[np.float64]
+    speed_m_s: NDArray[np.float64]
+
+    @classmethod
+    def empty(cls) -> Monitors:
+        """Return monitors with no rows yet."""
+        return cls(np.zeros(0), np.zeros((0, 0)), np.zeros((0, 0)))
+
+
+@dataclass(frozen=True)
+class Convergence:
+    """Where a run stands against each criterion, and what to do next."""
+
+    iteration: int
+    mass_pct: float | None
+    energy_pct: float | None
+    monitors_steady: bool
+    oscillation_k: float
+    oscillation_pct: float
+    trending: bool
+    decision: str
+    """`continue`, `settled`, or `average` (start averaging now)."""
+
+    @property
+    def unsteady(self) -> bool:
+        """Return whether the swing is too big for a steady answer."""
+        return (
+            self.oscillation_k > UNSTEADY_K
+            or self.oscillation_pct > 100 * UNSTEADY_SPEED
+        )
+
+    def as_dict(self) -> dict:
+        """Return the criteria for `summary.json`."""
+        values = asdict(self)
+        values["unsteady"] = self.unsteady
+        return {
+            k: round(v, 4) if isinstance(v, float) else v
+            for k, v in values.items()
+            if k != "decision"
+        }
 
 
 def exhaust_c(history: NDArray[np.float64], window: int = WINDOW_ITERATIONS) -> float:
@@ -42,14 +119,108 @@ def energy_error_pct(
     return 100 * (removed - added_w) / added_w if added_w else 0.0
 
 
-def is_settled(
-    history: NDArray[np.float64], supplies: list[SupplyLoad], added_w: float
-) -> bool:
-    """Return whether the outlet temperature is steady and the heat balances."""
-    if not len(history) or history[-1, 0] < MIN_ITERATIONS:
-        return False
-    recent = history[history[:, 0] > history[-1, 0] - WINDOW_ITERATIONS, 1]
-    if np.ptp(recent) > BAND_K:
-        return False
-    error = energy_error_pct(exhaust_c(history), supplies, added_w)
-    return abs(error) <= ENERGY_TOLERANCE_PCT
+def mass_error_pct(
+    supply: NDArray[np.float64], returns: NDArray[np.float64]
+) -> float | None:
+    """Return the latest mismatch of return against supply flow, as a percentage.
+
+    `supply` and `returns` are (iteration, summed phi) rows; supply phi is
+    negative (into the room), return phi positive.
+    """
+    if not len(supply) or not len(returns):
+        return None
+    inflow = -float(supply[-MASS_ROWS:, 1].mean())
+    outflow = float(returns[-MASS_ROWS:, 1].mean())
+    return 100 * (outflow - inflow) / inflow if inflow else None
+
+
+def assess(
+    history: NDArray[np.float64],
+    monitors: Monitors,
+    supply_flow: NDArray[np.float64],
+    return_flow: NDArray[np.float64],
+    supplies: list[SupplyLoad],
+    added_w: float,
+    energy_window: int = WINDOW_ITERATIONS,
+) -> Convergence:
+    """Return the run's convergence and whether to stop, average or carry on.
+
+    `energy_window` is how many iterations the exhaust temperature is averaged
+    over for the energy check: the averaging window for an averaged run.
+    """
+    if not len(history):
+        return Convergence(0, None, None, False, 0.0, 0.0, False, "continue")
+    iteration = int(history[-1, 0])
+    energy = energy_error_pct(exhaust_c(history, energy_window), supplies, added_w)
+    mass = mass_error_pct(supply_flow, return_flow)
+    swing_k, swing_pct, steady = _monitor_swing(history, monitors, WINDOW_ITERATIONS)
+    trending = _trending(history, monitors)
+    enough = iteration >= max(MIN_ITERATIONS, RAMP_ITERATIONS + 300)
+    balanced = abs(energy) <= ENERGY_TOLERANCE_PCT and (
+        mass is None or abs(mass) <= MASS_TOLERANCE_PCT
+    )
+    decision = "continue"
+    if enough and balanced and steady:
+        decision = "settled"
+    elif iteration >= AVERAGE_AFTER_ITERATIONS and not steady and not trending:
+        decision = "average"
+    return Convergence(
+        iteration, mass, energy, steady, swing_k, swing_pct, trending, decision
+    )
+
+
+def _window(iterations: NDArray[np.float64], last: float, size: int) -> NDArray:
+    return iterations > last - size
+
+
+def _monitor_swing(
+    history: NDArray[np.float64], monitors: Monitors, size: int
+) -> tuple[float, float, bool]:
+    """Return the largest amplitude in K and in % of speed, and whether both are small.
+
+    Amplitude is half the peak-to-peak swing over the window; steady means the
+    whole swing is under 0.05 K and 2 % of speed (or 0.01 m/s).
+    """
+    last = history[-1, 0]
+    outlet = history[_window(history[:, 0], last, size), 1]
+    swing_k = float(np.ptp(outlet)) if len(outlet) else 0.0
+    swing_pct = 0.0
+    steady_speed = True
+    if len(monitors.iterations):
+        recent = _window(monitors.iterations, monitors.iterations[-1], size)
+        if recent.sum() >= 2:
+            temps = monitors.temperature_k[recent]
+            speeds = monitors.speed_m_s[recent]
+            swing_k = max(swing_k, float(np.ptp(temps, axis=0).max()))
+            spread = np.ptp(speeds, axis=0)
+            scale = np.maximum(speeds.mean(axis=0), 1e-6)
+            swing_pct = float(100 * (spread / scale).max())
+            allowed = np.maximum(MONITOR_BAND_SPEED * scale, MONITOR_SPEED_FLOOR_M_S)
+            steady_speed = bool((spread <= allowed).all())
+    steady = swing_k <= MONITOR_BAND_K and steady_speed
+    return swing_k / 2, swing_pct / 2, steady
+
+
+def _trending(history: NDArray[np.float64], monitors: Monitors) -> bool:
+    """Return whether the room is still warming or cooling rather than wobbling.
+
+    Looks at the outlet and the mean of the point monitors (single points wander
+    slowly in plumes, which is oscillation, not drift). Drifting: over the last
+    1,000 iterations, the means of the two halves differ by more than a quarter
+    of the swing and more than 0.1 K.
+    """
+    last = history[-1, 0]
+    series = [(history[:, 0], history[:, 1])]
+    if len(monitors.iterations):
+        series.append((monitors.iterations, monitors.temperature_k.mean(axis=1)))
+    for iterations, values in series:
+        recent = _window(iterations, last, TREND_WINDOW_ITERATIONS)
+        span = iterations[recent]
+        if recent.sum() < 20 or span[0] > last - 0.9 * TREND_WINDOW_ITERATIONS:
+            return True
+        y = values[recent]
+        half = len(y) // 2
+        shift = abs(y[half:].mean() - y[:half].mean())
+        if shift > max(0.25 * np.ptp(y), TREND_FLOOR_K):
+            return True
+    return False

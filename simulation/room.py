@@ -47,7 +47,16 @@ class Supply(Placed):
 
 
 class Return(Placed):
-    """A return or exhaust grille; air leaves the room here."""
+    """A return or exhaust grille; air leaves the room here.
+
+    With several grilles, each takes a design share of the supply (its
+    `flow_m3_h`, or its face area when that's not given), except the one with
+    the largest share, which is left free as the pressure reference.
+    """
+
+    flow_m3_h: float | None = Field(
+        default=None, gt=0, description="Design flow; shares the supply with the others"
+    )
 
 
 class Fan(Placed):

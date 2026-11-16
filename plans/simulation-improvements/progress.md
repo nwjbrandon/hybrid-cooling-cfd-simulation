@@ -52,6 +52,20 @@ Record here any change to the plan made while building (what, why, which part wa
   limit; it is set in room files, not yet on the page form. The ISO dynamic-clothing sensitivity
   case (06, fix 8) is not built: ASHRAE needs no change below 1.2 met.
 
+- 2026-11-17, PR 3: in v2512 `surfaceFieldValue` with `names` needs at least one literal name; a
+  list of only regexes falls back to requiring `name`. Patches are listed by name.
+- 2026-11-17, PR 3: the "monitors steady" test (0.05 K over 200 iterations) is almost never met in
+  buoyant rooms, so most runs take the averaging path. The trend test that decides when to start
+  averaging uses the outlet and the **mean** of the point monitors (single points in plumes wander
+  slowly), comparing the two halves of the last 1,000 iterations (shift above a quarter of the
+  swing and 0.1 K = still drifting). Averaging starts no earlier than iteration 2,000. Amplitude is
+  half the peak-to-peak swing. Thresholds are our judgement, as the part said.
+- 2026-11-17, PR 3: return design flows default to shares of the supply by grille face area
+  (`Return.flow_m3_h` overrides); the largest share is the pressure reference. Backflow per return
+  patch is not logged yet.
+- 2026-11-17, PR 3: run format version 3 (per-return patches, monitors in `history.json`,
+  `convergence` and `yplus` in the summary).
+
 ## Research (2026-11-17)
 
 - [x] Sources the user gave, saved in `references/` (Medium saved by hand by the user)
@@ -131,8 +145,10 @@ To verify for aircraft:
 - [ ] ISO 7726 Table C.1 angle-factor constants (recalled in the review)
 - [ ] ASHRAE Fundamentals ch. 18 heat gains per person and radiant fractions
 - [ ] `externalWallHeatFluxTemperature` with `kappaMethod lookup` in `buoyantBoussinesqSimpleFoam` (spike)
-- [ ] `buoyancyTurbSource` works with `RNGkEpsilon` in v2512
-- [ ] `relaxationFactors` as Function1 of iteration in v2512
+- [x] `buoyancyTurbSource` works with `RNGkEpsilon` in v2512: `selectionMode all; rho rhok;` in
+  `buoyantBoussinesqSimpleFoam` ("Applying buoyancyTurbSource to: epsilon and k"), checked 2026-11-17
+- [x] `relaxationFactors` as Function1 of iteration in v2512: not used; `fvSolution` is rewritten
+  after the ramp instead (`runTimeModifiable`), as the part allowed
 - [ ] `hpc7g` availability in ap-southeast-1
 - [ ] Measured centreline speed of the actual bladeless fan (hot-wire traverse)
 - [ ] Measured data from a real room for calibration (none yet)
@@ -183,7 +199,7 @@ All 14 decided on 2026-11-17: follow the recommendations.
     duplicate id refused on save, saved under a new id, then a coarse CFD run of the edited room
     succeeded (3 fans, L footprint: occupied 23.2 °C, max 2.3 m/s)
 - [x] PR 2: comfort fixes; CE lookup table (C29, C30, C31, C32, C33, C34, C35, C36, C66)
-  - Checked: 225 unit tests (adjusted PMV equals `pmv_ppd_ashrae` within 0.01 on solved cells;
+  - Checked: 223 unit tests (adjusted PMV equals `pmv_ppd_ashrae` within 0.01 on solved cells;
     table within 0.02 K of direct above 0.15 m/s), lint, smoke test; office coarse run: lowest
     valid PMV at 1.2 m −1.70 ISO / −1.79 ASHRAE (was −3.5 / −3.2; study −0.99), out-of-range
     share 1.6 % ISO and 0.2 % ASHRAE in the occupied zone, 196 cells with the cooling effect

@@ -196,3 +196,31 @@ def _unit(vector: Vec3) -> Vec3:
     if length == 0:
         raise ValueError("fan direction can't be zero")
     return (vector[0] / length, vector[1] / length, vector[2] / length)
+
+
+def return_flows(room: Room, supply_m3_s: float) -> list[float | None]:
+    """Return each grille's design flow, or None for the pressure reference.
+
+    Flows share the total supply in proportion to each grille's `flow_m3_h`, or
+    its face area if any grille has no `flow_m3_h`; the grille with the largest
+    share is the reference and takes whatever the others don't. A room with one
+    grille has only the reference.
+    """
+    returns = room.returns
+    if len(returns) == 1:
+        return [None]
+    if all(r.flow_m3_h for r in returns):
+        weights = [float(r.flow_m3_h or 0) for r in returns]
+    else:
+        weights = [_face_area(r.size) for r in returns]
+    total = sum(weights) or 1.0
+    reference = max(range(len(returns)), key=lambda i: weights[i])
+    return [
+        None if i == reference else supply_m3_s * w / total
+        for i, w in enumerate(weights)
+    ]
+
+
+def _face_area(size: Vec3) -> float:
+    sides = sorted(size, reverse=True)
+    return max(sides[0] * sides[1], 1e-6)

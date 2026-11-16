@@ -24,9 +24,11 @@ from simulation.rooms import room_yaml
 RUNS_DIR = Path(__file__).resolve().parent.parent / "runs"
 
 FORMAT_FILE = "format.json"
-FORMAT_VERSION = 2
+FORMAT_VERSION = 3
 """Version 2: PMV slices are null outside each model's range; the summary has
-`comfort`, ISO categories and out-of-range shares. Version 1 files read as is."""
+`comfort`, ISO categories and out-of-range shares. Version 3: one patch per
+return grille; `history.json` has point monitors and the averaging start; the
+summary has `convergence` and `yplus`. Older files read as they are."""
 # Bump when a run file's shape changes, and add a reader for the old shape.
 
 RunState = Literal["queued", "running", "succeeded", "failed", "stopped"]
@@ -39,6 +41,10 @@ class RunRequest(BaseModel):
     room: Room
     scenario: Scenario
     mesh: MeshPreset = "coarse"
+    turbulence: Literal["rng", "realizable"] = Field(
+        default="rng",
+        description="RNG k-epsilon, or realizable k-epsilon for comparison",
+    )
     scenario_name: str | None = Field(
         default=None, description="The named scenario in the room file, if any"
     )

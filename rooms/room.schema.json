@@ -609,7 +609,7 @@
       "type": "object"
     },
     "Return": {
-      "description": "A return or exhaust grille; air leaves the room here.",
+      "description": "A return or exhaust grille; air leaves the room here.\n\nWith several grilles, each takes a design share of the supply (its\n`flow_m3_h`, or its face area when that's not given), except the one with\nthe largest share, which is left free as the pressure reference.",
       "properties": {
         "name": {
           "title": "Name",
@@ -697,6 +697,28 @@
           ],
           "title": "Size",
           "type": "array"
+        },
+        "flow_m3_h": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Design flow; shares the supply with the others",
+          "title": "Flow M3 H"
         }
       },
       "required": [

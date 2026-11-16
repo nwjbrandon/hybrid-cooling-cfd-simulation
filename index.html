@@ -831,14 +831,16 @@ function stepInfo(key) {
   if (key === "mesh") {
     if (!m?.patches) return "<p>Waiting for the mesh: <code>setsToZones</code>, <code>subsetMesh</code>, <code>topoSet</code> and <code>createPatch</code> are running.</p>";
     const p = m.patches;
-    const openings = Object.entries(p).filter(([k]) => k.startsWith("supply") || k === "outlet").map(([k, v]) => `${k.replace("supply_", "supply ")}: ${v} faces`).join(" · ");
+    const openings = Object.entries(p).filter(([k]) => k.startsWith("supply") || k.startsWith("return") || k === "outlet").map(([k, v]) => `${k.replace("supply_", "supply ").replace("return_", "return ")}: ${v} faces`).join(" · ");
     return `<p><b>The mesh and its openings.</b> <code>subsetMesh</code> keeps the air cells; faces next to removed cells become walls. <code>topoSet</code> and <code>createPatch</code> turn the wall, floor and ceiling faces under each diffuser and grille into openings: ${openings}. Walls: ${(p.floor || 0) + (p.ceiling || 0) + (p.walls || 0)} faces.</p>`;
   }
   if (key === "solve") {
     const h = state.history, it = state.snapshot?.iteration;
     const last = h ? h.iterations.length - 1 : -1;
     const balance = h && last >= 0 ? `Outlet air ${fmt(h.outlet_c[last])} °C against ${fmt(h.estimate_c)} °C estimated; heat balance ${fmt(h.energy_error_pct[last], 1)}%.` : "";
-    return `<p><b>The solver.</b> Each SIMPLE iteration updates pressure, velocity, temperature and turbulence in every cell; heat sources ramp up over the first 300. ${it ? `Showing iteration ${it} of up to ${m?.max_iterations ?? "?"}.` : ""} ${balance} The run stops once the outlet temperature stays within ${h?.band_k ?? 0.5} K for ${h?.window ?? 400} iterations and the heat balances within 3%.</p>`;
+    return `<p><b>The solver.</b> Each iteration updates pressure, velocity, temperature and turbulence in every cell; heat sources ramp up over the first 300. ${it ? `Showing iteration ${it} of up to ${m?.max_iterations ?? "?"}.` : ""} ${balance} ${h && h.energy_tolerance_pct !== undefined
+      ? `SIMPLEC with relaxation raised after the ramp, and buoyancy production of turbulence. The run settles when the heat balances within ${h.energy_tolerance_pct}%, supply and return flows within ${h.mass_tolerance_pct}%, and the outlet and the ${h.monitors ? h.monitors.points.length : ""} grey point monitors at seated head height move under ${h.band_k} K for ${h.window} iterations. If they keep oscillating without drifting, it averages the fields over 1,500 more iterations instead${h.average_from ? ` (shaded, from iteration ${h.average_from})` : ""}.`
+      : `The run stops once the outlet temperature stays within ${h?.band_k ?? 0.5} K for ${h?.window ?? 400} iterations and the heat balances within 3%.`}</p>`;
   }
   return state.slices ? `<p><b>Comfort on the final result.</b> PMV is scored by ISO 7730 and by ASHRAE 55-2023 (with the cooling effect of moving air) in every slice cell, with the room's mean radiant temperature. Cells outside a model's range are hatched ▨, not scored. Pick a field and height below.</p>` : "<p>Waiting for the solver to finish.</p>";
 }
@@ -887,12 +889,24 @@ function drawChart() {
   const ink = style.getPropertyValue("--ink").trim(), muted = style.getPropertyValue("--muted").trim(), accent = style.getPropertyValue("--accent").trim(), line = style.getPropertyValue("--line").trim();
   const left = 44, right = 12, top = 18, bottom = 24;
   const xs = h.iterations, ys = h.outlet_c;
-  const xMax = Math.max(xs[xs.length - 1], 1);
-  const lo = Math.min(...ys, h.estimate_c) - 0.5, hi = Math.max(...ys, h.estimate_c) + 0.5;
+  const mon = h.monitors;
+  const xMax = Math.max(xs[xs.length - 1], mon ? mon.iterations[mon.iterations.length - 1] : 0, 1);
+  const monValues = mon ? mon.temp_c.flat() : [];
+  const lo = Math.min(...ys, h.estimate_c, ...monValues) - 0.5, hi = Math.max(...ys, h.estimate_c, ...monValues) + 0.5;
   const X = (x) => left + (x / xMax) * (width - left - right), Y = (y) => top + (1 - (y - lo) / (hi - lo)) * (height - top - bottom);
   ctx.strokeStyle = line; ctx.lineWidth = 1; ctx.font = "11px system-ui"; ctx.fillStyle = muted;
   for (let k = 0; k <= 4; k++) { const v = lo + ((hi - lo) * k) / 4; ctx.beginPath(); ctx.moveTo(left, Y(v)); ctx.lineTo(width - right, Y(v)); ctx.stroke(); ctx.fillText(`${v.toFixed(1)}°`, 4, Y(v) + 4); }
-  ctx.fillText("Outlet air temperature by iteration", left, 12);
+  if (h.average_from) {
+    ctx.fillStyle = accent; ctx.globalAlpha = 0.08;
+    ctx.fillRect(X(h.average_from), top, X(xMax) - X(h.average_from), height - top - bottom);
+    ctx.globalAlpha = 1; ctx.fillStyle = muted;
+  }
+  if (mon) {
+    ctx.strokeStyle = muted; ctx.globalAlpha = 0.35; ctx.lineWidth = 0.8;
+    mon.temp_c.forEach((series) => { ctx.beginPath(); series.forEach((v, i) => (i ? ctx.lineTo(X(mon.iterations[i]), Y(v)) : ctx.moveTo(X(mon.iterations[i]), Y(v)))); ctx.stroke(); });
+    ctx.globalAlpha = 1;
+  }
+  ctx.fillText(mon ? "Outlet air (blue) and point monitors at seated head height (grey) by iteration" : "Outlet air temperature by iteration", left, 12);
   ctx.fillText(`${xMax}`, width - right - 28, height - 6);
   ctx.setLineDash([5, 4]); ctx.strokeStyle = muted; ctx.beginPath(); ctx.moveTo(left, Y(h.estimate_c)); ctx.lineTo(width - right, Y(h.estimate_c)); ctx.stroke(); ctx.setLineDash([]);
   ctx.fillText(`estimate ${h.estimate_c.toFixed(1)} °C`, width - right - 110, Y(h.estimate_c) - 4);
@@ -950,8 +964,14 @@ function renderCards() {
   $("cards").innerHTML = cards.map(([k, v, sub]) => `<div class="card"><span>${k}</span><b>${v}</b><span>${sub}</span></div>`).join("");
   const energyOk = Math.abs(s.energy.error_pct) <= 5;
   $("chips").innerHTML = [
-    `<span class="chip ${s.settled ? "ok" : "warn"}">${s.settled ? "Settled" : "Hit the iteration limit"} after ${s.iterations} iterations</span>`,
-    `<span class="chip ${energyOk ? "ok" : "warn"}">Energy balance ${s.energy.error_pct > 0 ? "+" : ""}${s.energy.error_pct}% (${kw(s.energy.removed_w)} removed, ${kw(s.energy.added_w)} added)</span>`,
+    s.convergence
+      ? (s.convergence.averaged
+        ? `<span class="chip ${s.convergence.unsteady ? "warn" : "ok"}" title="The monitors oscillated without drifting, so the fields were averaged">Averaged over iterations ${s.convergence.average_from}–${s.iterations}${s.convergence.unsteady ? ` · unsteady (±${fmt(s.convergence.oscillation_k, 2)} K): a transient run would describe it better` : ""}</span>`
+        : `<span class="chip ${s.settled ? "ok" : "warn"}">${s.settled ? "Converged" : "Hit the iteration limit"} after ${s.iterations} iterations</span>`)
+      : `<span class="chip ${s.settled ? "ok" : "warn"}">${s.settled ? "Settled" : "Hit the iteration limit"} after ${s.iterations} iterations</span>`,
+    s.convergence && s.convergence.mass_pct !== null ? `<span class="chip ${Math.abs(s.convergence.mass_pct) <= 0.1 ? "ok" : "warn"}">Mass balance ${fmt(s.convergence.mass_pct, 2)}%</span>` : "",
+    s.yplus ? `<span class="chip" title="Wall functions assume y+ above about 30; below that is the buffer layer">Wall y+ ${fmt(s.yplus.p5, 0)}–${fmt(s.yplus.p95, 0)} (median ${fmt(s.yplus.p50, 0)})</span>` : "",
+    `<span class="chip ${(s.convergence ? Math.abs(s.energy.error_pct) <= 1 : energyOk) ? "ok" : "warn"}">Energy balance ${s.energy.error_pct > 0 ? "+" : ""}${s.energy.error_pct}% (${kw(s.energy.removed_w)} removed, ${kw(s.energy.added_w)} added)</span>`,
     `<span class="chip">Exhaust ${fmt(s.exhaust_c)} °C · radiant ${fmt(s.radiant_c)} °C</span>`,
     `<span class="chip">${s.occupied.pct_above_target}% of occupied zone above 26 °C</span>`,
     s.comfort ? `<span class="chip">${fmt(s.comfort.clo, 1)} clo · ${fmt(s.comfort.met, 1)} met · ${fmt(s.comfort.rh_pct, 0)}% RH${s.comfort.fans_controlled ? "" : " · fans not occupant-controlled"}</span>` : "",

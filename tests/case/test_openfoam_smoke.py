@@ -1,3 +1,4 @@
+import json
 import shutil
 
 import pytest
@@ -53,8 +54,13 @@ def test_sealed_box_balances_heat(tmp_path):
     assert read_status(folder).state == "succeeded", read_status(folder).error
     summary = read_summary(folder)
     # 500 W into 0.05 m³/s of air warms it by 500 / (1.2 x 1006 x 0.05) ≈ 8.3 K.
-    assert summary["exhaust_c"] == pytest.approx(15 + 8.28, abs=0.25)
-    assert abs(summary["energy"]["error_pct"]) <= 3
+    assert summary["exhaust_c"] == pytest.approx(15 + 8.28, abs=0.1)
+    assert abs(summary["energy"]["error_pct"]) <= 1
+    convergence = summary["convergence"]
+    assert summary["settled"], convergence
+    assert abs(convergence["mass_pct"]) <= 0.1
+    assert summary["yplus"]["p50"] > 0
     assert (folder / "mesh.json.gz").exists()
-    assert (folder / "history.json").exists()
+    history = json.loads((folder / "history.json").read_text())
+    assert len(history["monitors"]["temp_c"]) >= 4
     assert list((folder / "snapshots").glob("*.json.gz"))

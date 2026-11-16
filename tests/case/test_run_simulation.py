@@ -67,7 +67,7 @@ def test_failure_is_recorded_in_status(tmp_path, box_room, monkeypatch):
     assert final.error == "no mesh"
 
 
-def test_missing_outlet_patch_is_reported(tmp_path, box_room, monkeypatch):
+def test_missing_return_patch_is_reported(tmp_path, box_room, monkeypatch):
     from simulation.case.write_case import plan_case
 
     plan = plan_case(tmp_path, box_room, box_room.default_scenario(), "coarse")
@@ -76,5 +76,5 @@ def test_missing_outlet_patch_is_reported(tmp_path, box_room, monkeypatch):
     boundary = tmp_path / "constant/polyMesh/boundary"
     boundary.parent.mkdir(parents=True)
     boundary.write_text(BOUNDARY)
-    with pytest.raises(ValueError, match="No return grille"):
+    with pytest.raises(ValueError, match=r"Return doesn.t touch a wall"):
         module._mesh(plan)

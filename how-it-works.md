@@ -144,10 +144,15 @@ for buoyancy, where density falls in proportion to temperature (the Boussinesq a
 - **Energy:** temperature is carried by the flow, spread by turbulent mixing, and raised by heat
   sources.
 - **Turbulence:** the RNG k-ε model, which suits mixed natural and forced convection indoors, with
-  wall functions at surfaces.
+  wall functions at surfaces. OpenFOAM's k-ε models leave out the turbulence that buoyancy
+  produces or damps; the RNG model evaluated against room measurements included it [Zhang et
+  al. 2007], so the case adds it back with `buoyancyTurbSource`. Realizable k-ε is an option
+  (`turbulence: realizable` in a run request) for comparison.
 
-SIMPLE iterations update pressure, velocity, temperature and turbulence in turn until they stop
-changing.
+SIMPLEC iterations update pressure, velocity, temperature and turbulence in turn until they stop
+changing. Relaxation is low while the heat sources ramp up (pressure 0.3, velocity 0.3) and rises
+after 300 iterations (pressure 0.7, velocity 0.5, with the momentum predictor on): heavy
+relaxation throughout can make a run look converged when it isn't [Chen and Srebric 2002].
 
 ### The mesh
 
@@ -164,7 +169,8 @@ tools turn that into the mesh:
    that were next to removed cells become walls, so an L-shaped room or a table is cut out of the
    grid in steps of one cell.
 4. `topoSet` picks the wall, floor and ceiling faces inside each diffuser's and grille's
-   rectangle, and `createPatch` makes them inlet and outlet patches.
+   rectangle, and `createPatch` makes them inlet patches (`supply_<n>`) and outlet patches
+   (`return_<n>`), one per diffuser and grille.
 
 The grid's steps mean a slanted wall becomes a staircase, and anything smaller than a cell is
 represented by one cell.
@@ -177,7 +183,8 @@ represented by one cell.
 | Radial ceiling diffuser | `cylindricalInletVelocity`: downward speed `Q / A` so the flow is exact, and 2.5 times that outward, so air spreads along the ceiling |
 | Straight supply | `flowRateInletVelocity`: the flow normal to the face |
 | Supply temperature | Fixed at the scenario's supply temperature |
-| Returns | Fixed pressure; air leaves at whatever temperature reaches them |
+| Returns | One patch per grille. With several, each takes a design share of the supply (`flow_m3_h`, or its face area) as `flowRateOutletVelocity`, and the largest stays at fixed pressure as the reference, so the ducts, not buoyancy, decide the split. Air leaves at whatever temperature reaches it |
+| Supply turbulence | 5% intensity; mixing length 0.1 of the opening's hydraulic diameter (6 cm for a 600 mm square face) |
 | People, lights, equipment, fan motors | Heat sources spread over the cells of their box: `Q / (ρ · cp)` K·m³/s |
 | External walls | A heat source in the layer of cells along the wall, sized from the heat balance's room temperature (below) |
 | Fans | The velocity in the fan's disc of cells is held at the speed that carries its rated flow: `Q / A_disc`, in its direction |
@@ -193,16 +200,28 @@ Two of these are simplifications chosen for stability:
 ### Settling
 
 Buoyant room flows rarely reach SIMPLE's residual targets: warm plumes wobble a little forever.
-So the run watches the flow-weighted outlet temperature every 10 iterations, and stops once,
-after at least 1,500 iterations:
+So the run watches what matters, every 10 iterations [Chen and Srebric 2002]:
 
-- the outlet temperature has stayed within 0.5 K over the last 400 iterations; and
-- the heat the supply removes, `ρ · cp · Q · (T_exhaust - T_supply)`, matches the heat put in
-  within 3%.
+- **energy:** the heat the supply removes, `ρ · cp · Q · (T_exhaust - T_supply)`, matches the
+  heat put in within 1%;
+- **mass:** the return flow matches the supply within 0.1%;
+- **monitors:** the flow-weighted exhaust temperature and nine point monitors at seated head
+  height (1.1 m) move by under 0.05 K, and their speeds by under 2% (or 0.01 m/s), over the last
+  200 iterations.
 
-Otherwise it stops at 5,000 (coarse), 6,000 (medium) or 8,000 (fine) iterations and reports that
-it hit the limit. The results are then the last iteration's fields, a snapshot of a slowly moving
-flow.
+A run that meets all three after at least 1,500 iterations has converged. Most rooms never meet
+the third: plumes over people and lights keep oscillating. When the room's mean temperature has
+stopped drifting (the two halves of the last 1,000 iterations agree within a quarter of the swing
+and 0.1 K) but the monitors still oscillate, the run averages the temperature and velocity fields
+over 1,500 more iterations and reports those means, with the oscillation's amplitude [Ramponi and
+Blocken 2012]. An amplitude above 0.3 K or 20% of the local speed is flagged as unsteady: a
+transient run would describe that room better. (Those two thresholds are our judgement, not
+published values.)
+
+A run that does neither stops at 5,000 (coarse), 6,000 (medium) or 8,000 (fine) iterations and
+reports that it hit the limit. The summary records each criterion, the y+ of the wall faces (5th,
+50th and 95th percentiles: wall functions assume y+ above about 30), and whether the result is
+averaged.
 
 Every `max(50, iterations ÷ 40)` iterations, an OpenFOAM `probes` function records the
 temperature and velocity at the centre of every air cell in the viewer's slices. The run turns
@@ -210,8 +229,8 @@ each record into a snapshot, which is how the page plays the solve back. Probing
 cells keeps this small: about 6,000 cells for the office on the coarse mesh.
 
 Two things keep the first iterations stable while warm plumes start moving still air: low
-under-relaxation (pressure 0.3, velocity 0.3, temperature 0.5), and heat sources that ramp from
-zero to full over the first 300 iterations. Without the ramp, 12 kW of consoles in a thin layer of
+under-relaxation for the first 300 iterations, and heat sources that ramp from zero to full over
+those 300 iterations. Without the ramp, 12 kW of consoles in a thin layer of
 cells diverged within 25 iterations.
 
 The run is split across MPI ranks, at most one per 2,000 cells: below that, ranks spend more time
@@ -241,25 +260,30 @@ correctly; a bigger error means it stopped before the temperature field had sett
 ### Validation
 
 Every library room on the coarse mesh, and the office on the medium mesh, with the default
-scenario. Measured on 2026-11-12 on an Apple M-series laptop with 8 cores for Docker. The laptop
-was busy with other work at the time (load average 10 to 50), so times are upper bounds; the
-office ran in 54 s on 8 cores when it was idle.
+scenario. Measured on 2026-11-17 on an Apple M-series laptop with 10 cores for Docker, one run at a
+time; the laptop was also running other work, so times are upper bounds.
 
-| Room | Air cells | Ranks | Iterations | Time | Exhaust | Estimate | Energy balance | Settled |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Meeting room | 4,440 | 1 | 1,962 | 16 s | 22.8 °C | 23.0 °C | -2.7% | yes |
-| Office, Level 6 Room 1 | 17,832 | 3 | 4,299 | 2.4 min | 22.1 °C | 22.3 °C | -3.0% | yes |
-| L-shaped lounge | 22,528 | 4 | 2,819 | 2.3 min | 21.9 °C | 22.1 °C | -2.8% | yes |
-| Control room | 36,768 | 7 | 4,065 | 1.9 min | 21.4 °C | 21.5 °C | -2.2% | yes |
-| Gate holdroom | 129,264 | 8 | 3,134 | 6.4 min | 21.7 °C | 21.9 °C | -3.0% | yes |
-| Office, medium mesh | 83,840 | 8 | 6,000 | 7.0 min | 22.1 °C | 22.3 °C | -3.4% | no |
+| Room | Air cells | Ranks | Iterations | Time | Exhaust | Estimate | Energy balance | Mass balance | Result |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Meeting room | 4,440 | 2 | 4,612 | 36 s | 22.9 °C | 23.0 °C | -1.1% | -0.006% | averaged (±0.29 K) |
+| Office, Level 6 Room 1 | 17,832 | 8 | 3,573 | 1.7 min | 22.1 °C | 22.3 °C | -2.6% | 0.000% | averaged (±0.34 K) |
+| L-shaped lounge | 22,528 | 10 | 3,521 | 3.7 min | 21.7 °C | 22.1 °C | -5.2% | -0.008% | averaged (±3.26 K) |
+| Control room | 36,768 | 10 | 3,556 | 5.7 min | 21.3 °C | 21.5 °C | -2.8% | -0.001% | averaged (±1.85 K) |
+| Gate holdroom | 129,264 | 10 | 3,757 | 14.3 min | 21.8 °C | 21.9 °C | -1.2% | -0.002% | averaged (±0.75 K) |
+| Office, Level 7 east wing | 32,940 | 10 | 3,887 | 5.8 min | 24.3 °C | 24.3 °C | -0.7% | +0.007% | averaged (±1.78 K) |
+| Office, medium mesh | 83,840 | 10 | 4,334 | 12.9 min | 22.1 °C | 22.3 °C | -3.0% | +0.006% | averaged (±0.28 K) |
 
-Every exhaust temperature is within 0.3 K of the heat balance's estimate, and every run carries
-its heat to within 3.4%.
+Every room oscillated without drifting, so every result is averaged over 1,500 iterations; ± is
+the oscillation's amplitude at the worst monitor point (plumes over people and in the fan jets).
+Mass balances to within 0.01% everywhere. The heat balance is within 1% only for the Level 7
+office; the others lose 1 to 5% of the heat they're given, most where fans are held at a fixed
+velocity (that holds the flow but doesn't conserve mass cell by cell, which the next change to
+fans removes) and in the L-shaped lounge, whose plumes swing by over 3 K. Every exhaust
+temperature is within 0.4 K of the heat balance's estimate.
 
 The coarse and medium office runs agree on what matters for comfort: mean occupied air
-22.5 °C against 22.4 °C, and mean adjusted PMV -1.41 against -1.45. They differ in the fan jets,
-where the medium mesh's smaller fan discs blow faster (3.6 m/s against 3.0 m/s).
+22.6 °C against 22.3 °C, and mean ASHRAE PMV -0.74 against -0.80. They differ in the fan jets,
+where the medium mesh's smaller fan discs blow faster (3.4 m/s against 2.6 m/s at 1.2 m).
 
 A sealed 2 × 2 × 2.5 m box with 500 W and 180 m³/h of 15 °C air must exhaust at
 `15 + 500 / (1.2 × 1006 × 0.05) = 23.3 °C`. That is the OpenFOAM test in `tests/case/`.
@@ -269,13 +293,14 @@ A sealed 2 × 2 × 2.5 m box with 500 W and 180 m³/h of 15 °C air must exhaust
 The office room reproduces the study this demo is based on: one 2,780 m³/h diffuser at 15 °C,
 four bladeless fans, 24 people and 829 W of lights, with 33 °C outdoors. The study doesn't give
 the room's size, the walls, the sun or the fans' flow, so the demo assumes a 12 × 8 × 3 m room,
-one west-facing wall with 40% glazing and 3.5 kW of afternoon sun, and 1,200 m³/h per fan.
+one west-facing wall with 40% glazing and 3.5 kW of afternoon sun, 1,200 m³/h per fan, and 0.7
+clo.
 
 | | Study | Demo (coarse) |
 | --- | --- | --- |
-| Room below 26 °C | yes | yes: occupied zone 21.1–26.0 °C |
+| Room below 26 °C | yes | yes: occupied zone mean 22.6 °C |
 | Highest speed at 1.2 m | 1.08 m/s | 2.6 m/s, in the fan jets |
-| Lowest PMV at 1.2 m | about -0.99 | -3.5 plain, -3.2 adjusted, in the fan jets |
+| Lowest PMV at 1.2 m | about -0.99 | -1.6 by ISO 7730 and -1.8 by ASHRAE 55 where valid; the fan jets above 1 m/s are out of ISO 7730's range |
 | Supply could be reduced | yes | yes: the estimate shows 3.6 kW spare and PMV -0.9 in still air |
 
 The demo's fans are stronger than the study's, which the study's 1.08 m/s suggests; lower

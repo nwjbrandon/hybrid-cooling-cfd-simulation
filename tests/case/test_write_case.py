@@ -4,6 +4,7 @@ from simulation.case.write_case import (
     plan_case,
     write_cell_sets,
     write_fields,
+    write_solution,
     write_system,
 )
 
@@ -29,7 +30,18 @@ def test_system_files(plan):
     assert f"writeInterval {plan.snapshot_every};" in control
     topo = (case / "system/topoSetDict").read_text()
     assert "name supply_0;" in topo
-    assert "name outlet;" in topo
+    assert "name return_0;" in topo
+    assert "name outlet;" not in topo
+    solution = (case / "system/fvSolution").read_text()
+    assert "consistent on;" in solution
+    assert "p_rgh 0.3;" in solution  # low during the heat ramp
+    assert "type buoyancyTurbSource;" in options
+    assert "rho rhok;" in options
+    assert "type yPlus;" in control
+    assert "monitors" in control
+    assert "names (return_0);" in control
+    assert "timeStart 1e+09;" in control  # averaging off until a run needs it
+    assert "RNGkEpsilon" in (case / "constant/turbulenceProperties").read_text()
 
 
 def test_heat_source_rate_is_watts_over_rho_cp(plan):
@@ -48,10 +60,12 @@ def test_cell_sets(plan):
 
 
 def test_fields_name_every_patch(plan):
-    write_fields(plan, {"supply_0": 4, "outlet": 4})
+    write_fields(plan, {"supply_0": 4, "return_0": 4})
     velocity = (plan.case_dir / "0/U").read_text()
     assert "supply_0" in velocity
-    assert "outlet" in velocity
+    assert "return_0" in velocity
+    epsilon = (plan.case_dir / "0/epsilon").read_text()
+    assert "mixingLength 0.05;" in epsilon  # 0.1 of a 0.5 m square face
     # 0.1 m³/s down through 4 faces of 0.25 m x 0.25 m, then 2.5 times that outward.
     assert "type cylindricalInletVelocity;" in velocity
     assert "axialVelocity 0.4;" in velocity
@@ -62,7 +76,51 @@ def test_straight_supply_uses_flow_rate(tmp_path, box_room):
     supply = box_room.supplies[0].model_copy(update={"throw": "straight"})
     room = box_room.model_copy(update={"supplies": [supply]})
     plan = plan_case(tmp_path, room, room.default_scenario(), "coarse")
-    write_fields(plan, {"supply_0": 4, "outlet": 4})
+    write_fields(plan, {"supply_0": 4, "return_0": 4})
     assert "volumetricFlowRate 0.1;" in (tmp_path / "0/U").read_text()
     temperature = (plan.case_dir / "0/T").read_text()
     assert "uniform 288.1500" in temperature
+
+
+def test_relaxation_rises_after_the_ramp(plan):
+    write_system(plan, cores=1)
+    write_solution(plan, after_ramp=True)
+    solution = (plan.case_dir / "system/fvSolution").read_text()
+    assert "p_rgh 0.7;" in solution
+    assert "U 0.5;" in solution
+    assert "momentumPredictor on;" in solution
+
+
+def test_two_returns_get_a_design_flow_and_a_reference(tmp_path, box_room):
+    second = box_room.returns[0].model_copy(
+        update={"name": "Return 2", "centre": (0.5, 1.5, 2.5), "size": (0.5, 0.25, 0)}
+    )
+    room = box_room.model_copy(update={"returns": [box_room.returns[0], second]})
+    plan = plan_case(tmp_path, room, room.default_scenario(), "coarse")
+    flows = plan.return_flows()
+    assert flows[0] is None  # the bigger grille is the pressure reference
+    assert flows[1] == pytest.approx(0.1 / 3)  # a third of the area, a third of 0.1
+    write_fields(plan, {"supply_0": 4, "return_0": 4, "return_1": 2})
+    velocity = (tmp_path / "0/U").read_text()
+    assert "type flowRateOutletVelocity;" in velocity
+    assert "volumetricFlowRate 0.03333333;" in velocity
+    pressure = (tmp_path / "0/p_rgh").read_text()
+    assert pressure.count("fixedFluxPressure") >= 2
+
+
+def test_realizable_option(tmp_path, box_room):
+    plan = plan_case(
+        tmp_path, box_room, box_room.default_scenario(), "coarse", "realizable"
+    )
+    write_system(plan, cores=1)
+    assert "realizableKE" in (tmp_path / "constant/turbulenceProperties").read_text()
+
+
+def test_monitor_points_are_air_cells_at_head_height(plan):
+    points = plan.monitor_points()
+    assert 6 <= len(points) <= 9
+    centres = {
+        tuple(round(c, 6) for c in p) for p in plan.grid.centres()[plan.selection.fluid]
+    }
+    assert all(point in centres for point in points)
+    assert len({p[2] for p in points}) == 1

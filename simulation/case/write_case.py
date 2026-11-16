@@ -1,11 +1,17 @@
 """Write an OpenFOAM case for a room and scenario.
 
 The case runs `buoyantBoussinesqSimpleFoam`: steady, incompressible air with
-buoyancy from the Boussinesq approximation and RNG k-epsilon turbulence.
-Temperatures are in kelvin inside the case.
+buoyancy from the Boussinesq approximation and RNG k-epsilon turbulence (or
+realizable k-epsilon, as an option), with buoyancy production of turbulence
+added by `buoyancyTurbSource` [Zhang07, OF-bTS]. Pressure-velocity coupling is
+SIMPLEC; relaxation starts low while the heat sources ramp up, then rises
+[ChenSrebric02]. Each return grille is its own patch: all but one take a design
+flow, and one stays the pressure reference [OF-prgh]. Temperatures are in
+kelvin inside the case.
 """
 
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 
 import numpy as np
@@ -25,13 +31,22 @@ from simulation.constants import (
     TURBULENT_PRANDTL,
 )
 from simulation.energy_balance import ZoneEstimate, zone_energy_balance
-from simulation.loads import Loads, SupplyLoad, resolve_loads
+from simulation.loads import Loads, SupplyLoad, resolve_loads, return_flows
 from simulation.room import Placed, Room, Scenario
 
 SOLVER = "buoyantBoussinesqSimpleFoam"
 KELVIN = 273.15
 WALL_PATCHES = ("floor", "ceiling", "walls")
 OUTLET_PATCH = "outlet"
+"""The single return patch of format-1 runs; new runs have `return_<i>` patches."""
+TURBULENCE_MODELS = {"rng": "RNGkEpsilon", "realizable": "realizableKE"}
+MONITOR_HEIGHT_M = 1.1
+MONITOR_GRID = 3
+AVERAGE_ITERATIONS = 1500
+NEVER = 1e9
+# Relaxation while the heat sources ramp up, then after [ChenSrebric02].
+RELAX_RAMP = {"p_rgh": 0.3, "U": 0.3, "T": 0.5, "turbulence": 0.7}
+RELAX_AFTER = {"p_rgh": 0.7, "U": 0.5, "T": 0.7, "turbulence": 0.7}
 MAX_ITERATIONS: dict[str, int] = {"coarse": 5000, "medium": 6000, "fine": 8000}
 # A ceiling diffuser's outward speed against its downward speed: about 20° below
 # the ceiling, so the air spreads along it before it falls.
@@ -56,6 +71,7 @@ class CasePlan:
     zone: ZoneEstimate
     selection: CellSelection
     max_iterations: int
+    turbulence: str = "rng"
 
     @property
     def snapshot_every(self) -> int:
@@ -66,9 +82,50 @@ class CasePlan:
         """Return the supply patch names, one per diffuser."""
         return [f"supply_{i}" for i in range(len(self.loads.supplies))]
 
+    def return_patches(self) -> list[str]:
+        """Return the return patch names, one per grille."""
+        return [f"return_{i}" for i in range(len(self.room.returns))]
+
+    def return_flows(self) -> list[float | None]:
+        """Return each grille's design flow (m³/s), None for the pressure reference."""
+        return return_flows(self.room, self.loads.supply_flow_m3_s())
+
+    @cached_property
+    def monitor_points_cached(self) -> list[tuple[float, float, float]]:
+        """Return `monitor_points()`, worked out once."""
+        return self.monitor_points()
+
+    def monitor_points(self) -> list[tuple[float, float, float]]:
+        """Return the occupied-zone points watched to judge convergence.
+
+        A 3 by 3 spread over the footprint at seated head height, each moved to the
+        nearest air cell's centre, so a point never sits in an obstacle.
+        """
+        centres = self.grid.centres()[self.selection.fluid]
+        level = np.abs(centres[:, 2] - MONITOR_HEIGHT_M)
+        layer = centres[level <= level.min() + 1e-9]
+        xs = [p[0] for p in self.room.footprint]
+        ys = [p[1] for p in self.room.footprint]
+        points: list[tuple[float, float, float]] = []
+        for j in range(MONITOR_GRID):
+            for i in range(MONITOR_GRID):
+                x = min(xs) + (i + 0.5) * (max(xs) - min(xs)) / MONITOR_GRID
+                y = min(ys) + (j + 0.5) * (max(ys) - min(ys)) / MONITOR_GRID
+                nearest = layer[
+                    np.argmin((layer[:, 0] - x) ** 2 + (layer[:, 1] - y) ** 2)
+                ]
+                point = tuple(round(float(c), 6) for c in nearest)
+                if point not in points:
+                    points.append(point)  # type: ignore[arg-type]
+        return points
+
 
 def plan_case(
-    case_dir: Path, room: Room, scenario: Scenario, preset: MeshPreset
+    case_dir: Path,
+    room: Room,
+    scenario: Scenario,
+    preset: MeshPreset,
+    turbulence: str = "rng",
 ) -> CasePlan:
     """Resolve the loads, size the grid and pick the cells for a case."""
     loads = resolve_loads(room, scenario)
@@ -89,15 +146,16 @@ def plan_case(
         zone=zone,
         selection=selection,
         max_iterations=MAX_ITERATIONS[preset],
+        turbulence=turbulence,
     )
 
 
 def write_system(plan: CasePlan, cores: int) -> None:
     """Write `system/` and `constant/`: everything except the mesh and fields."""
     case = plan.case_dir
-    foam_file(case / "system/controlDict", "dictionary", _control(plan))
+    write_control(plan)
     foam_file(case / "system/fvSchemes", "dictionary", _schemes())
-    foam_file(case / "system/fvSolution", "dictionary", _solution())
+    write_solution(plan, after_ramp=False)
     foam_file(case / "system/blockMeshDict", "dictionary", _block_mesh(plan.grid))
     foam_file(
         case / "system/decomposeParDict",
@@ -117,7 +175,11 @@ def write_system(plan: CasePlan, cores: int) -> None:
         "dictionary",
         {
             "simulationType": "RAS",
-            "RAS": {"RASModel": "RNGkEpsilon", "turbulence": True, "printCoeffs": True},
+            "RAS": {
+                "RASModel": TURBULENCE_MODELS[plan.turbulence],
+                "turbulence": True,
+                "printCoeffs": True,
+            },
         },
     )
     foam_file(case / "constant/fvOptions", "dictionary", _sources(plan))
@@ -143,12 +205,25 @@ def write_fields(plan: CasePlan, patch_faces: dict[str, int]) -> None:
     start_k = plan.zone.room_c + KELVIN
     walls = "(" + "|".join(WALL_PATCHES) + ")"
     supplies = list(zip(plan.supply_patches(), plan.loads.supplies, strict=True))
+    returns = list(zip(plan.return_patches(), plan.return_flows(), strict=True))
 
-    def field(name: str, cls: str, dims: str, internal: str, wall: dict, inlet, out):
+    def field(
+        name: str,
+        cls: str,
+        dims: str,
+        internal: str,
+        wall: dict,
+        inlet,
+        out,
+        designed=None,
+    ):
         boundary = {f'"{walls}"': wall}
         for patch, supply in supplies:
             boundary[patch] = inlet(supply, patch)
-        boundary[OUTLET_PATCH] = out
+        for patch, flow in returns:
+            boundary[patch] = (
+                out if flow is None or designed is None else designed(flow)
+            )
         foam_file(
             plan.case_dir / "0" / name,
             cls,
@@ -168,6 +243,11 @@ def write_fields(plan: CasePlan, patch_faces: dict[str, int]) -> None:
         {"type": "noSlip"},
         lambda s, patch: _supply_velocity(s, patch, patch_faces, plan.grid),
         {"type": "inletOutlet", "inletValue": zero_vector, "value": zero_vector},
+        lambda flow: {
+            "type": "flowRateOutletVelocity",
+            "volumetricFlowRate": round(flow, 8),
+            "value": zero_vector,
+        },
     )
     field(
         "T",
@@ -193,6 +273,7 @@ def write_fields(plan: CasePlan, patch_faces: dict[str, int]) -> None:
         {"type": "fixedFluxPressure", "value": "uniform 0"},
         lambda s, _: {"type": "fixedFluxPressure", "value": "uniform 0"},
         {"type": "fixedValue", "value": "uniform 0"},
+        lambda flow: {"type": "fixedFluxPressure", "value": "uniform 0"},
     )
     field(
         "p",
@@ -226,7 +307,7 @@ def write_fields(plan: CasePlan, patch_faces: dict[str, int]) -> None:
         {"type": "epsilonWallFunction", "value": epsilon},
         lambda s, _: {
             "type": "turbulentMixingLengthDissipationRateInlet",
-            "mixingLength": 0.05,
+            "mixingLength": round(mixing_length_m(s.size), 4),
             "value": epsilon,
         },
         {"type": "inletOutlet", "inletValue": epsilon, "value": epsilon},
@@ -273,16 +354,40 @@ def _supply_velocity(
     }
 
 
-def _control(plan: CasePlan) -> dict:
+def write_control(
+    plan: CasePlan, average_from: int | None = None, end_time: int | None = None
+) -> None:
+    """Write `system/controlDict`; with `average_from`, field averaging starts there.
+
+    The solver re-reads it while running (`runTimeModifiable`), which is how a run
+    turns on averaging or is stopped without a restart.
+    """
+    foam_file(
+        plan.case_dir / "system/controlDict",
+        "dictionary",
+        _control(plan, average_from, end_time),
+    )
+
+
+def _control(plan: CasePlan, average_from: int | None, end_time: int | None) -> dict:
+    surface = {
+        "type": "surfaceFieldValue",
+        "libs": ("fieldFunctionObjects",),
+        "writeControl": "timeStep",
+        "writeInterval": 10,
+        "log": False,
+        "writeFields": False,
+        "regionType": "patch",
+    }
     return {
         "application": SOLVER,
         "startFrom": "latestTime",
         "startTime": 0,
         "stopAt": "endTime",
-        "endTime": plan.max_iterations,
+        "endTime": end_time or plan.max_iterations,
         "deltaT": 1,
         "writeControl": "timeStep",
-        "writeInterval": plan.max_iterations,
+        "writeInterval": end_time or plan.max_iterations,
         "purgeWrite": 1,
         "writeFormat": "ascii",
         "writePrecision": 7,
@@ -290,18 +395,53 @@ def _control(plan: CasePlan) -> dict:
         "timeFormat": "general",
         "runTimeModifiable": True,
         "functions": {
-            "outletT": {
-                "type": "surfaceFieldValue",
-                "libs": ("fieldFunctionObjects",),
-                "writeControl": "timeStep",
-                "writeInterval": 10,
-                "log": False,
-                "writeFields": False,
-                "regionType": "patch",
-                "name": OUTLET_PATCH,
+            # Flow-weighted temperature over every return patch together. Patches
+            # are listed by name: in v2512 a list of only regexes isn't accepted.
+            "outletT": surface
+            | {
+                "names": tuple(plan.return_patches()),
                 "operation": "weightedAverage",
                 "weightField": "phi",
                 "fields": ("T",),
+            },
+            "supplyFlow": surface
+            | {
+                "names": tuple(plan.supply_patches()),
+                "operation": "sum",
+                "fields": ("phi",),
+            },
+            "returnFlow": surface
+            | {
+                "names": tuple(plan.return_patches()),
+                "operation": "sum",
+                "fields": ("phi",),
+            },
+            "monitors": {
+                "type": "probes",
+                "libs": ("sampling",),
+                "writeControl": "timeStep",
+                "writeInterval": 10,
+                "fields": ("T", "U"),
+                "fixedLocations": True,
+                "interpolationScheme": "cell",
+                "log": False,
+                "probeLocations": plan.monitor_points_cached,
+            },
+            "yPlus": {
+                "type": "yPlus",
+                "libs": ("fieldFunctionObjects",),
+                "writeControl": "writeTime",
+                "log": False,
+            },
+            "average": {
+                "type": "fieldAverage",
+                "libs": ("fieldFunctionObjects",),
+                "writeControl": "writeTime",
+                "timeStart": average_from if average_from is not None else NEVER,
+                "fields": [
+                    f"{name} {{ mean on; prime2Mean off; base time; }}"
+                    for name in ("T", "U")
+                ],
             },
             "slices": {
                 "type": "probes",
@@ -341,7 +481,13 @@ def _schemes() -> dict:
     }
 
 
-def _solution() -> dict:
+def write_solution(plan: CasePlan, after_ramp: bool) -> None:
+    """Write `system/fvSolution`: low relaxation during the ramp, higher after."""
+    foam_file(plan.case_dir / "system/fvSolution", "dictionary", _solution(after_ramp))
+
+
+def _solution(after_ramp: bool) -> dict:
+    relax = RELAX_AFTER if after_ramp else RELAX_RAMP
     return {
         "solvers": {
             "p_rgh": {
@@ -358,7 +504,8 @@ def _solution() -> dict:
             },
         },
         "SIMPLE": {
-            "momentumPredictor": False,
+            "momentumPredictor": after_ramp,
+            "consistent": True,
             "nNonOrthogonalCorrectors": 0,
             "pRefCell": 0,
             "pRefValue": 0,
@@ -370,10 +517,12 @@ def _solution() -> dict:
             },
         },
         "relaxationFactors": {
-            # Low factors keep the first iterations stable while warm plumes from
-            # glazing and people start moving still air.
-            "fields": {"p_rgh": 0.3},
-            "equations": {"U": 0.3, "T": 0.5, '"(k|epsilon)"': 0.7},
+            "fields": {"p_rgh": relax["p_rgh"]},
+            "equations": {
+                "U": relax["U"],
+                "T": relax["T"],
+                '"(k|epsilon)"': relax["turbulence"],
+            },
         },
     }
 
@@ -431,22 +580,13 @@ def _face_sets(plan: CasePlan) -> dict:
 
     for name, supply in zip(plan.supply_patches(), plan.room.supplies, strict=True):
         opening(name, supply)
-    for index, grille in enumerate(plan.room.returns):
-        opening(f"return_{index}", grille)
-        actions.append(
-            {
-                "name": OUTLET_PATCH,
-                "type": "faceSet",
-                "action": "new" if index == 0 else "add",
-                "source": "faceToFace",
-                "set": f"return_{index}",
-            }
-        )
+    for name, grille in zip(plan.return_patches(), plan.room.returns, strict=True):
+        opening(name, grille)
     return {"actions": actions}
 
 
 def _create_patches(plan: CasePlan) -> dict:
-    names = [*plan.supply_patches(), OUTLET_PATCH]
+    names = [*plan.supply_patches(), *plan.return_patches()]
     return {
         "pointSync": False,
         "patches": [
@@ -473,7 +613,15 @@ def _transport(plan: CasePlan) -> dict:
 
 
 def _sources(plan: CasePlan) -> dict:
-    sources: dict[str, dict] = {}
+    # Buoyancy production of k and epsilon, which OpenFOAM's k-epsilon models omit;
+    # `rhok` is the Boussinesq solver's density field [OF-bTS].
+    sources: dict[str, dict] = {
+        "buoyancyTurbSource": {
+            "type": "buoyancyTurbSource",
+            "selectionMode": "all",
+            "rho": "rhok",
+        }
+    }
     for zone in plan.selection.heat:
         kelvin_m3_s = zone.watts / (AIR_DENSITY_KG_M3 * AIR_CP_J_KG_K)
         ramp = f"table ((0 0) ({HEAT_RAMP_ITERATIONS} {kelvin_m3_s:.8g}))"
@@ -500,6 +648,17 @@ def _sources(plan: CasePlan) -> dict:
             "fieldValues": {"U": zone.velocity},
         }
     return sources
+
+
+def mixing_length_m(size: tuple[float, float, float]) -> float:
+    """Return an inlet's turbulent mixing length: 0.1 of its hydraulic diameter.
+
+    [Nielsen90] scales it with the slot or neck; a 600 by 600 mm face gives 6 cm.
+    """
+    a, b = sorted(size, reverse=True)[:2]
+    if b <= 0:
+        return 0.1 * a
+    return 0.1 * 4 * a * b / (2 * (a + b))
 
 
 def _face_box(item: Placed, grid: MeshGrid) -> tuple[tuple, tuple]:

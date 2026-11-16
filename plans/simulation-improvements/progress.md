@@ -1,0 +1,164 @@
+# Progress
+
+Plan written 2026-11-17. Building on branch `simulation-improvements` (one commit per PR). Start with **Start here** in the
+[README](README.md#start-here-for-the-agent-building-this).
+
+## Plan changes
+
+Record here any change to the plan made while building (what, why, which part was edited).
+
+- 2026-11-17, before building: a cold-read review found about 40 handoff issues; all fixed in the
+  plan. Main ones: one cooling-effect path (in-house, with `pmv_ppd_ashrae` as the test oracle);
+  bladeless fan default B; fan `speeds` schema and thrust units (÷ ρ); one 300-iteration source ramp;
+  openings defined in room files and only paired in terminal files; per-return patches; heat source
+  `kind` unchanged (new `subtype`); `target_room_c` defined; ruamel.yaml only; GCI on temperature rise;
+  old-request compatibility rule and fixture recipe; full change-to-PR table in 13; validation
+  acceptance for every case; Start here rules 9–12.
+
+- 2026-11-17, PR 1: fixture run folders are named `v1-meeting` and `v1-office`, and their
+  `status.json` ids were changed to match, because `list_runs` finds a run by its status id.
+- 2026-11-17, PR 1: `/api/rooms/check` takes the raw file text (YAML or JSON) rather than a parsed
+  `Room`, so it can report line and column; **Download room** posts the room to the new
+  `POST /api/rooms/yaml` (the viewed room may be an upload, not in the library).
+- 2026-11-17, PR 1: the reference PDFs are kept out of git (`references/**/*.pdf` in
+  `.gitignore`); `references/README.md` is committed.
+- 2026-11-17: the page is checked with a headless Chromium script kept outside the repo (the plan
+  has no browser harness); it opens each run at all six steps by link, plays **Solve**, and
+  uploads and downloads a room.
+
+## Research (2026-11-17)
+
+- [x] Sources the user gave, saved in `references/` (Medium saved by hand by the user)
+- [x] Solver numerics review (10 PDFs in `references/papers/numerics/`)
+- [x] Supply devices and fans review (10 PDFs in `references/papers/devices/`)
+- [x] Comfort maths review, checked against pythermalcomfort 4.8.1 source (5 PDFs in `references/papers/comfort/`)
+- [x] People and openings review (9 PDFs in `references/papers/people-openings/`)
+- [x] Industry tools review (5 PDFs in `references/papers/industry/`)
+- [x] Recent papers 2022–2026, including arXiv (12 PDFs in `references/papers/recent/`; README finding 8, changes C68–C78)
+- [x] Aircraft cabin CFD (10 PDFs in `references/papers/aircraft/`; part 14, changes C86–C97)
+- [x] Cars, buses and trains (10 PDFs in `references/papers/vehicles/`; part 15, changes C98–C110)
+
+## To get by hand
+
+Retried on 2026-11-17 through every open copy OpenAlex lists (publisher, repositories, DSpace
+APIs). Got the Kalliomäki thesis from Aalto's repository. The rest are behind bot checks (MDPI and
+the Schneider site return "Access Denied", BCA returns 403, eScholarship and ScienceDirect serve a
+challenge) or have no PDF in the open repository (EPFL holds only a licence file for Licina;
+Fraunhofer's handle doesn't resolve). Open these in a normal browser and save into the folder shown:
+
+- [x] Kalliomäki 2021, Aalto doctoral thesis → `papers/people-openings/kalliomaki-2021-exchange-airflows-doorways-thesis.pdf`
+- [ ] Hu et al. 2024, Buildings 14:1355, https://www.mdpi.com/2075-5309/14/5/1355/pdf → `papers/people-openings/hu-2024-xianyang-airport-radiant-floor.pdf`
+- [ ] Sankaran et al. 2024, https://athene-forschung.rz.unibw-muenchen.de/doc/147899/147899.pdf or https://publica.fraunhofer.de/handle/publica/464495 → `papers/people-openings/sankaran-2024-manikin-vs-human-plume.pdf`
+- [ ] Licina et al. 2014, https://orbit.dtu.dk/en/publications/c2bbab07-8a8c-40de-a43c-70e9703896aa → `papers/people-openings/licina-2014-human-convective-boundary-layer.pdf`
+- [ ] Tartarini & Schiavon 2020, pythermalcomfort, https://doi.org/10.1016/j.softx.2020.100578 → `papers/comfort/tartarini-2020-pythermalcomfort.pdf`
+- [ ] Tartarini et al. 2020, CBE Thermal Comfort Tool, https://doi.org/10.1016/j.softx.2020.100563 → `papers/comfort/tartarini-2020-cbe-comfort-tool.pdf`
+- [ ] BCA Green Mark 2021 CFD guideline, https://www1.bca.gov.sg/docs/default-source/docs-corp-buildsg/sustainability/20210909_cfd-guideline_r1.pdf → `papers/industry/bca-2021-green-mark-cfd-guideline.pdf`
+- [ ] Schneider EcoStruxure IT Design CFD brochure, from https://www.se.com/us/en/product-range/61858-ecostruxure-it-design-cfd/ → `papers/industry/schneider-2026-it-design-cfd-brochure.pdf`
+
+From the recent-papers review (all open access, but behind bot checks), into `papers/recent/`:
+
+- [ ] Kent et al. 2023, doi:10.1016/j.buildenv.2023.110674 (the Singapore fan-first reference case)
+- [ ] Tartarini et al. 2026, fan-first review, doi:10.1016/j.buildenv.2026.115218
+- [ ] Buckle et al. 2026 fan-array dataset, doi:10.6084/m9.figshare.32354610 (validation V11)
+- [ ] Soultanzadeh et al. 2025, airport DCV + CFD, doi:10.1016/j.buildenv.2025.114073
+- [ ] Yan et al. 2024, airport terminal, doi:10.1016/j.enbenv.2024.10.001
+- [ ] Chahardoli et al. 2025, swing door PIV, doi:10.3390/buildings16010054
+- [ ] Lee, Faulkner, Zuo 2026, impulse-based fluid dynamics, doi:10.26868/30680611.2026.1294
+- [ ] Sudirman et al. 2024, RANS/SAS/LES, doi:10.1016/j.buildenv.2024.112354
+- [ ] Zhao et al. 2022, departure hall IEQ (PMC8894729)
+- [ ] BEAR-CFD dataset, https://huggingface.co/datasets/alwaysbyx/Bear-CFD-dataset (large; only when building the surrogate)
+
+From the aircraft review, into `papers/aircraft/`:
+
+- [ ] DLR hot-day-on-ground vs cruise, CEAS Aeronaut. J. 2024, doi:10.1007/s13272-024-00739-5
+- [ ] Talaat et al. 2021, Phys. Fluids, doi:10.1063/5.0044720
+- [ ] KSU 767 mockup papers on CDC Stacks (cdc_190789, cdc_213528)
+- [ ] Bosbach et al. ICAS 2006 and 2012, Raposo ICAS 2022, DLRK 2023 (fetched by the review but not kept)
+
+From the vehicles review, into `papers/vehicles/`:
+
+- [ ] Khatoon & Kim 2017, Energies 10:1710 (MDPI)
+- [ ] Woodward et al. 2021, Atmosphere 12:1267
+- [ ] Woodward et al. 2022, Indoor Air (PMC9827851)
+- [ ] Danca et al. 2024, Phys. Fluids review (TU Delft repository)
+- [ ] Scungio 2022, J. Phys. Conf. Ser.
+- [ ] NREL SAE 2001-01-3077
+- [ ] Singapore minibus air curtain, doi:10.1007/s12239-020-0015-x
+
+To verify for vehicles:
+
+- [ ] Windscreen solar transmittance values; outside h against speed (McAdams form)
+- [ ] ISO 14505-2 calibration constants for equivalent temperature; Nilsson comfort zones
+- [ ] EN 14750:2024 and EN 13129 comfort zones (buy); any LTA bus cabin temperature specification
+- [ ] Standing passenger heat; EN 15663 densities from the standard itself
+- [ ] Vehicle template dimensions
+
+To verify for aircraft:
+
+- [ ] Cabin widths and seat pitch from Airbus "Aircraft Characteristics" and Boeing "Airport Planning" documents
+- [ ] ASHRAE 161-2023 limits against the standard itself (taken from NASEM 2026)
+- [ ] Low-pressure PMV correction (Cui et al., Pang et al. 2014) before labelling in-flight PMV as corrected
+
+## To verify
+
+- [ ] Buy SS 553:2026 and SS 554:2026; encode temperature, RH, air speed limits (decision 14)
+- [ ] ISO 7726 Table C.1 angle-factor constants (recalled in the review)
+- [ ] ASHRAE Fundamentals ch. 18 heat gains per person and radiant fractions
+- [ ] `externalWallHeatFluxTemperature` with `kappaMethod lookup` in `buoyantBoussinesqSimpleFoam` (spike)
+- [ ] `buoyancyTurbSource` works with `RNGkEpsilon` in v2512
+- [ ] `relaxationFactors` as Function1 of iteration in v2512
+- [ ] `hpc7g` availability in ap-southeast-1
+- [ ] Measured centreline speed of the actual bladeless fan (hot-wire traverse)
+- [ ] Measured data from a real room for calibration (none yet)
+
+## Decisions (README)
+
+All 14 decided on 2026-11-17: follow the recommendations.
+
+- [x] 1. Graded `blockMesh`
+- [x] 2. Bladeless fan as body with intake/jet pair plus thrust
+- [x] 3. Turbulence model from benchmarks (RNG with buoyancy production until then)
+- [x] 4. Wall patches to outdoors
+- [x] 5. CO₂, age, moisture scalars
+- [x] 6. Report as print view
+- [x] 7. Bigger instance per run
+- [x] 8. DXF, then editor, IFC later
+- [x] 9. All three terminal levels
+- [x] 10. AWS ParallelCluster
+- [x] 11. YAML rooms
+- [x] 12. Publish method and validation
+- [x] 13. Heat split, no radiation solve
+- [x] 14. Buy and encode Singapore standards
+- [x] 15. Ray-cast solar for vehicles; radiation solver later
+
+## Build (by PR, see 13)
+
+- [x] PR 1: YAML rooms; format versions; replay fixtures (C1, C59)
+  - Fixtures saved from `0d0e855` before any change (coarse meeting room 1,991 it., office 2,957 it.)
+  - Checked: 119 unit tests, lint, OpenFOAM smoke test, a real meeting-room run from the YAML
+    library (format.json + room.yaml written; occupied mean 22.0 °C vs 22.1 °C baseline, a
+    difference from where the loose convergence check stops), page replay of both fixtures and
+    the new run through all six steps with **Solve** playback, YAML upload/download, positioned
+    upload errors
+- [ ] PR 1b: templates, patterns, components, vars, named scenarios; CLI; live 3D preview
+- [ ] PR 1c: 3D room editor with YAML round trip
+- [ ] PR 2: comfort fixes; CE lookup table
+- [ ] PR 3: solver fixes and convergence
+- [ ] PR 4: graded grid; GCI
+- [ ] PR 4b: true 3D replay
+- [ ] PR 5: diffusers and fans; calibration; V6
+- [ ] PR 6: heat split; wall patches
+- [ ] PR 7: benchmarks V2–V5, V7; turbulence decision
+- [ ] PR 8: people, scalars, openings; V8, V9
+- [ ] PR 9: checks, sweeps, minimum supply, report
+- [ ] PR 10: duct network; room model; equipment library; mid-size rooms
+- [ ] PR 11: DXF import and editor
+- [ ] PR 12: performance; scaling
+- [ ] PR 13: airport rooms; V10
+- [ ] PR 14: terminal levels A and B
+- [ ] PR 15: terminal level C on a cluster
+- [ ] PR 16: transient doors; calibration; surrogate
+- [ ] PR 17: aircraft cabin sections; A1–A4
+- [ ] PR 18: aircraft at the gate; pull-down and PCA; A5
+- [ ] PR 19: buses and train cars; doors at stops; B2–B6
+- [ ] PR 20: cars; solar ray cast; equivalent temperature; B1

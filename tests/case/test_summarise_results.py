@@ -22,7 +22,10 @@ def test_slices_and_summary(plan):
     assert set(slices["plan"]) == {"0.6", "1.2", "1.8"}
     layer = slices["plan"]["1.2"]
     assert len(layer["temp"]) == nx * ny
-    assert layer["temp"][0] == pytest.approx(21.125)
+    # Air at 20 °C plus 1 K per metre: the first cell holds 20 + its centre height.
+    z = plan.grid.lines(2)
+    k = int(np.searchsorted(z, 1.2, side="right")) - 1
+    assert layer["temp"][0] == pytest.approx(20 + (z[k] + z[k + 1]) / 2, abs=1e-3)
     assert None in slices["plan"]["0.6"]["temp"]  # the table
     assert len(slices["section"]["fields"]["temp"]) == nx * nz
     assert summary["cells"] == cells

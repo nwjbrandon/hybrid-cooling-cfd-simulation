@@ -156,12 +156,24 @@ relaxation throughout can make a run look converged when it isn't [Chen and Sreb
 
 ### The mesh
 
-The mesh is a uniform grid of cubes over the room's bounding box: 25 cm (coarse), 15 cm (medium)
-or 10 cm (fine). Python decides which cells are air and which carry sources, then OpenFOAM's
-tools turn that into the mesh:
+The mesh is a structured grid of boxes over the room's bounding box, graded so cells are small
+where the flow needs them [Srebric and Chen 2002]:
 
-1. `blockMesh` builds the grid. Its cells are numbered with x fastest, then y, then z, so Python
-   knows every cell's number from its position.
+| Preset | At diffusers, grilles and fans | Occupied zone (to 2 m) | Above |
+| --- | --- | --- | --- |
+| Coarse | 15 cm | 25 cm | 35 cm |
+| Medium | 10 cm | 20 cm | 30 cm |
+| Fine | 6 cm | 12 cm | 20 cm |
+
+Along each axis, the target size is limited to grow by 1.2 per cell, and lines are placed so each
+cell is as big as the target where it sits; lines fall exactly on the room's walls. A refined band
+runs across the whole room (the grid is structured), so the office has about 43,000 cells on
+coarse, 106,000 on medium and 406,000 on fine. Python decides which cells are air and which carry
+sources, then OpenFOAM's tools turn that into the mesh:
+
+1. `blockMesh` builds a grid with the same number of cells, numbered x fastest, then y, then z,
+   and Python moves its points onto the graded lines, so Python knows every cell's number from
+   its position.
 2. Python picks the air cells (inside the footprint, outside obstacles) and the cells of every
    source zone, and writes them as cell sets. A source smaller than a cell grows to one cell, so
    none is lost.
@@ -173,16 +185,45 @@ tools turn that into the mesh:
    (`return_<n>`), one per diffuser and grille.
 
 The grid's steps mean a slanted wall becomes a staircase, and anything smaller than a cell is
-represented by one cell.
+represented by one cell. k and ε start with upwind convection and switch to second order
+(`limitedLinear`) after 500 iterations, once the flow has formed.
+
+### Grid convergence and uncertainty
+
+`python -m simulation.case.grid_study ROOM` runs a room on all three presets and reports the
+grid convergence index of Celik et al. (2008): the representative cell size `h = (V / N)^(1/3)`
+of each grid, the observed order of accuracy, the extrapolated value and `GCI_fine` for the mean
+occupied temperature rise above the supply, the mean occupied speed, and temperature and speed
+along two vertical lines. The tests check it against the paper's worked example.
+
+The meeting room, measured on 2026-11-17 (7,888, 17,908 and 67,296 air cells; r = 1.31 and 1.56):
+
+| Quantity | Coarse | Medium | Fine | Extrapolated | GCI fine |
+| --- | --- | --- | --- | --- | --- |
+| Mean occupied temperature rise above supply | 5.81 K | 6.06 K | 5.91 K | 5.76 K | 3.2% (oscillatory) |
+| Mean occupied speed | 0.104 m/s | 0.114 m/s | 0.129 m/s | 0.24 m/s | 108% (order 0.28) |
+| Energy balance | -2.5% | -1.7% | 0.0% | | |
+
+The occupied temperature is grid-independent to about 3%; the slow occupied-zone speeds are not
+yet, and still rise with each refinement, so speeds below about 0.15 m/s should be read as
+uncertain on these grids. Point by point along the two vertical lines the profiles are far from
+converged (mean GCI 70 to 230%, mostly oscillating), as expected for a plume that is averaged
+rather than steady. The heat balance closes as the grid refines, which points to discretisation,
+not a missing heat path, for the deficit in the validation table.
+
+`python -m simulation.case.uncertainty ROOM --samples 8` samples the inputs that dominate indoor
+CFD uncertainty [Chen and Gorle 2022]: each diffuser's flow ±20% (±30% with `--terminal`, from
+measured terminal diffusers), heat gains ±10%, and outdoor temperature ±1 K, by Latin hypercube.
+Each sample is an ordinary run; the report gives the spread of the occupied-zone results.
 
 ### Boundary conditions and sources
 
 | Item | How it is modelled |
 | --- | --- |
 | Walls, floor, ceiling | No slip; no heat flux through them (envelope heat is a source, below) |
-| Radial ceiling diffuser | `cylindricalInletVelocity`: downward speed `Q / A` so the flow is exact, and 2.5 times that outward, so air spreads along the ceiling |
+| Radial ceiling diffuser | `cylindricalInletVelocity`: downward speed `Q / A` (A summed over the patch's faces, which differ in size on a graded grid) so the flow is exact, and 2.5 times that outward, so air spreads along the ceiling |
 | Straight supply | `flowRateInletVelocity`: the flow normal to the face |
-| Supply temperature | Fixed at the scenario's supply temperature |
+| Supply temperature | Fixed at the scenario's supply temperature; no turbulent heat diffusion through the supply face, so the supply's heat is carried only by its flow |
 | Returns | One patch per grille. With several, each takes a design share of the supply (`flow_m3_h`, or its face area) as `flowRateOutletVelocity`, and the largest stays at fixed pressure as the reference, so the ducts, not buoyancy, decide the split. Air leaves at whatever temperature reaches it |
 | Supply turbulence | 5% intensity; mixing length 0.1 of the opening's hydraulic diameter (6 cm for a 600 mm square face) |
 | People, lights, equipment, fan motors | Heat sources spread over the cells of their box: `Q / (ρ · cp)` K·m³/s |

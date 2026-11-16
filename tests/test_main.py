@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 import main
 from simulation import runs
+from simulation.case.mesh_grid import grid_for_room
 from simulation.room import Room
 from simulation.rooms import find_room, room_yaml
 from simulation.runs import run_folder, update_status
@@ -49,7 +50,8 @@ def test_page_and_rooms(client):
 
 def test_check_room(client, office):
     body = client.post("/api/rooms/check", json=office["room"]).json()
-    assert body["cells"]["coarse"] == 48 * 32 * 12
+    room = find_room("office-level-6")
+    assert body["cells"]["coarse"] == grid_for_room(room, "coarse").cell_count
     bad = office["room"] | {"returns": []}
     assert client.post("/api/rooms/check", json=bad).status_code == 422
 

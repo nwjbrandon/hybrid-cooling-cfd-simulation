@@ -107,18 +107,17 @@ Every run can be followed through the six stages of the method, while it runs or
 Snapshots hold temperature and air speed only: comfort is scored once, on the final result. A
 coarse run keeps about 25 to 40 snapshots, under 1 MB.
 
-How long a run takes, with 8 cores on an Apple M-series laptop (measured on 2026-11-12):
+Meshes are graded: small cells at diffusers, grilles and fans and in the occupied zone, larger
+above (coarse 15/25/35 cm, medium 10/20/30 cm, fine 6/12/20 cm). How long a run takes, with 10
+cores on an Apple M-series laptop (measured on 2026-11-17, laptop also busy):
 
-| Room | Coarse (25 cm) | Medium (15 cm) |
-| --- | --- | --- |
-| Meeting room, 4,440 cells | 15 s | not measured |
-| Office, 17,832 cells | 1 to 2.5 min | 7 min |
-| Gate holdroom, 129,264 cells | 6 to 9 min | not measured |
+| Room | Coarse | Medium | Fine |
+| --- | --- | --- | --- |
+| Meeting room | 7,888 cells, 36 s | 17,908 cells, 2.2 min | 67,296 cells, 10 min |
+| Office | 42,912 cells, 7.7 min | about 100,000 cells | about 400,000 cells |
 
-[How the simulation works](how-it-works.md#validation) has every room's results.
-
-A fine mesh has about 15 times the cells of a coarse one and takes about 20 to 40 times as long.
-Use coarse for live demos and fine on the EC2 instance.
+[How the simulation works](how-it-works.md#validation) has every room's results, and the grid
+convergence of the meeting room. Use coarse for live demos and medium or fine on the EC2 instance.
 
 ## Run a room from the command line
 

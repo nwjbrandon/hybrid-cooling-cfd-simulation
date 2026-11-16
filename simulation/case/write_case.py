@@ -32,7 +32,7 @@ from simulation.constants import (
 )
 from simulation.energy_balance import ZoneEstimate, zone_energy_balance
 from simulation.loads import Loads, SupplyLoad, resolve_loads, return_flows
-from simulation.room import Placed, Room, Scenario
+from simulation.room import Placed, Room, Scenario, Vec3
 
 SOLVER = "buoyantBoussinesqSimpleFoam"
 KELVIN = 273.15
@@ -154,7 +154,7 @@ def write_system(plan: CasePlan, cores: int) -> None:
     """Write `system/` and `constant/`: everything except the mesh and fields."""
     case = plan.case_dir
     write_control(plan)
-    foam_file(case / "system/fvSchemes", "dictionary", _schemes())
+    write_schemes(plan, second_order_turbulence=False)
     write_solution(plan, after_ramp=False)
     foam_file(case / "system/blockMeshDict", "dictionary", _block_mesh(plan.grid))
     foam_file(
@@ -185,6 +185,24 @@ def write_system(plan: CasePlan, cores: int) -> None:
     foam_file(case / "constant/fvOptions", "dictionary", _sources(plan))
 
 
+def write_points(plan: CasePlan) -> None:
+    """Move the uniform `blockMesh` points onto the graded grid's lines.
+
+    Call this straight after `blockMesh`: it numbers points
+    `i + (nx+1)(j + (ny+1)k)`, so only their positions change.
+    """
+    path = plan.case_dir / "constant/polyMesh/points"
+    grid = plan.grid
+    z, y, x = np.meshgrid(grid.lines(2), grid.lines(1), grid.lines(0), indexing="ij")
+    points = np.column_stack([x.ravel(), y.ravel(), z.ravel()])
+    header = (
+        "FoamFile\n{\n    version 2.0;\n    format ascii;\n    class vectorField;\n"
+        '    location "constant/polyMesh";\n    object points;\n}\n\n'
+    )
+    body = "\n".join(f"({p[0]:.9g} {p[1]:.9g} {p[2]:.9g})" for p in points)
+    path.write_text(f"{header}{len(points)}\n(\n{body}\n)\n")
+
+
 def write_cell_sets(plan: CasePlan) -> None:
     """Write the air cells and every source zone as cellSets for `setsToZones`.
 
@@ -206,6 +224,10 @@ def write_fields(plan: CasePlan, patch_faces: dict[str, int]) -> None:
     walls = "(" + "|".join(WALL_PATCHES) + ")"
     supplies = list(zip(plan.supply_patches(), plan.loads.supplies, strict=True))
     returns = list(zip(plan.return_patches(), plan.return_flows(), strict=True))
+    supply_areas = {
+        patch: opening_area_m2(item.bounds(), plan.grid, plan.selection.fluid)
+        for patch, item in zip(plan.supply_patches(), plan.room.supplies, strict=True)
+    }
 
     def field(
         name: str,
@@ -241,7 +263,9 @@ def write_fields(plan: CasePlan, patch_faces: dict[str, int]) -> None:
         "[0 1 -1 0 0 0 0]",
         zero_vector,
         {"type": "noSlip"},
-        lambda s, patch: _supply_velocity(s, patch, patch_faces, plan.grid),
+        lambda s, patch: _supply_velocity(
+            s, patch, patch_faces, plan.grid, supply_areas.get(patch, 0.0)
+        ),
         {"type": "inletOutlet", "inletValue": zero_vector, "value": zero_vector},
         lambda flow: {
             "type": "flowRateOutletVelocity",
@@ -327,17 +351,52 @@ def write_fields(plan: CasePlan, patch_faces: dict[str, int]) -> None:
         "[0 2 -1 0 0 0 0]",
         "uniform 0",
         {"type": "calculated", "value": "uniform 0"},
-        lambda s, _: {"type": "calculated", "value": "uniform 0"},
+        # No turbulent diffusion through a supply face: the supply's heat is carried
+        # by its flow, and a fixed 15 °C face would otherwise draw heat out of the
+        # warm air next to it, which the energy balance can't see.
+        lambda s, _: {"type": "fixedValue", "value": "uniform 0"},
         {"type": "calculated", "value": "uniform 0"},
     )
 
 
+def opening_area_m2(item_bounds: tuple[Vec3, Vec3], grid: MeshGrid, fluid) -> float:
+    """Return the area of the boundary faces an opening's patch takes.
+
+    The faces `topoSet` picks: those on the room's boundary, next to an air cell,
+    whose centres lie in the opening's box (grown to half a cell where it is
+    thinner). On a graded grid faces differ in size, so they are summed.
+    """
+    low, high = (list(b) for b in item_bounds)
+    normal = int(np.argmin([hi - lo for lo, hi in zip(low, high, strict=True)]))
+    for axis in range(3):
+        size = grid.local_size(axis, (low[axis] + high[axis]) / 2)
+        if high[axis] - low[axis] < size:
+            middle = (low[axis] + high[axis]) / 2
+            low[axis], high[axis] = middle - 0.51 * size, middle + 0.51 * size
+    centres = grid.centres()[fluid]
+    sizes = grid.label_sizes(np.asarray(fluid))
+    plane = (low[normal] + high[normal]) / 2
+    touching = np.abs(centres[:, normal] - plane) <= 0.5 * sizes[:, normal] + 1e-9
+    inside = np.ones(len(centres), dtype=bool)
+    for axis in range(3):
+        if axis != normal:
+            inside &= (centres[:, axis] >= low[axis]) & (centres[:, axis] <= high[axis])
+    picked = sizes[touching & inside]
+    in_plane = [a for a in range(3) if a != normal]
+    return float((picked[:, in_plane[0]] * picked[:, in_plane[1]]).sum())
+
+
 def _supply_velocity(
-    supply: SupplyLoad, patch: str, patch_faces: dict[str, int], grid: MeshGrid
+    supply: SupplyLoad,
+    patch: str,
+    patch_faces: dict[str, int],
+    grid: MeshGrid,
+    area_m2: float,
 ) -> dict:
     if supply.throw == "radial":
         dx, dy, _ = grid.spacing
-        down = supply.flow_m3_s / (patch_faces[patch] * dx * dy)
+        area = area_m2 or patch_faces[patch] * dx * dy
+        down = supply.flow_m3_s / area
         return {
             "type": "cylindricalInletVelocity",
             "origin": supply.centre,
@@ -463,7 +522,25 @@ def _control(plan: CasePlan, average_from: int | None, end_time: int | None) -> 
     }
 
 
-def _schemes() -> dict:
+SECOND_ORDER_AFTER_ITERATIONS = 500
+"""k and epsilon switch from upwind to limitedLinear here, once the flow has formed."""
+
+
+def write_schemes(plan: CasePlan, second_order_turbulence: bool) -> None:
+    """Write `system/fvSchemes`; k and epsilon upwind at first, then second order."""
+    foam_file(
+        plan.case_dir / "system/fvSchemes",
+        "dictionary",
+        _schemes(second_order_turbulence),
+    )
+
+
+def _schemes(second_order_turbulence: bool = False) -> dict:
+    turbulence = (
+        "bounded Gauss limitedLinear 1"
+        if second_order_turbulence
+        else "bounded Gauss upwind"
+    )
     return {
         "ddtSchemes": {"default": "steadyState"},
         "gradSchemes": {"default": "Gauss linear"},
@@ -471,8 +548,8 @@ def _schemes() -> dict:
             "default": "none",
             "div(phi,U)": "bounded Gauss linearUpwind grad(U)",
             "div(phi,T)": "bounded Gauss limitedLinear 1",
-            "div(phi,k)": "bounded Gauss upwind",
-            "div(phi,epsilon)": "bounded Gauss upwind",
+            "div(phi,k)": turbulence,
+            "div(phi,epsilon)": turbulence,
             "div((nuEff*dev2(T(grad(U)))))": "Gauss linear",
         },
         "laplacianSchemes": {"default": "Gauss linear corrected"},
@@ -496,11 +573,19 @@ def _solution(after_ramp: bool) -> dict:
                 "tolerance": 1e-7,
                 "relTol": 0.01,
             },
-            '"(U|T|k|epsilon)"': {
+            '"(U|k|epsilon)"': {
                 "solver": "smoothSolver",
                 "smoother": "symGaussSeidel",
                 "tolerance": 1e-8,
                 "relTol": 0.1,
+            },
+            # Temperature is solved tighter: in rooms that keep oscillating, loosely
+            # solved iterations don't conserve heat, and the averaged result shows it.
+            "T": {
+                "solver": "smoothSolver",
+                "smoother": "symGaussSeidel",
+                "tolerance": 1e-9,
+                "relTol": 0.01,
             },
         },
         "SIMPLE": {
@@ -663,7 +748,8 @@ def mixing_length_m(size: tuple[float, float, float]) -> float:
 
 def _face_box(item: Placed, grid: MeshGrid) -> tuple[tuple, tuple]:
     low, high = (list(b) for b in item.bounds())
-    for axis, spacing in enumerate(grid.spacing):
+    for axis in range(3):
+        spacing = grid.local_size(axis, (low[axis] + high[axis]) / 2)
         if high[axis] - low[axis] < spacing:
             middle = (low[axis] + high[axis]) / 2
             low[axis] = middle - 0.51 * spacing

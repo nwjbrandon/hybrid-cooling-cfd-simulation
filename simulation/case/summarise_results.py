@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 
+from simulation.case.mesh_grid import grid_payload
 from simulation.case.slice_layers import SECTION, slice_layers, to_grid
 from simulation.case.steady_state import heat_removed_w
 from simulation.case.write_case import CasePlan
@@ -64,13 +65,8 @@ def summarise(
             "ce_filled": scores.ce_filled,
         }
 
-    nx, ny, nz = grid.counts
     slices: dict = {
-        "grid": {
-            "origin": list(grid.origin),
-            "spacing": list(grid.spacing),
-            "counts": [nx, ny, nz],
-        },
+        "grid": grid_payload(grid),
         "plan": {},
         "section": None,
     }
@@ -99,6 +95,7 @@ def summarise(
     summary = {
         "cells": len(plan.selection.fluid),
         "cell_size_m": round(max(grid.spacing), 3),
+        "cell_size_min_m": round(min(float(grid.sizes(a).min()) for a in range(3)), 3),
         "radiant_c": round(radiant_c, 2),
         "exhaust_c": round(exhaust_c, 2),
         "energy": {

@@ -82,11 +82,15 @@ def select_cells(
         )
         for index, source in enumerate(loads.heat)
     ]
-    reach = max(grid.spacing[0], grid.spacing[1])
     for index, (wall, watts) in enumerate(zip(loads.walls, wall_watts, strict=True)):
         start = room.footprint[wall.edge]
         end = room.footprint[(wall.edge + 1) % len(room.footprint)]
         midpoint = ((start[0] + end[0]) / 2, (start[1] + end[1]) / 2, room.height_m / 2)
+        # One cell deep: the size of the cells next to the wall, across it.
+        reach = max(
+            grid.local_size(0, midpoint[0]) if start[0] == end[0] else 0.0,
+            grid.local_size(1, midpoint[1]) if start[1] == end[1] else 0.0,
+        ) or max(grid.local_size(0, midpoint[0]), grid.local_size(1, midpoint[1]))
         heat.append(
             HeatZone(
                 name=f"wall_{index}",
@@ -97,9 +101,9 @@ def select_cells(
             )
         )
 
-    largest = max(grid.spacing)
     fans = []
     for index, fan in enumerate(loads.fans):
+        largest = max(grid.local_size(a, fan.centre[a]) for a in range(3))
         radius = max(fan.diameter_m / 2, 0.6 * largest)
         thickness = max(FAN_DISC_THICKNESS_M, 1.01 * largest)
         labels = _pick(
@@ -114,20 +118,28 @@ def select_cells(
                 labels=labels,
                 direction=fan.direction,
                 flow_m3_s=fan.flow_m3_s,
-                cross_section_m2=_cross_section(centres[labels], fan.direction, grid),
+                cross_section_m2=_cross_section(
+                    labels, centres[labels], fan.direction, grid
+                ),
             )
         )
     return CellSelection(fluid=np.flatnonzero(fluid), heat=heat, fans=fans)
 
 
 def _cross_section(
-    centres: NDArray[np.float64], direction: Vec3, grid: MeshGrid
+    labels: NDArray[np.int64],
+    centres: NDArray[np.float64],
+    direction: Vec3,
+    grid: MeshGrid,
 ) -> float:
+    """Return the zone's mean area across the flow: its volume over its depth."""
     axis = np.asarray(direction)
+    sizes = grid.label_sizes(labels)
     along = centres @ axis
-    step = float(np.abs(axis) @ np.asarray(grid.spacing))
+    step = float((np.abs(axis) @ sizes.T).mean())
     thickness = float(np.ptp(along)) + step
-    return len(centres) * grid.cell_volume_m3 / thickness
+    volume = float(np.prod(sizes, axis=1).sum())
+    return volume / thickness
 
 
 def _box(centre: Vec3, size: Vec3) -> tuple[Vec3, Vec3]:
@@ -142,7 +154,8 @@ def _grown(
     if not grow:
         return bounds
     low, high = list(bounds[0]), list(bounds[1])
-    for axis, spacing in enumerate(grid.spacing):
+    for axis in range(3):
+        spacing = grid.local_size(axis, (low[axis] + high[axis]) / 2)
         if high[axis] - low[axis] < spacing:
             middle = (low[axis] + high[axis]) / 2
             low[axis] = middle - 0.51 * spacing

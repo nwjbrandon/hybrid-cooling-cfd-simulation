@@ -32,6 +32,7 @@ from simulation.case.write_case import (
     AVERAGE_ITERATIONS,
     HEAT_RAMP_ITERATIONS,
     KELVIN,
+    SECOND_ORDER_AFTER_ITERATIONS,
     SOLVER,
     WALL_PATCHES,
     CasePlan,
@@ -39,6 +40,8 @@ from simulation.case.write_case import (
     write_cell_sets,
     write_control,
     write_fields,
+    write_points,
+    write_schemes,
     write_solution,
     write_system,
 )
@@ -90,6 +93,7 @@ def run_simulation(run_dir: Path, cores: int) -> None:
 def _mesh(plan: CasePlan) -> dict[str, int]:
     case = plan.case_dir
     _tool(case, "blockMesh")
+    write_points(plan)
     write_cell_sets(plan)
     _tool(case, "setsToZones", "-noFlipMap")
     _tool(case, "subsetMesh", "fluid", "-patch", "walls", "-overwrite")
@@ -126,6 +130,7 @@ def _solve(plan: CasePlan, cores: int, run_dir: Path) -> SolveOutcome:
     outcome = SolveOutcome()
     end_time = plan.max_iterations
     relaxed = False
+    second_order = False
     probes = ProbeReader(case)
     snapshots = SnapshotWriter(plan, run_dir)
     with log_path.open("w") as log:
@@ -143,6 +148,9 @@ def _solve(plan: CasePlan, cores: int, run_dir: Path) -> SolveOutcome:
             if not relaxed and iteration >= HEAT_RAMP_ITERATIONS:
                 write_solution(plan, after_ramp=True)
                 relaxed = True
+            if not second_order and iteration >= SECOND_ORDER_AFTER_ITERATIONS:
+                write_schemes(plan, second_order_turbulence=True)
+                second_order = True
             history = read_outlet_history(case)
             monitors = read_monitors(case)
             write_history(plan, run_dir, history, monitors, outcome.average_from)

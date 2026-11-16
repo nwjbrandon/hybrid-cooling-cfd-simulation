@@ -31,9 +31,11 @@ def test_preview_before_and_after_meshing(tmp_path, plan):
     write_mesh_preview(plan, tmp_path)
     preview = _read_gz(tmp_path / MESH_FILE)
     assert preview["patches"] is None
-    assert preview["grid"]["counts"] == [16, 12, 10]
+    assert preview["grid"]["counts"] == list(plan.grid.counts)
+    assert len(preview["grid"]["z"]) == plan.grid.counts[2] + 1
     assert set(preview["layers"]) == {"0.6", "1.2", "1.8", "section"}
-    assert len(preview["layers"]["1.2"]) == 16 * 12
+    nx, ny, _ = plan.grid.counts
+    assert len(preview["layers"]["1.2"]) == nx * ny
     assert [s["kind"] for s in preview["sources"]][-1] == "wall"
     assert preview["fans"][0]["cells"] >= 1
     write_mesh_preview(plan, tmp_path, {"supply_0": 4, "outlet": 4})

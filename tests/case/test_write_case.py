@@ -1,9 +1,12 @@
 import pytest
 
 from simulation.case.write_case import (
+    opening_area_m2,
     plan_case,
     write_cell_sets,
     write_fields,
+    write_points,
+    write_schemes,
     write_solution,
     write_system,
 )
@@ -21,7 +24,7 @@ def test_system_files(plan):
         assert (case / "system" / name).exists()
     assert "numberOfSubdomains 4;" in (case / "system/decomposeParDict").read_text()
     block = (case / "system/blockMeshDict").read_text()
-    assert "(16 12 10)" in block
+    assert f"({' '.join(map(str, plan.grid.counts))})" in block
     options = (case / "constant/fvOptions").read_text()
     assert "scalarSemiImplicitSource" in options
     assert "vectorFixedValueConstraint" in options
@@ -66,10 +69,16 @@ def test_fields_name_every_patch(plan):
     assert "return_0" in velocity
     epsilon = (plan.case_dir / "0/epsilon").read_text()
     assert "mixingLength 0.05;" in epsilon  # 0.1 of a 0.5 m square face
-    # 0.1 m³/s down through 4 faces of 0.25 m x 0.25 m, then 2.5 times that outward.
+    # 0.1 m³/s down through the faces under the 0.5 m square diffuser, then 2.5
+    # times that outward. The faces' area is summed from the graded grid.
     assert "type cylindricalInletVelocity;" in velocity
-    assert "axialVelocity 0.4;" in velocity
-    assert "radialVelocity 1;" in velocity
+    area = opening_area_m2(
+        plan.room.supplies[0].bounds(), plan.grid, plan.selection.fluid
+    )
+    assert 0.2 < area < 0.4
+    down = 0.1 / area
+    assert f"axialVelocity {down:.8g};" in velocity
+    assert f"radialVelocity {2.5 * down:.8g};" in velocity
 
 
 def test_straight_supply_uses_flow_rate(tmp_path, box_room):
@@ -124,3 +133,36 @@ def test_monitor_points_are_air_cells_at_head_height(plan):
     }
     assert all(point in centres for point in points)
     assert len({p[2] for p in points}) == 1
+
+
+def test_turbulence_schemes_go_second_order(plan):
+    write_system(plan, cores=1)
+    schemes = plan.case_dir / "system/fvSchemes"
+    assert "div(phi,k) bounded Gauss upwind;" in schemes.read_text()
+    write_schemes(plan, second_order_turbulence=True)
+    assert "div(phi,k) bounded Gauss limitedLinear 1;" in schemes.read_text()
+
+
+def test_points_follow_the_graded_lines(plan):
+    (plan.case_dir / "constant/polyMesh").mkdir(parents=True)
+    write_points(plan)
+    text = (plan.case_dir / "constant/polyMesh/points").read_text()
+    nx, ny, nz = plan.grid.counts
+    count = (nx + 1) * (ny + 1) * (nz + 1)
+    assert f"\n{count}\n(" in text
+    rows = [line for line in text.splitlines() if line.startswith("(") and line != "("]
+    first, second = (
+        tuple(float(v) for v in row.strip("()").split()) for row in rows[:2]
+    )
+    assert first == pytest.approx(plan.grid.origin)
+    assert second == pytest.approx((plan.grid.x[1], plan.grid.y[0], plan.grid.z[0]))
+    # Point (0, 1, 0) comes after the first row of nx + 1 points.
+    row = tuple(float(v) for v in rows[nx + 1].strip("()").split())
+    assert row == pytest.approx((plan.grid.x[0], plan.grid.y[1], plan.grid.z[0]))
+
+
+def test_supply_faces_carry_no_turbulent_heat_diffusion(plan):
+    write_fields(plan, {"supply_0": 4, "return_0": 4})
+    alphat = (plan.case_dir / "0/alphat").read_text()
+    supply = alphat[alphat.index("supply_0") :]
+    assert "type fixedValue;" in supply[: supply.index("}")]

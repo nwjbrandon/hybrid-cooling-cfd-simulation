@@ -54,7 +54,7 @@ def slice_layers(grid: MeshGrid, room: Room) -> list[SliceLayer]:
         SliceLayer(
             key=f"{height:g}",
             axis=PLAN_AXIS,
-            layer=min(int(height / grid.spacing[2]), nz - 1),
+            layer=_cell_at(grid, 2, height),
             position=height,
             nx=nx,
             rows=ny,
@@ -63,18 +63,26 @@ def slice_layers(grid: MeshGrid, room: Room) -> list[SliceLayer]:
         if height < room.height_m
     ]
     section_y = room.supplies[0].centre[1]
-    row = min(max(int((section_y - grid.origin[1]) / grid.spacing[1]), 0), ny - 1)
+    row = _cell_at(grid, 1, section_y)
+    y = grid.lines(1)
     layers.append(
         SliceLayer(
             key=SECTION,
             axis=SECTION_AXIS,
             layer=row,
-            position=grid.origin[1] + (row + 0.5) * grid.spacing[1],
+            position=float((y[row] + y[row + 1]) / 2),
             nx=nx,
             rows=nz,
         )
     )
     return layers
+
+
+def _cell_at(grid: MeshGrid, axis: int, coordinate: float) -> int:
+    """Return the index of the cell containing a coordinate along an axis."""
+    line = grid.lines(axis)
+    index = int(np.searchsorted(line, coordinate, side="right")) - 1
+    return min(max(index, 0), len(line) - 2)
 
 
 def to_grid(

@@ -20,7 +20,14 @@ def test_obstacle_cells_are_not_air(box_room):
         & (centres[:, 2] < 0.8)
     )
     assert not in_table.any()
-    assert len(selection.fluid) == grid.cell_count - 4 * 4 * 3
+    # The table (1 x 1 x 0.8 m around (2, 1.5, 0.4)) removes the cells centred in it.
+    all_centres = grid.centres()
+    table = (
+        (np.abs(all_centres[:, 0] - 2) <= 0.5)
+        & (np.abs(all_centres[:, 1] - 1.5) <= 0.5)
+        & (all_centres[:, 2] <= 0.8)
+    )
+    assert len(selection.fluid) == grid.cell_count - table.sum()
 
 
 def test_every_source_has_air_cells(box_room):

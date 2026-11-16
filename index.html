@@ -482,10 +482,13 @@ function gridFor(room, size) {
   const ext = [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), room.height_m];
   return ext.reduce((n, e) => n * Math.max(2, Math.ceil(e / size - 1e-9)), 1);
 }
+/* Graded presets: cell sizes at devices, in the occupied zone and elsewhere (mesh_grid.py). */
+const PRESET_SIZES = { coarse: "15/25/35 cm", medium: "10/20/30 cm", fine: "6/12/20 cm" };
 function updateMeshNote() {
-  const cells = gridFor(state.room, CELL[state.mesh]);
-  const minutes = state.mesh === "coarse" ? "about 1–5 min" : state.mesh === "medium" ? "about 5–20 min" : "about 15–60 min";
-  $("meshNote").textContent = `${CELL[state.mesh] * 100} cm cells · up to ${cells.toLocaleString()} cells · ${minutes} on 8 cores`;
+  const viewedCells = state.viewed && state.meshPreview && state.runStatus?.mesh === state.mesh ? state.meshPreview.grid.cells : null;
+  const known = viewedCells ?? (state.entry && state.entry.room === state.room && state.entry.cells ? state.entry.cells[state.mesh] : null);
+  const cells = known ?? gridFor(state.room, CELL[state.mesh]);
+  $("meshNote").textContent = `Graded cells of ${PRESET_SIZES[state.mesh]} (devices/occupied zone/above) · ${known ? "" : "about "}${cells.toLocaleString()} cells in the bounding box`;
 }
 $("meshSeg").addEventListener("click", (e) => {
   const b = e.target.closest("button"); if (!b) return;
@@ -716,9 +719,8 @@ function layerFor(section) {
   const m = state.meshPreview;
   if (step === "cells" || step === "mesh") {
     if (!m || !m.layers[key]) return null;
-    const [nx, ny, nz] = m.grid.counts;
-    return { values: m.layers[key], nx, rows: section ? nz : ny, grid: m.grid, sectionY: m.section_y,
-      colourOf: (v) => (KIND_COLOURS[v] ? hex(KIND_COLOURS[v]) : null), label: "Cell kinds" };
+    return shapeLayer(m.grid, section, m.layers[key], null, {
+      sectionY: m.section_y, colourOf: (v) => (KIND_COLOURS[v] ? hex(KIND_COLOURS[v]) : null), label: "Cell kinds" });
   }
   const field = step === "solve" && state.field.startsWith("pmv") ? "temp" : state.field;
   const source = step === "solve" ? state.snapshot : step === "comfort" ? state.slices : null;
@@ -726,11 +728,50 @@ function layerFor(section) {
   if (!source || !grid) return null;
   const fields = section ? source.section?.fields : source.plan?.[key];
   if (!fields || !fields[field]) return null;
-  const [nx, ny, nz] = grid.counts;
-  return { values: fields[field], nx, rows: section ? nz : ny, grid, sectionY: source.section?.y,
-    colourOf: (v) => colour(field, v), ux: fields.ux, uv: section ? fields.uz : fields.uy,
-    hatch: field.startsWith("pmv") ? fields.temp : null,
-    label: `${FIELDS[field].label}${step === "solve" ? ` at iteration ${source.iteration}` : ""}`, field };
+  return shapeLayer(grid, section, fields[field], field.startsWith("pmv") ? fields.temp : null, {
+    sectionY: source.section?.y, colourOf: (v) => colour(field, v), ux: fields.ux, uv: section ? fields.uz : fields.uy,
+    label: `${FIELDS[field].label}${step === "solve" ? ` at iteration ${source.iteration}` : ""}`, field });
+}
+
+/* Grids from format 4 carry their line positions; older ones are uniform. */
+function gridLines(grid) {
+  if (grid.x) return [grid.x, grid.y, grid.z];
+  return [0, 1, 2].map((a) => Array.from({ length: grid.counts[a] + 1 }, (_, i) => grid.origin[a] + i * grid.spacing[a]));
+}
+function cellAt(lines, v) {
+  let lo = 0, hi = lines.length - 2;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (lines[mid] <= v) lo = mid; else hi = mid - 1; }
+  return lo;
+}
+function isUniform(lines) {
+  const d0 = lines[1] - lines[0];
+  return lines.every((v, i) => i === 0 || Math.abs(v - lines[i - 1] - d0) < 1e-6);
+}
+/* A layer's values on its cells, plus a picture of them on even pixels: a graded grid's
+   cells differ in size, so they are resampled (two pixels to the smallest cell). */
+function shapeLayer(grid, section, values, hatch, extra) {
+  const [xl, yl, zl] = gridLines(grid);
+  const rl = section ? zl : yl;
+  const nx = xl.length - 1, rows = rl.length - 1;
+  const extent = { x0: xl[0], x1: xl[nx], r0: rl[0], r1: rl[rows] };
+  let picture = { values, hatch, nx, rows };
+  if (!isUniform(xl) || !isUniform(rl)) {
+    const minDiff = (l) => Math.min(...l.slice(1).map((v, i) => v - l[i]));
+    const W = extent.x1 - extent.x0, H = extent.r1 - extent.r0;
+    const px = Math.max(Math.min(minDiff(xl), minDiff(rl)) / 2, W / 1400, H / 1400);
+    const nX = Math.max(1, Math.round(W / px)), nR = Math.max(1, Math.round(H / px));
+    const ix = Array.from({ length: nX }, (_, i) => cellAt(xl, xl[0] + ((i + 0.5) * W) / nX));
+    const ir = Array.from({ length: nR }, (_, r) => cellAt(rl, rl[0] + ((r + 0.5) * H) / nR));
+    const map = (array) => {
+      if (!array) return null;
+      const out = new Array(nX * nR);
+      for (let r = 0; r < nR; r++) for (let i = 0; i < nX; i++) out[r * nX + i] = array[ir[r] * nx + ix[i]];
+      return out;
+    };
+    picture = { values: map(values), hatch: map(hatch), nx: nX, rows: nR };
+  }
+  return { ...extra, grid, extent, xl, rl, cellNx: nx, cellRows: rows, cellValues: values,
+    values: picture.values, hatch: picture.hatch, nx: picture.nx, rows: picture.rows };
 }
 
 function drawScene() {
@@ -822,6 +863,10 @@ function stepInfo(key) {
   if (key === "grid") {
     if (!m) return "<p>Waiting for the grid.</p>";
     const [nx, ny, nz] = m.grid.counts;
+    if (m.grid.x) {
+      const sizes = gridLines(m.grid).flatMap((l) => l.slice(1).map((v, i) => v - l[i]));
+      return `<p><b>A graded grid over the room's bounding box.</b> ${nx} × ${ny} × ${nz} = ${m.grid.cells.toLocaleString()} cells from ${fmt(Math.min(...sizes) * 100, 0)} to ${fmt(Math.max(...sizes) * 100, 0)} cm: small at diffusers, grilles and fans and in the occupied zone, growing by at most 1.2 per cell elsewhere. Lines fall on the walls. <code>blockMesh</code> builds the cells and Python moves its points onto these lines, numbering cells x first, then y, then z.</p>`;
+    }
     return `<p><b>A uniform grid over the room's bounding box.</b> ${nx} × ${ny} × ${nz} = ${m.grid.cells.toLocaleString()} cubes of ${fmt(m.grid.spacing[0] * 100, 0)} cm. <code>blockMesh</code> builds it, numbering cells x first, then y, then z, so Python knows every cell's number from its position.</p>`;
   }
   if (key === "cells") {
@@ -1066,20 +1111,21 @@ function addSlice3d(g) {
   const flat = layerFor(false), section = layerFor(true);
   const layer = flat || section;
   if (!layer) return;
-  const [dx, dy, dz] = layer.grid.spacing, [x0, y0] = layer.grid.origin, nx = layer.nx;
   const plane = (l, opacity) => {
     const texture = new THREE.CanvasTexture(paint(l.values, l.nx, l.rows, l.colourOf, true, l.hatch));
     texture.magFilter = THREE.NearestFilter; texture.colorSpace = THREE.SRGBColorSpace;
     return new THREE.MeshBasicMaterial({ map: texture, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false });
   };
   if (flat) {
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(nx * dx, flat.rows * dy), plane(flat, 1));
-    mesh.position.set(x0 + (nx * dx) / 2, y0 + (flat.rows * dy) / 2, state.height);
+    const e = flat.extent;
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(e.x1 - e.x0, e.r1 - e.r0), plane(flat, 1));
+    mesh.position.set((e.x0 + e.x1) / 2, (e.r0 + e.r1) / 2, state.height);
     g.add(mesh);
   }
   if (section) {
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(nx * dx, section.rows * dz), plane(section, 0.55));
-    mesh.position.set(x0 + (nx * dx) / 2, section.sectionY, (section.rows * dz) / 2);
+    const e = section.extent;
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(e.x1 - e.x0, e.r1 - e.r0), plane(section, 0.55));
+    mesh.position.set((e.x0 + e.x1) / 2, section.sectionY, (e.r0 + e.r1) / 2);
     mesh.rotation.x = Math.PI / 2;
     g.add(mesh);
   }
@@ -1109,19 +1155,21 @@ function draw2d() {
   const ink = style.getPropertyValue("--ink").trim(), wall = style.getPropertyValue("--wall").trim(), muted = style.getPropertyValue("--muted").trim();
   const layer = layerFor(section);
   if (layer) {
-    const nx = layer.nx, rows = layer.rows, [dx, dy, dz] = layer.grid.spacing, [x0, y0] = layer.grid.origin;
-    const img = paint(layer.values, nx, rows, layer.colourOf, true, layer.hatch);
+    const e = layer.extent;
+    const img = paint(layer.values, layer.nx, layer.rows, layer.colourOf, true, layer.hatch);
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(img, X(x0), Y(section ? rows * dz : y0 + rows * dy), nx * dx * scale, rows * (section ? dz : dy) * scale);
+    ctx.drawImage(img, X(e.x0), Y(e.r1), (e.x1 - e.x0) * scale, (e.r1 - e.r0) * scale);
     if ($("arrows").checked && layer.ux && layer.uv) {
-      const stepCells = Math.max(1, Math.round(0.6 / dx));
+      /* One arrow every 0.6 m, from the cell under each lattice point. */
+      const pitch = 0.6, nx = layer.cellNx;
       ctx.strokeStyle = ink; ctx.globalAlpha = 0.55; ctx.lineWidth = 1;
-      for (let j = Math.floor(stepCells / 2); j < rows; j += stepCells) for (let i = Math.floor(stepCells / 2); i < nx; i += stepCells) {
+      for (let ry = e.r0 + pitch / 2; ry < e.r1; ry += pitch) for (let rx = e.x0 + pitch / 2; rx < e.x1; rx += pitch) {
+        const i = cellAt(layer.xl, rx), j = cellAt(layer.rl, ry);
         const a = layer.ux[j * nx + i], b = layer.uv[j * nx + i];
         if (a === null || b === null) continue;
         const speed = Math.hypot(a, b); if (speed < 0.03) continue;
-        const len = Math.min(1, speed / 1.5) * stepCells * dx * scale * 0.9;
-        const cx = X(x0 + (i + 0.5) * dx), cy = section ? Y((j + 0.5) * dz) : Y(y0 + (j + 0.5) * dy);
+        const len = Math.min(1, speed / 1.5) * pitch * scale * 0.9;
+        const cx = X((layer.xl[i] + layer.xl[i + 1]) / 2), cy = Y((layer.rl[j] + layer.rl[j + 1]) / 2);
         const ex = cx + (a / speed) * len, ey = cy - (b / speed) * len;
         ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(ex, ey);
         const ang = Math.atan2(ey - cy, ex - cx);
@@ -1134,11 +1182,10 @@ function draw2d() {
   }
   const m = state.meshPreview;
   if (state.viewed && state.step === "grid" && m) {
-    const [nx, ny, nz] = m.grid.counts, [dx, dy, dz] = m.grid.spacing, [x0, y0] = m.grid.origin;
-    const rows = section ? nz : ny, dr = section ? dz : dy, r0 = section ? 0 : y0;
+    const [xl, yl, zl] = gridLines(m.grid), rl = section ? zl : yl;
     ctx.strokeStyle = muted; ctx.globalAlpha = 0.45; ctx.lineWidth = 0.6; ctx.beginPath();
-    for (let i = 0; i <= nx; i++) { ctx.moveTo(X(x0 + i * dx), Y(r0)); ctx.lineTo(X(x0 + i * dx), Y(r0 + rows * dr)); }
-    for (let j = 0; j <= rows; j++) { ctx.moveTo(X(x0), Y(r0 + j * dr)); ctx.lineTo(X(x0 + nx * dx), Y(r0 + j * dr)); }
+    xl.forEach((x) => { ctx.moveTo(X(x), Y(rl[0])); ctx.lineTo(X(x), Y(rl[rl.length - 1])); });
+    rl.forEach((r) => { ctx.moveTo(X(xl[0]), Y(r)); ctx.lineTo(X(xl[xl.length - 1]), Y(r)); });
     ctx.stroke(); ctx.globalAlpha = 1;
   }
   const s = layer;

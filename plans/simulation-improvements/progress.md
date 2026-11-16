@@ -66,6 +66,27 @@ Record here any change to the plan made while building (what, why, which part wa
 - 2026-11-17, PR 3: run format version 3 (per-return patches, monitors in `history.json`,
   `convergence` and `yplus` in the summary).
 
+- 2026-11-17, PR 4: the graded grid is built by `blockMesh` with uniform cells of the same counts,
+  then Python rewrites `constant/polyMesh/points` onto the graded lines (blockMesh numbers points
+  `i + (nx+1)(j + (ny+1)k)`, checked on a 3 × 2 × 1 block). Multi-section `simpleGrading` was
+  tried first and dropped: it can't put lines on arbitrary positions. `checkMesh`: aspect ratio
+  1.75, zero non-orthogonality and skewness on the meeting room.
+- 2026-11-17, PR 4: lines are placed by equidistributing 1/size of a growth-limited target
+  (size <= t(y) + 0.2 |x - y|), landing exactly on the bounds and every footprint corner;
+  device, obstacle and occupied-zone edges are not forced lines (cells are picked by centre, as
+  before). Measured growth <= 1.22 per cell.
+- 2026-11-17, PR 4: **preset targets changed from part 02.** On a structured grid a refined band
+  spans the whole room, so part 02's targets give about 5 times its cell estimates (office coarse
+  106 k, not 20 k; gate holdroom 1 M). Coarse is now 15/25/35 cm (4 cells across a 600 mm
+  diffuser, part 02's minimum), medium takes part 02's coarse (10/20/30) and fine part 02's medium
+  (6/12/20). Office: 43 k / 106 k / 406 k cells in the bounding box.
+- 2026-11-17, PR 4: supply faces now have `alphat` fixed at 0: the fixed-temperature supply face
+  was conducting heat out of the warm air next to it, invisible to the exhaust-based energy check
+  (meeting room on the graded grid: -4.5 % -> -2.8 %). A residual heat-balance deficit of about
+  1-5 % remains in unsteady rooms (open; revisit after the fan thrust model in PR 5).
+- 2026-11-17, PR 4: the uncertainty CLI varies outdoor temperature ±1 K as a stand-in for wall and
+  slab surface temperatures until walls carry heat (PR 6).
+
 ## Research (2026-11-17)
 
 - [x] Sources the user gave, saved in `references/` (Medium saved by hand by the user)
@@ -207,7 +228,16 @@ All 14 decided on 2026-11-17: follow the recommendations.
     and old fixture runs still show their old cards
   - CE table on 200,000 cells: 0.22 s against 9.0 s direct
 - [ ] PR 3: solver fixes and convergence
-- [ ] PR 4: graded grid; GCI
+- [x] PR 4: graded grid; GCI; uncertainty CLI (C6, C8, C71)
+  - Checked: 249 unit tests (GCI against Celik et al. 2008 Table 1, all three columns), lint,
+    OpenFOAM smoke test on the graded grid (sealed box within 0.1 K of analytic, energy within
+    1 %), `checkMesh` OK, meeting room and office runs, page: graded grid overlay, slices and
+    replay of old and new runs
+  - Meeting room GCI (7.9 k / 17.9 k / 67.3 k cells): occupied temperature rise GCI_fine 3.2 %;
+    occupied mean speed not in the asymptotic range (p 0.28, GCI 108 %); energy balance -2.5 %,
+    -1.7 %, 0.0 % as the grid refines
+  - Office GCI not run (fine grid about 400 k cells, hours on the laptop): run it on the EC2
+    instance with `python -m simulation.case.grid_study office-level-6`
 - [ ] PR 4b: true 3D replay
 - [ ] PR 5: diffusers and fans; calibration; V6
 - [ ] PR 6: heat split; wall patches

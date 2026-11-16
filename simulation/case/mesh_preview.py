@@ -10,6 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
+from simulation.case.mesh_grid import grid_payload
 from simulation.case.slice_layers import SECTION, slice_layers
 from simulation.case.write_case import CasePlan
 
@@ -70,12 +71,7 @@ def write_mesh_preview(
         f"External wall {w.edge}" for w in plan.loads.walls
     ]
     preview = {
-        "grid": {
-            "origin": list(grid.origin),
-            "spacing": list(grid.spacing),
-            "counts": list(grid.counts),
-            "cells": grid.cell_count,
-        },
+        "grid": {**grid_payload(grid), "cells": grid.cell_count},
         "kinds": KIND_NAMES,
         "layers": layers,
         "section_y": section_y,

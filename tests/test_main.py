@@ -216,3 +216,40 @@ def test_run_keeps_scenario_name_and_source(client, office):
     assert client.get(f"/api/runs/{status['id']}").json()["request"][
         "scenario_name"
     ] == ("no-fans")
+
+
+def test_edit_room_round_trip(client):
+    text = client.get("/api/rooms/office-level-6/source").text
+    body = client.post(
+        "/api/rooms/edit",
+        json={
+            "text": text,
+            "ops": [
+                {
+                    "op": "move",
+                    "list": "fans",
+                    "name": "Bladeless fan 1",
+                    "centre": [3.5, 2.4, 2.7],
+                },
+                {
+                    "op": "add",
+                    "list": "returns",
+                    "item": {"centre": [1, 7, 3], "size": [0.6, 0.6, 0]},
+                },
+            ],
+        },
+    ).json()
+    assert body["ok"]
+    assert body["added"] == ["Return"] or body["added"] == ["Return 2"]
+    assert body["room"]["fans"][0]["centre"] == [3.5, 2.4, 2.7]
+    assert "# Inputs from the Megagenix report" in body["text"]
+    assert body["estimate"]["room_c"] > 0
+    refused = client.post(
+        "/api/rooms/edit",
+        json={
+            "text": text,
+            "ops": [{"op": "remove", "list": "supplies", "name": "Ceiling diffuser"}],
+        },
+    ).json()
+    assert not refused["ok"]
+    assert "invalid" in refused["message"]

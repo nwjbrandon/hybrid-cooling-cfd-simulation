@@ -35,6 +35,11 @@ Record here any change to the plan made while building (what, why, which part wa
 - 2026-11-17, PR 1b: `/api/rooms` includes each file's source text, so runs of library rooms save
   `source.yaml` too.
 
+- 2026-11-17, PR 1c: editing happens on the top view (2D canvas); the 3D view still updates with
+  each edit but isn't a drag target. Items are placed in the room's middle and then dragged,
+  rather than dragged from the palette. Undo/redo are snapshots of the YAML text for editor
+  operations; typing in the YAML pane has CodeMirror's own undo.
+
 ## Research (2026-11-17)
 
 - [x] Sources the user gave, saved in `references/` (Medium saved by hand by the user)
@@ -157,7 +162,14 @@ All 14 decided on 2026-11-17: follow the recommendations.
     and ran 4 office runs (default 22.4 °C, reduced-supply 25.9 °C / PMV −0.15, peak 23.5 °C,
     no-fans max speed 0.8 m/s vs 2.9 m/s), a scenario run replays all six steps
   - reduced-supply hit the 5,000-iteration cap without settling: to be fixed by PR 3 (C4)
-- [ ] PR 1c: 3D room editor with YAML round trip
+- [x] PR 1c: 3D room editor with YAML round trip (C85)
+  - `simulation/room_edit.py` applies editor operations with ruamel round trip; library files
+    round-trip byte for byte; `/api/rooms/edit`
+  - Checked: 214 unit tests, lint, smoke test; page (headless Chromium): add from palette, drag
+    with snap, arrow nudge, property edit, invalid edit refused with the YAML unchanged, repeat as
+    a line pattern, L-shaped footprint drawn with right-angle snap, undo/redo, comments kept,
+    duplicate id refused on save, saved under a new id, then a coarse CFD run of the edited room
+    succeeded (3 fans, L footprint: occupied 23.2 °C, max 2.3 m/s)
 - [ ] PR 2: comfort fixes; CE lookup table
 - [ ] PR 3: solver fixes and convergence
 - [ ] PR 4: graded grid; GCI

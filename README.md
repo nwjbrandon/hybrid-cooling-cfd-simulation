@@ -192,7 +192,22 @@ scenarios:
 
 **Edit room** opens the file beside the 3D view: the room, the estimate and the cell count update
 as you type, mistakes are underlined with their line, and **Save to library** writes it to
-`rooms/`. From the command line:
+`rooms/` (under a new id; it won't overwrite another room's id).
+
+You can also build the room without typing. In edit mode the view switches to the top view:
+
+- **Add** places a diffuser, return, fan, obstacle, people, lights or equipment in the room's
+  middle; **Draw footprint** takes corners by clicking (snapped to 0.1 m and to right angles;
+  click the first corner or press Enter to finish); **Height** sets the ceiling.
+- Click an object to select it; drag it (0.1 m snap) or nudge it with the arrow keys (Shift for
+  1 m); change it in **Properties**; Delete removes it; **Repeat as grid/line** turns it into a
+  pattern.
+- **Undo** and **Redo** (or Ctrl/Cmd+Z, Shift+Ctrl/Cmd+Z) step through these edits.
+
+Every edit is written back into the YAML on the server, keeping its comments, `extends`, `vars`
+and patterns. Moving a copy made by a pattern moves the whole pattern, and changing its properties
+changes every copy; changes to an object from a template are written as `set`, `remove` or
+`add` in your file. From the command line:
 
 ```bash
 uv run python -m simulation.rooms check rooms/office-level-7-east.yaml     # errors, warnings

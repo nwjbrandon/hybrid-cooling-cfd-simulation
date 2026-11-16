@@ -10,7 +10,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from simulation import rooms as rooms_module
 from simulation.case.mesh_grid import grid_for_room
@@ -19,6 +19,7 @@ from simulation.case.snapshots import HISTORY_FILE, INDEX_FILE, SNAPSHOTS_DIR
 from simulation.estimate_room import estimate_room
 from simulation.room import Room, Scenario
 from simulation.room_checks import check_room as check_room_layout
+from simulation.room_edit import MAX_OPS, EditError, apply_edits
 from simulation.room_source import ResolvedRoom, resolve_text
 from simulation.room_text import MAX_BYTES
 from simulation.rooms import (
@@ -135,6 +136,41 @@ async def resolve_room(request: Request) -> dict:
     return {"ok": True, "problems": [], **body}
 
 
+class RoomEdit(BaseModel):
+    """Room-file text and editor changes to apply to it, in order."""
+
+    text: str = Field(max_length=1_000_000)
+    ops: list[dict] = Field(max_length=MAX_OPS)
+
+
+@app.post("/api/rooms/edit")
+def edit_room(edit: RoomEdit) -> dict:
+    """Apply room-editor changes to the YAML, keeping comments and structure.
+
+    Answers 200 with the new text and the resolved room, or `ok: false` with
+    the reason, so the editor keeps the last good text.
+    """
+    try:
+        text, resolved, added = apply_edits(edit.text, edit.ops)
+    except EditError as error:
+        problems = [
+            {
+                "msg": p["message"] + _where(p),
+                "line": p["line"],
+                "column": p["column"],
+                "file": p.get("file"),
+            }
+            for p in error.problems
+        ]
+        return {"ok": False, "message": str(error), "problems": problems}
+    body = _resolved_body(resolved)
+    try:
+        body["estimate"] = asdict(estimate_room(resolved.room, resolved.scenario))
+    except ValueError:
+        body["estimate"] = None
+    return {"ok": True, "text": text, "added": added, "problems": [], **body}
+
+
 SAVE_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,63}\.yaml")
 
 
@@ -184,6 +220,16 @@ def _resolved_body(resolved: ResolvedRoom) -> dict:
         ],
         "warnings": [
             {"message": w.message, "item": w.item} for w in check_room_layout(room)
+        ],
+        "origins": [
+            {
+                "list": key,
+                "name": name,
+                "file": source.pos.file if source.pos else None,
+                "line": source.pos.line if source.pos else None,
+                "from_pattern": source.from_pattern,
+            }
+            for (key, name), source in resolved.sources.items()
         ],
         "cells": {
             preset: grid_for_room(room, preset).cell_count

@@ -65,6 +65,7 @@ class SrcDict(dict):
         super().__init__(*args, **kwargs)
         self.pos = pos
         self.key_pos: dict[str, Pos] = {}
+        self.from_pattern = False
 
 
 class SrcList(list):
@@ -128,14 +129,28 @@ class NamedScenario:
     room: Room | None = None
 
 
+@dataclass(frozen=True)
+class ItemSource:
+    """Where a resolved object was written, and whether a pattern made it."""
+
+    pos: Pos | None
+    from_pattern: bool
+
+
 @dataclass
 class ResolvedRoom:
-    """A room file resolved: the room, its default scenario and named scenarios."""
+    """A room file resolved: the room, its default scenario and named scenarios.
+
+    `sources` maps each object, by list and name, to where it was written, so
+    an editor can change the right line: the item itself, the pattern that made
+    it, or (for a template's item) a `set` in the file being edited.
+    """
 
     room: Room
     scenario: Scenario
     scenarios: list[NamedScenario] = field(default_factory=list)
     document: dict[str, Any] = field(default_factory=dict)
+    sources: dict[tuple[str, str], ItemSource] = field(default_factory=dict)
 
     def find_scenario(self, name: str) -> NamedScenario:
         """Return the named scenario.
@@ -358,7 +373,15 @@ def _resolve(document: SrcDict) -> ResolvedRoom:
         if not isinstance(spec, SrcDict):
             raise _Fail(f"scenario {name} must be a map of overrides", pos)
         named.append(_named(name, spec, room, room_doc, defaults, pos))
-    return ResolvedRoom(room, scenario, named, _plain(room_doc))
+    sources = {
+        (key, item.get("name")): ItemSource(
+            getattr(item, "pos", None), getattr(item, "from_pattern", False)
+        )
+        for key in LIST_KEYS
+        for item in room_doc.get(key) or []
+        if isinstance(item, dict)
+    }
+    return ResolvedRoom(room, scenario, named, _plain(room_doc), sources)
 
 
 def _variables(document: SrcDict) -> dict[str, float]:
@@ -468,7 +491,9 @@ def _expand_items(
             except PatternError as error:
                 raise _Fail(str(error), item_pos) from error
             for copy in copies:
-                expanded.append(SrcDict(copy, pos=item_pos))
+                made = SrcDict(copy, pos=item_pos)
+                made.from_pattern = True
+                expanded.append(made)
         else:
             expanded.append(item)
     return expanded

@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from dataclasses import asdict
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
@@ -16,7 +16,14 @@ from simulation.case.mesh_preview import MESH_FILE
 from simulation.case.snapshots import HISTORY_FILE, INDEX_FILE, SNAPSHOTS_DIR
 from simulation.estimate_room import estimate_room
 from simulation.room import Room, Scenario
-from simulation.rooms import list_rooms
+from simulation.room_text import MAX_BYTES
+from simulation.rooms import (
+    RoomFileError,
+    find_room,
+    list_rooms,
+    parse_room,
+    room_yaml,
+)
 from simulation.run_queue import RunQueue
 from simulation.runs import (
     RunRequest,
@@ -80,9 +87,28 @@ def rooms() -> list[dict]:
     ]
 
 
-@app.post("/api/rooms/check")
-def check_room(room: Room) -> dict:
-    """Validate an uploaded room and return its default scenario and mesh sizes."""
+@app.post(
+    "/api/rooms/check",
+    openapi_extra={
+        "requestBody": {
+            "content": {"text/yaml": {"schema": {"type": "string"}}},
+            "required": True,
+        }
+    },
+)
+async def check_room(request: Request) -> dict:
+    """Validate an uploaded room file (YAML or JSON).
+
+    Returns the room, its default scenario and mesh sizes. A bad file gets a
+    422 whose details give each problem's line and column.
+    """
+    body = await request.body()
+    if len(body) > MAX_BYTES:
+        raise HTTPException(413, "Room files are limited to 1 MB")
+    try:
+        room = parse_room(body.decode("utf-8", errors="replace"), "upload")
+    except RoomFileError as error:
+        raise HTTPException(422, _problems(error)) from error
     return {
         "room": room,
         "scenario": room.default_scenario(),
@@ -91,6 +117,44 @@ def check_room(room: Room) -> dict:
             for preset in ("coarse", "medium", "fine")
         },
     }
+
+
+@app.get("/api/rooms/{room_id}.yaml")
+def room_file(room_id: str) -> Response:
+    """Return a library room as YAML."""
+    try:
+        room = find_room(room_id)
+    except KeyError as error:
+        raise HTTPException(404, "No such room") from error
+    return _yaml_response(room)
+
+
+@app.post("/api/rooms/yaml")
+def room_as_yaml(room: Room) -> Response:
+    """Return any room (an uploaded or run's room) as YAML, for **Download room**."""
+    return _yaml_response(room)
+
+
+def _yaml_response(room: Room) -> Response:
+    return Response(
+        room_yaml(room),
+        media_type="text/yaml; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{room.id}.yaml"'},
+    )
+
+
+def _problems(error: RoomFileError) -> list[dict]:
+    """Shape room-file problems like FastAPI's validation details, plus positions."""
+    return [
+        {
+            "loc": ["body", *problem["path"]],
+            "msg": problem["message"]
+            + (f" (line {problem['line']})" if problem["line"] else ""),
+            "line": problem["line"],
+            "column": problem["column"],
+        }
+        for problem in error.problems
+    ]
 
 
 @app.post("/api/estimate")

@@ -130,10 +130,34 @@ prints the run's summary when it finishes. The run also appears on the page.
 
 ## Add a room
 
-Each room is one JSON file. Put it in `rooms/` to add it to the library (the folder is mounted
+Each room is one YAML file. Put it in `rooms/` to add it to the library (the folder is mounted
 into the container, so restart the page to see it), or press **Load room file…** on the page to
-try it without saving it. **Download room** saves the room you're looking at, so the easiest
-start is to download a library room and edit it.
+try it without saving it. **Download room** saves the room you're looking at as YAML, so the
+easiest start is to download a library room and edit it. JSON room files still load.
+
+A room file in YAML, shortened from `rooms/meeting-room.yaml`:
+
+```yaml
+# yaml-language-server: $schema=room.schema.json
+id: meeting-room
+name: Meeting room
+footprint: [[0, 0], [6, 0], [6, 4], [0, 4]]
+height_m: 2.8
+supplies:
+  - name: Ceiling diffuser
+    centre: [1.5, 2, 2.8]
+    size: [0.6, 0.6, 0]
+    flow_m3_h: 600   # comments can give the basis of an assumed value
+    temperature_c: 16
+returns:
+  - {name: Return grille, centre: [5.2, 2, 2.8], size: [0.6, 0.6, 0]}
+```
+
+The first line points VS Code's YAML extension at `rooms/room.schema.json`, which gives
+completion and errors as you type. After changing the `Room` model, regenerate the schema with
+`uv run python -m simulation.room_schema` (a test fails if it's stale). Files over 1 MB, and
+YAML anchors, aliases and tags, are refused, because uploads aren't trusted. A file that doesn't
+validate is rejected with the line of each problem.
 
 Coordinates are metres. `x` and `y` are on the floor, from a corner of the footprint, and `z` is
 up from the floor. Every object is a box given by its `centre` and `size`; give a diffuser or
@@ -141,7 +165,7 @@ grille a size of 0 in the direction it faces, and put its centre on the surface.
 
 | Field | What it is |
 | --- | --- |
-| `id`, `name`, `description` | Unique id (the file name without `.json`), and what the page shows |
+| `id`, `name`, `description` | Unique id (the file name without `.yaml`), and what the page shows |
 | `footprint` | The floor outline, as `[x, y]` corners in order; any shape that doesn't cross itself |
 | `height_m` | Floor to ceiling |
 | `supplies` | Diffusers: `centre`, `size`, `flow_m3_h`, `temperature_c`, `throw` (`radial` for a 4-way ceiling diffuser, `straight` for a jet or wall grille) |

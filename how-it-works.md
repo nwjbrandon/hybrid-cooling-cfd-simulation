@@ -13,7 +13,7 @@ There are two calculations:
 
 ```mermaid
 flowchart LR
-    R["Room JSON<br/>geometry, devices,<br/>heat sources"] --> L["Resolve loads<br/>(scenario totals<br/>spread over objects)"]
+    R["Room file (YAML)<br/>geometry, devices,<br/>heat sources"] --> L["Resolve loads<br/>(scenario totals<br/>spread over objects)"]
     S["Scenario<br/>(the form)"] --> L
     L --> E["Instant estimate<br/>heat balance + PMV"]
     L --> G["Grid and cell zones<br/>(Python)"]

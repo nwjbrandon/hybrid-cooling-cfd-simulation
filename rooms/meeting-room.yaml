@@ -1,0 +1,41 @@
+# yaml-language-server: $schema=room.schema.json
+# Invented for the demo: sizes, flows and loads are typical values, not measured.
+id: meeting-room
+name: Meeting room
+description: >-
+  A 6 × 4 m internal meeting room for 10 people, with one diffuser and no fans. Invented for the demo;
+  shows a room with no external wall.
+footprint: [[0, 0], [6, 0], [6, 4], [0, 4]]
+height_m: 2.8
+supplies:
+  - name: Ceiling diffuser
+    centre: [1.5, 2, 2.8]
+    size: [0.6, 0.6, 0]
+    flow_m3_h: 600
+    temperature_c: 16
+returns:
+  - name: Return grille
+    centre: [5.2, 2, 2.8]
+    size: [0.6, 0.6, 0]
+obstacles:
+  - name: Meeting table
+    centre: [3, 2, 0.375]
+    size: [3.6, 1.2, 0.75]
+people:
+  - name: Around the table
+    centre: [3, 2, 0.6]
+    size: [4.6, 2.4, 1.2]
+    count: 10
+heat_sources:
+  - name: Lights
+    centre: [3, 2, 2.7]
+    size: [5, 3, 0.2]
+    kind: lights
+    watts: 200
+  - name: Display and laptops
+    centre: [3, 2, 0.9]
+    size: [3, 1, 0.2]
+    kind: equipment
+    watts: 450
+rh_pct: 55
+clo: 0.6

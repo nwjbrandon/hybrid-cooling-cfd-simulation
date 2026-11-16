@@ -1,0 +1,97 @@
+# yaml-language-server: $schema=room.schema.json
+id: office-level-6
+name: Office, Level 6 Room 1
+description: >-
+  The consultant's reference study: one supply diffuser and four bladeless fans over 24 desks. Supply,
+  fans, people and lights from the report. Room size, layout and the west-facing glazing (3.5 kW afternoon
+  sun) are assumed.
+# Inputs from the Megagenix report [MGX-R]: supply 2,780 m³/h at 15 °C, 4 fans, 24 people,
+# about 823 W of lights, 33 °C outdoors. Everything marked "assumed" isn't in the report.
+footprint: [[0, 0], [12, 0], [12, 8], [0, 8]]  # assumed: 12 × 8 m from the slide 5–6 images
+height_m: 3  # assumed
+supplies:
+  - name: Ceiling diffuser
+    centre: [6, 4, 3]
+    size: [0.6, 0.6, 0]
+    flow_m3_h: 2780  # report; 600 × 600 mm 4-way diffuser at the centre is assumed
+returns:
+  - name: Return grille
+    centre: [11.2, 6.8, 3]
+    size: [1.2, 0.6, 0]  # assumed: one return near a wall
+fans:  # 4 bladeless fans (report); 1,200 m³/h each at 2.7 m is assumed (typical small bladeless fan)
+  - name: Bladeless fan 1
+    centre: [3, 2.4, 2.7]
+    diameter_m: 0.3
+    flow_m3_h: 1200
+  - name: Bladeless fan 2
+    centre: [9, 2.4, 2.7]
+    diameter_m: 0.3
+    flow_m3_h: 1200
+  - name: Bladeless fan 3
+    centre: [3, 5.6, 2.7]
+    diameter_m: 0.3
+    flow_m3_h: 1200
+  - name: Bladeless fan 4
+    centre: [9, 5.6, 2.7]
+    diameter_m: 0.3
+    flow_m3_h: 1200
+obstacles:
+  - name: Desk cluster 1
+    centre: [3, 2.4, 0.375]
+    size: [2.4, 1.2, 0.75]
+  - name: Desk cluster 2
+    centre: [9, 2.4, 0.375]
+    size: [2.4, 1.2, 0.75]
+  - name: Desk cluster 3
+    centre: [3, 5.6, 0.375]
+    size: [2.4, 1.2, 0.75]
+  - name: Desk cluster 4
+    centre: [9, 5.6, 0.375]
+    size: [2.4, 1.2, 0.75]
+people:  # 24 people (report), 6 per desk cluster
+  - name: Desks 1
+    centre: [3, 2.4, 0.6]
+    size: [3.4, 2.4, 1.2]
+    count: 6
+  - name: Desks 2
+    centre: [9, 2.4, 0.6]
+    size: [3.4, 2.4, 1.2]
+    count: 6
+  - name: Desks 3
+    centre: [3, 5.6, 0.6]
+    size: [3.4, 2.4, 1.2]
+    count: 6
+  - name: Desks 4
+    centre: [9, 5.6, 0.6]
+    size: [3.4, 2.4, 1.2]
+    count: 6
+heat_sources:  # lights total 829 W here; the report gives about 823 W
+  - name: Linear lights, row 1
+    centre: [6, 1, 2.9]
+    size: [10, 0.2, 0.2]
+    kind: lights
+    watts: 167.5
+  - name: Linear lights, row 2
+    centre: [6, 3, 2.9]
+    size: [10, 0.2, 0.2]
+    kind: lights
+    watts: 167.5
+  - name: Linear lights, row 3
+    centre: [6, 5, 2.9]
+    size: [10, 0.2, 0.2]
+    kind: lights
+    watts: 167.5
+  - name: Linear lights, row 4
+    centre: [6, 7, 2.9]
+    size: [10, 0.2, 0.2]
+    kind: lights
+    watts: 167.5
+  - name: Downlights and emergency lights
+    centre: [6, 4, 2.9]
+    size: [8, 6, 0.2]
+    kind: lights
+    watts: 159
+external_walls:  # assumed: one west wall, U = 0.5 W/m²K, 40 % glazing, 3.5 kW afternoon sun
+  - edge: 0
+    window_fraction: 0.4
+    solar_w: 3500

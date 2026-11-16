@@ -6,7 +6,8 @@ from fastapi.testclient import TestClient
 
 import main
 from simulation import runs
-from simulation.rooms import find_room
+from simulation.room import Room
+from simulation.rooms import find_room, room_yaml
 from simulation.runs import run_folder, update_status
 
 
@@ -51,6 +52,45 @@ def test_check_room(client, office):
     assert body["cells"]["coarse"] == 48 * 32 * 12
     bad = office["room"] | {"returns": []}
     assert client.post("/api/rooms/check", json=bad).status_code == 422
+
+
+def test_check_room_accepts_yaml(client, office):
+    text = room_yaml(find_room("office-level-6"))
+    response = client.post(
+        "/api/rooms/check", content=text, headers={"Content-Type": "text/yaml"}
+    )
+    assert response.status_code == 200
+    assert Room.model_validate(response.json()["room"]) == find_room("office-level-6")
+
+
+def test_check_room_reports_positions(client):
+    text = room_yaml(find_room("meeting-room")).replace(
+        "flow_m3_h: 600", "flow_m3_h: -600"
+    )
+    response = client.post("/api/rooms/check", content=text)
+    assert response.status_code == 422
+    (detail,) = response.json()["detail"]
+    assert detail["loc"] == ["body", "supplies", 0, "flow_m3_h"]
+    assert "flow_m3_h: -600" in text.splitlines()[detail["line"] - 1]
+    unsafe = client.post("/api/rooms/check", content="a: &x 1\nb: *x\n")
+    assert unsafe.status_code == 422
+    assert "anchors" in unsafe.json()["detail"][0]["msg"]
+
+
+def test_check_room_refuses_huge_uploads(client):
+    response = client.post("/api/rooms/check", content="#" * 1_000_001)
+    assert response.status_code == 413
+
+
+def test_download_room_as_yaml_round_trips(client, office):
+    library = client.get("/api/rooms/office-level-6.yaml")
+    assert library.status_code == 200
+    assert library.headers["content-type"].startswith("text/yaml")
+    posted = client.post("/api/rooms/yaml", json=office["room"])
+    assert posted.text == library.text
+    back = client.post("/api/rooms/check", content=posted.text).json()
+    assert Room.model_validate(back["room"]) == find_room("office-level-6")
+    assert client.get("/api/rooms/nope.yaml").status_code == 404
 
 
 def test_estimate(client, office):

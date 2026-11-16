@@ -1,0 +1,79 @@
+# yaml-language-server: $schema=room.schema.json
+# Invented for the demo: sizes, flows and loads are typical values, not measured.
+id: control-room
+name: Control room
+description: >-
+  An operations control room with banks of consoles and a video wall: a lot of equipment heat and few
+  people. Invented for the demo.
+footprint: [[0, 0], [16, 0], [16, 10], [0, 10]]
+height_m: 3.6
+supplies:
+  - name: Diffuser 1
+    centre: [4, 3, 3.6]
+    size: [0.6, 0.6, 0]
+    flow_m3_h: 1500
+    temperature_c: 14
+  - name: Diffuser 2
+    centre: [12, 3, 3.6]
+    size: [0.6, 0.6, 0]
+    flow_m3_h: 1500
+    temperature_c: 14
+  - name: Diffuser 3
+    centre: [4, 7, 3.6]
+    size: [0.6, 0.6, 0]
+    flow_m3_h: 1500
+    temperature_c: 14
+  - name: Diffuser 4
+    centre: [12, 7, 3.6]
+    size: [0.6, 0.6, 0]
+    flow_m3_h: 1500
+    temperature_c: 14
+returns:
+  - name: Return above video wall
+    centre: [8, 9.6, 3.6]
+    size: [4, 0.4, 0]
+obstacles:
+  - name: Console row 1
+    centre: [8, 3, 0.375]
+    size: [12, 0.9, 0.75]
+  - name: Console row 2
+    centre: [8, 5.5, 0.375]
+    size: [12, 0.9, 0.75]
+  - name: Video wall
+    centre: [8, 9.85, 1.8]
+    size: [12, 0.3, 2.4]
+people:
+  - name: Operators row 1
+    centre: [8, 2, 0.6]
+    size: [12, 1.2, 1.2]
+    count: 8
+  - name: Operators row 2
+    centre: [8, 4.5, 0.6]
+    size: [12, 1.2, 1.2]
+    count: 8
+heat_sources:
+  - name: Consoles row 1
+    centre: [8, 3, 0.9]
+    size: [12, 0.9, 0.3]
+    kind: equipment
+    watts: 4800
+  - name: Consoles row 2
+    centre: [8, 5.5, 0.9]
+    size: [12, 0.9, 0.3]
+    kind: equipment
+    watts: 4800
+  - name: Video wall
+    centre: [8, 9.6, 1.8]
+    size: [12, 0.2, 2.4]
+    kind: equipment
+    watts: 3000
+  - name: Lights
+    centre: [8, 5, 3.5]
+    size: [15, 9, 0.2]
+    kind: lights
+    watts: 1100
+external_walls:
+  - edge: 0
+    u_value: 0.4
+rh_pct: 50
+clo: 0.6

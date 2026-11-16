@@ -1,0 +1,127 @@
+# yaml-language-server: $schema=room.schema.json
+# Invented for the demo: sizes, flows and loads are typical values, not measured.
+id: gate-holdroom
+name: Gate holdroom
+description: >-
+  A 30 × 15 m departure gate with a full-height glazed apron wall, 180 seated passengers and four HVLS
+  fans. Invented for the demo; sized like a narrow-body gate.
+footprint: [[0, 0], [30, 0], [30, 15], [0, 15]]
+height_m: 4.5
+supplies:
+  - name: Linear diffuser 1
+    centre: [5, 4, 4.5]
+    size: [3, 0.3, 0]
+    flow_m3_h: 3000
+    temperature_c: 16
+  - name: Linear diffuser 2
+    centre: [15, 4, 4.5]
+    size: [3, 0.3, 0]
+    flow_m3_h: 3000
+    temperature_c: 16
+  - name: Linear diffuser 3
+    centre: [25, 4, 4.5]
+    size: [3, 0.3, 0]
+    flow_m3_h: 3000
+    temperature_c: 16
+  - name: Linear diffuser 4
+    centre: [5, 11, 4.5]
+    size: [3, 0.3, 0]
+    flow_m3_h: 3000
+    temperature_c: 16
+  - name: Linear diffuser 5
+    centre: [15, 11, 4.5]
+    size: [3, 0.3, 0]
+    flow_m3_h: 3000
+    temperature_c: 16
+  - name: Linear diffuser 6
+    centre: [25, 11, 4.5]
+    size: [3, 0.3, 0]
+    flow_m3_h: 3000
+    temperature_c: 16
+returns:
+  - name: Return wall grille, east
+    centre: [30, 7.5, 3.5]
+    size: [0, 3, 1]
+  - name: Return wall grille, west
+    centre: [0, 7.5, 3.5]
+    size: [0, 3, 1]
+fans:
+  - name: HVLS fan 1
+    centre: [7.5, 4.5, 4]
+    diameter_m: 3
+    flow_m3_h: 30000
+    power_w: 750
+  - name: HVLS fan 2
+    centre: [22.5, 4.5, 4]
+    diameter_m: 3
+    flow_m3_h: 30000
+    power_w: 750
+  - name: HVLS fan 3
+    centre: [7.5, 10.5, 4]
+    diameter_m: 3
+    flow_m3_h: 30000
+    power_w: 750
+  - name: HVLS fan 4
+    centre: [22.5, 10.5, 4]
+    diameter_m: 3
+    flow_m3_h: 30000
+    power_w: 750
+obstacles:
+  - name: Gate counter
+    centre: [15, 13.6, 0.55]
+    size: [4, 0.8, 1.1]
+  - name: Column 1
+    centre: [10, 7.5, 2.25]
+    size: [0.6, 0.6, 4.5]
+  - name: Column 2
+    centre: [20, 7.5, 2.25]
+    size: [0.6, 0.6, 4.5]
+people:
+  - name: Seating block 1
+    centre: [7.5, 4, 0.6]
+    size: [8, 3, 1.2]
+    count: 45
+  - name: Seating block 2
+    centre: [22.5, 4, 0.6]
+    size: [8, 3, 1.2]
+    count: 45
+  - name: Seating block 3
+    centre: [7.5, 11, 0.6]
+    size: [8, 3, 1.2]
+    count: 45
+  - name: Seating block 4
+    centre: [22.5, 11, 0.6]
+    size: [8, 3, 1.2]
+    count: 45
+  - name: Boarding queue
+    centre: [15, 10.5, 0.9]
+    size: [3, 4, 1.8]
+    count: 20
+  - name: Gate agents
+    centre: [15, 13, 0.9]
+    size: [3, 0.8, 1.8]
+    count: 3
+heat_sources:
+  - name: Ceiling lights
+    centre: [15, 7.5, 4.35]
+    size: [28, 13, 0.2]
+    kind: lights
+    watts: 3200
+  - name: Gate counter equipment
+    centre: [15, 13.6, 1.2]
+    size: [3, 0.6, 0.2]
+    kind: equipment
+    watts: 800
+  - name: Charging points and screens
+    centre: [15, 7.5, 1]
+    size: [24, 1, 0.4]
+    kind: equipment
+    watts: 1500
+external_walls:
+  - edge: 0
+    u_value: 0.6
+    window_fraction: 0.85
+    window_u_value: 1.8
+    solar_w: 9000
+outdoor_c: 34
+clo: 0.55

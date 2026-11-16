@@ -1,8 +1,21 @@
 import json
+from pathlib import Path
 
 import pytest
 
-from simulation.rooms import find_room, list_rooms, load_room
+from simulation.rooms import (
+    ROOMS_DIR,
+    RoomFileError,
+    find_room,
+    find_room_file,
+    list_rooms,
+    load_room,
+    parse_room,
+    room_files,
+    room_yaml,
+)
+
+OLD_JSON = Path(__file__).parent / "fixtures" / "rooms-json"
 
 
 def test_library_rooms_are_valid_and_unique():
@@ -11,8 +24,21 @@ def test_library_rooms_are_valid_and_unique():
     assert len({r.id for r in rooms}) == len(rooms)
 
 
+def test_library_is_yaml_and_skips_the_schema():
+    names = [path.name for path in room_files()]
+    assert names
+    assert all(name.endswith(".yaml") for name in names)
+    assert "room.schema.json" not in names
+
+
+@pytest.mark.parametrize("old", sorted(OLD_JSON.glob("*.json")), ids=lambda p: p.stem)
+def test_each_yaml_room_equals_its_old_json(old):
+    assert load_room(ROOMS_DIR / f"{old.stem}.yaml") == load_room(old)
+
+
 def test_find_room():
     assert find_room("office-level-6").name.startswith("Office")
+    assert find_room_file("office-level-6").name == "office-level-6.yaml"
     with pytest.raises(KeyError):
         find_room("nope")
 
@@ -22,3 +48,51 @@ def test_load_room_names_the_bad_file(tmp_path):
     path.write_text(json.dumps({"id": "x"}))
     with pytest.raises(ValueError, match=r"broken\.json"):
         load_room(path)
+
+
+@pytest.mark.parametrize("suffix", [".yaml", ".yml", ".json"])
+def test_all_suffixes_load(tmp_path, suffix, box_room):
+    path = tmp_path / f"box{suffix}"
+    text = box_room.model_dump_json() if suffix == ".json" else room_yaml(box_room)
+    path.write_text(text)
+    assert load_room(path) == box_room
+    assert [p.name for p in room_files(tmp_path)] == [path.name]
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ("a: &x 1\nb: *x\n", "anchors"),
+        ("id: !!python/object/apply:os.system [ls]\n", "tag"),
+    ],
+)
+def test_unsafe_files_are_refused_with_the_name(tmp_path, text, message):
+    path = tmp_path / "evil.yaml"
+    path.write_text(text)
+    with pytest.raises(RoomFileError, match=rf"evil\.yaml.*{message}"):
+        load_room(path)
+
+
+def test_oversized_file_is_refused(tmp_path):
+    path = tmp_path / "huge.yaml"
+    path.write_text("# " + "x" * 1_000_001)
+    with pytest.raises(RoomFileError, match=r"huge\.yaml: file is over 1 MB"):
+        load_room(path)
+
+
+def test_validation_errors_carry_line_and_column(box_room):
+    text = room_yaml(box_room).replace("flow_m3_h: 360", "flow_m3_h: -5")
+    with pytest.raises(RoomFileError) as caught:
+        parse_room(text, "box.yaml")
+    (problem,) = caught.value.problems
+    assert problem["path"] == ["supplies", 0, "flow_m3_h"]
+    line = text.splitlines()[problem["line"] - 1]
+    assert "flow_m3_h: -5" in line
+    assert "line" in str(caught.value)
+
+
+def test_room_yaml_round_trips_and_is_readable(box_room):
+    text = room_yaml(box_room)
+    assert text.startswith("# yaml-language-server: $schema=room.schema.json")
+    assert "centre: [1, 1.5, 2.5]" in text
+    assert parse_room(text) == box_room

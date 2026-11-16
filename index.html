@@ -134,9 +134,9 @@
     <h1>Hybrid cooling simulation</h1>
     <label class="muted" for="roomPick">Room</label>
     <select id="roomPick" aria-label="Room"></select>
-    <button class="btn" id="uploadBtn" title="Load a room from a JSON file">Load room file…</button>
-    <button class="btn" id="downloadBtn" title="Save this room as JSON">Download room</button>
-    <input type="file" id="uploadInput" accept="application/json,.json" hidden>
+    <button class="btn" id="uploadBtn" title="Load a room from a YAML or JSON file">Load room file…</button>
+    <button class="btn" id="downloadBtn" title="Save this room as YAML">Download room</button>
+    <input type="file" id="uploadInput" accept=".yaml,.yml,.json,application/json,text/yaml" hidden>
   </header>
   <div class="banner" id="banner"></div>
 
@@ -342,7 +342,12 @@ $("uploadInput").addEventListener("change", async (event) => {
   event.target.value = "";
   if (!file) return;
   try {
-    const checked = await api("/api/rooms/check", { method: "POST", body: await file.text() });
+    const isJson = file.name.toLowerCase().endsWith(".json");
+    const checked = await api("/api/rooms/check", {
+      method: "POST",
+      headers: { "Content-Type": isJson ? "application/json" : "text/yaml" },
+      body: await file.text(),
+    });
     state.rooms.push({ room: checked.room, scenario: checked.scenario });
     const option = document.createElement("option");
     option.value = String(state.rooms.length - 1);
@@ -356,13 +361,19 @@ $("uploadInput").addEventListener("change", async (event) => {
     banner(`That room file isn't valid:\n${error.message}`);
   }
 });
-$("downloadBtn").addEventListener("click", () => {
-  const blob = new Blob([JSON.stringify(state.viewedRoom || state.room, null, 2)], { type: "application/json" });
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(blob);
-  link.download = `${(state.viewedRoom || state.room).id}.json`;
-  link.click();
-  URL.revokeObjectURL(link.href);
+$("downloadBtn").addEventListener("click", async () => {
+  const room = state.viewedRoom || state.room;
+  try {
+    const text = await api("/api/rooms/yaml", { method: "POST", body: JSON.stringify(room) });
+    const blob = new Blob([text], { type: "text/yaml" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = `${room.id}.yaml`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+  } catch (error) {
+    banner(`Couldn't download the room:\n${error.message}`);
+  }
 });
 
 let estimateTimer = 0;

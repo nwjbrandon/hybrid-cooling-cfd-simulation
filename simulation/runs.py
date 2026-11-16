@@ -1,7 +1,9 @@
 """Keep each CFD run in its own folder under `runs/`.
 
-A run folder holds `request.json` (room, scenario, mesh), `status.json`, the
-OpenFOAM `case/`, and once it succeeds, `summary.json` and `slices.json.gz`.
+A run folder holds `format.json` (the folder's format version), `request.json`
+(room, scenario, mesh), `room.yaml` (the same room, for people to read),
+`status.json`, the OpenFOAM `case/`, and once it succeeds, `summary.json` and
+`slices.json.gz`. Folders without `format.json` are version 1.
 """
 
 import json
@@ -16,8 +18,13 @@ from pydantic import BaseModel
 
 from simulation.case.mesh_grid import MeshPreset
 from simulation.room import Room, Scenario
+from simulation.rooms import room_yaml
 
 RUNS_DIR = Path(__file__).resolve().parent.parent / "runs"
+
+FORMAT_FILE = "format.json"
+FORMAT_VERSION = 1
+"""Bump when a run file's shape changes, and add a reader for the old shape."""
 
 RunState = Literal["queued", "running", "succeeded", "failed", "stopped"]
 FINISHED: tuple[RunState, ...] = ("succeeded", "failed", "stopped")
@@ -77,7 +84,9 @@ def create_run(
     run_id = f"{datetime.now(UTC):%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}"
     folder = runs_dir_or_default(runs_dir) / run_id
     folder.mkdir(parents=True)
+    (folder / FORMAT_FILE).write_text(json.dumps({"version": FORMAT_VERSION}))
     (folder / "request.json").write_text(request.model_dump_json(indent=2))
+    (folder / "room.yaml").write_text(room_yaml(request.room))
     now = utc_now()
     status = RunStatus(
         id=run_id,
@@ -89,6 +98,12 @@ def create_run(
     )
     write_status(folder, status)
     return status
+
+
+def read_format_version(folder: Path) -> int:
+    """Return a run folder's format version; 1 when it has no `format.json`."""
+    path = folder / FORMAT_FILE
+    return int(json.loads(path.read_text())["version"]) if path.exists() else 1
 
 
 def read_request(folder: Path) -> RunRequest:

@@ -1,0 +1,564 @@
+{
+  "$defs": {
+    "ExternalWall": {
+      "description": "A footprint edge that faces outdoors; heat comes in through it.",
+      "properties": {
+        "edge": {
+          "description": "Edge from footprint point `edge` to the next",
+          "minimum": 0,
+          "title": "Edge",
+          "type": "integer"
+        },
+        "u_value": {
+          "default": 0.5,
+          "description": "Opaque wall, W/m²K",
+          "exclusiveMinimum": 0,
+          "title": "U Value",
+          "type": "number"
+        },
+        "window_fraction": {
+          "default": 0.0,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Window Fraction",
+          "type": "number"
+        },
+        "window_u_value": {
+          "default": 2.8,
+          "description": "Glazing, W/m²K",
+          "exclusiveMinimum": 0,
+          "title": "Window U Value",
+          "type": "number"
+        },
+        "solar_w": {
+          "default": 0.0,
+          "description": "Solar gain through glass",
+          "minimum": 0,
+          "title": "Solar W",
+          "type": "number"
+        }
+      },
+      "required": [
+        "edge"
+      ],
+      "title": "ExternalWall",
+      "type": "object"
+    },
+    "Fan": {
+      "description": "A fan that moves room air without adding any: a ceiling, bladeless or HVLS fan.\n\n`size` is ignored; the fan is a disc of `diameter_m` facing `direction`.",
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "centre": {
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Centre",
+          "type": "array"
+        },
+        "size": {
+          "default": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Size",
+          "type": "array"
+        },
+        "diameter_m": {
+          "exclusiveMinimum": 0,
+          "title": "Diameter M",
+          "type": "number"
+        },
+        "flow_m3_h": {
+          "exclusiveMinimum": 0,
+          "title": "Flow M3 H",
+          "type": "number"
+        },
+        "direction": {
+          "default": [
+            0.0,
+            0.0,
+            -1.0
+          ],
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Direction",
+          "type": "array"
+        },
+        "power_w": {
+          "default": 40.0,
+          "minimum": 0,
+          "title": "Power W",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "centre",
+        "diameter_m",
+        "flow_m3_h"
+      ],
+      "title": "Fan",
+      "type": "object"
+    },
+    "HeatSource": {
+      "description": "Lights or equipment that give off heat into the air around them.",
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "centre": {
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Centre",
+          "type": "array"
+        },
+        "size": {
+          "description": "Extent in x, y, z; 0 for a face on a surface",
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Size",
+          "type": "array"
+        },
+        "kind": {
+          "enum": [
+            "lights",
+            "equipment"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "watts": {
+          "minimum": 0,
+          "title": "Watts",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "centre",
+        "size",
+        "kind",
+        "watts"
+      ],
+      "title": "HeatSource",
+      "type": "object"
+    },
+    "Obstacle": {
+      "description": "A solid block air can't pass through: a table, cabinet, column or counter.",
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "centre": {
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Centre",
+          "type": "array"
+        },
+        "size": {
+          "description": "Extent in x, y, z; 0 for a face on a surface",
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Size",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "centre",
+        "size"
+      ],
+      "title": "Obstacle",
+      "type": "object"
+    },
+    "PeopleGroup": {
+      "description": "People spread evenly over a box: a seating area, desks or a queue.",
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "centre": {
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Centre",
+          "type": "array"
+        },
+        "size": {
+          "description": "Extent in x, y, z; 0 for a face on a surface",
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Size",
+          "type": "array"
+        },
+        "count": {
+          "minimum": 0,
+          "title": "Count",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "centre",
+        "size",
+        "count"
+      ],
+      "title": "PeopleGroup",
+      "type": "object"
+    },
+    "Return": {
+      "description": "A return or exhaust grille; air leaves the room here.",
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "centre": {
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Centre",
+          "type": "array"
+        },
+        "size": {
+          "description": "Extent in x, y, z; 0 for a face on a surface",
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Size",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "centre",
+        "size"
+      ],
+      "title": "Return",
+      "type": "object"
+    },
+    "Supply": {
+      "description": "A supply air diffuser on the ceiling or a wall.\n\n`radial` is a 4-way or swirl ceiling diffuser that throws air out along the\nceiling; `straight` blows straight out of the surface, like a wall grille or\na jet nozzle. A radial supply off the ceiling blows straight.",
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "centre": {
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Centre",
+          "type": "array"
+        },
+        "size": {
+          "description": "Extent in x, y, z; 0 for a face on a surface",
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Size",
+          "type": "array"
+        },
+        "flow_m3_h": {
+          "exclusiveMinimum": 0,
+          "title": "Flow M3 H",
+          "type": "number"
+        },
+        "temperature_c": {
+          "default": 15.0,
+          "title": "Temperature C",
+          "type": "number"
+        },
+        "throw": {
+          "default": "radial",
+          "enum": [
+            "radial",
+            "straight"
+          ],
+          "title": "Throw",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "centre",
+        "size",
+        "flow_m3_h"
+      ],
+      "title": "Supply",
+      "type": "object"
+    }
+  },
+  "description": "A room with its cooling devices, heat sources and default scenario.",
+  "properties": {
+    "id": {
+      "title": "Id",
+      "type": "string"
+    },
+    "name": {
+      "title": "Name",
+      "type": "string"
+    },
+    "description": {
+      "default": "",
+      "title": "Description",
+      "type": "string"
+    },
+    "footprint": {
+      "items": {
+        "maxItems": 2,
+        "minItems": 2,
+        "prefixItems": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "number"
+          }
+        ],
+        "type": "array"
+      },
+      "minItems": 3,
+      "title": "Footprint",
+      "type": "array"
+    },
+    "height_m": {
+      "exclusiveMinimum": 1.5,
+      "maximum": 20,
+      "title": "Height M",
+      "type": "number"
+    },
+    "supplies": {
+      "items": {
+        "$ref": "#/$defs/Supply"
+      },
+      "minItems": 1,
+      "title": "Supplies",
+      "type": "array"
+    },
+    "returns": {
+      "items": {
+        "$ref": "#/$defs/Return"
+      },
+      "minItems": 1,
+      "title": "Returns",
+      "type": "array"
+    },
+    "fans": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Fan"
+      },
+      "title": "Fans",
+      "type": "array"
+    },
+    "obstacles": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Obstacle"
+      },
+      "title": "Obstacles",
+      "type": "array"
+    },
+    "people": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/PeopleGroup"
+      },
+      "title": "People",
+      "type": "array"
+    },
+    "heat_sources": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/HeatSource"
+      },
+      "title": "Heat Sources",
+      "type": "array"
+    },
+    "external_walls": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/ExternalWall"
+      },
+      "title": "External Walls",
+      "type": "array"
+    },
+    "outdoor_c": {
+      "default": 33.0,
+      "title": "Outdoor C",
+      "type": "number"
+    },
+    "rh_pct": {
+      "default": 60.0,
+      "title": "Rh Pct",
+      "type": "number"
+    },
+    "met": {
+      "default": 1.1,
+      "title": "Met",
+      "type": "number"
+    },
+    "clo": {
+      "default": 0.5,
+      "title": "Clo",
+      "type": "number"
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "footprint",
+    "height_m",
+    "supplies",
+    "returns"
+  ],
+  "title": "Room",
+  "type": "object"
+}

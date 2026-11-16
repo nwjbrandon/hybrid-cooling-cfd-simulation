@@ -1,6 +1,6 @@
 line-length = 88
 target-version = "py314"
-extend-exclude = ["runs"]
+extend-exclude = ["runs", "plans", "references"]
 
 [lint]
 select = ["E", "F", "W", "I", "UP", "B", "SIM", "D", "PT", "RUF"]

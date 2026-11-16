@@ -1,12 +1,15 @@
 import pytest
 
+from simulation.rooms import parse_room
 from simulation.runs import (
+    FORMAT_VERSION,
     RunRequest,
     begin_stage,
     create_run,
     delete_run,
     finish_stages,
     list_runs,
+    read_format_version,
     read_request,
     read_status,
     run_folder,
@@ -68,3 +71,15 @@ def test_stages(tmp_path, request_):
     final = finish_stages(folder, state="succeeded")
     assert all(s.finished_at for s in final.stages)
     assert final.stage == "Solving"
+
+
+def test_new_runs_record_format_and_readable_room(tmp_path, request_):
+    folder = run_folder(create_run(request_, tmp_path).id, tmp_path)
+    assert read_format_version(folder) == FORMAT_VERSION
+    assert parse_room((folder / "room.yaml").read_text()) == request_.room
+
+
+def test_folders_without_format_file_are_version_1(tmp_path, request_):
+    folder = run_folder(create_run(request_, tmp_path).id, tmp_path)
+    (folder / "format.json").unlink()
+    assert read_format_version(folder) == 1

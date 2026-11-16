@@ -1,7 +1,7 @@
 """Simulate a room from the command line and print the summary.
 
 Usage: `python -m simulation.case ROOM [--mesh coarse] [--cores N]`, where ROOM is
-a room id from `rooms/` or a path to a room JSON file.
+a room id from `rooms/` or a path to a room file (YAML or JSON).
 """
 
 import argparse
@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 
 from simulation.case.run_simulation import run_simulation
-from simulation.rooms import find_room, load_room
+from simulation.rooms import ROOM_SUFFIXES, find_room, load_room
 from simulation.runs import (
     RunRequest,
     create_run,
@@ -23,7 +23,7 @@ from simulation.runs import (
 def main() -> None:
     """Create a run for the room, run it here, and print where it ended up."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("room", help="Room id or path to a room JSON file")
+    parser.add_argument("room", help="Room id or path to a room YAML or JSON file")
     parser.add_argument(
         "--mesh", choices=["coarse", "medium", "fine"], default="coarse"
     )
@@ -31,7 +31,7 @@ def main() -> None:
     args = parser.parse_args()
 
     path = Path(args.room)
-    room = load_room(path) if path.suffix == ".json" else find_room(args.room)
+    room = load_room(path) if path.suffix in ROOM_SUFFIXES else find_room(args.room)
     request = RunRequest(room=room, scenario=room.default_scenario(), mesh=args.mesh)
     status = create_run(request, state="running")
     folder = run_folder(status.id)

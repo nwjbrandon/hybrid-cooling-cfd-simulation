@@ -146,7 +146,10 @@ docker compose exec simulation simulate office-level-6 --mesh fine --cores 8
 
 `simulate` takes a room id from `rooms/` or a path to a room file inside the container, and
 prints the run's summary when it finishes; `--scenario NAME` runs one of the file's named
-scenarios. The run also appears on the page.
+scenarios, and `--warm-start RUN_ID` starts from a finished run of the same room and mesh
+(about 1.3 times faster for a scenario change; it starts cold if the mesh differs). The run
+also appears on the page. A run uses one MPI rank per 10,000 cells, up to `--cores`; the page
+runs small runs side by side. A run that wouldn't fit in memory is refused before it starts.
 
 Design questions take several runs (results in `runs/sweeps/` and under **Sweeps** on the page):
 

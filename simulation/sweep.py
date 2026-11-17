@@ -268,8 +268,17 @@ def fan_first(room: Room, scenario: Scenario, mesh: str, run: Runner) -> dict:
     return result
 
 
+_LAST_RUN: dict[tuple[str, str], str] = {}
+"""The last finished run per room and mesh: the next point starts from it."""
+
+
 def cfd_runner(room: Room, scenario: Scenario, mesh: str, label: str) -> dict:
-    """Run one point as an ordinary run here, and return its summary."""
+    """Run one point as an ordinary run here, and return its summary.
+
+    Each point after the first starts from the previous point's result on the
+    same room and mesh (a warm start, part 12); a point whose mesh differs (fans
+    switched off remove their hubs) starts cold, as the run's summary says.
+    """
     from simulation.case.__main__ import _default_cores
     from simulation.case.run_simulation import run_simulation
     from simulation.runs import (
@@ -280,7 +289,13 @@ def cfd_runner(room: Room, scenario: Scenario, mesh: str, label: str) -> dict:
         run_folder,
     )
 
-    request = RunRequest(room=room, scenario=scenario, mesh=mesh, scenario_name=label)
+    request = RunRequest(
+        room=room,
+        scenario=scenario,
+        mesh=mesh,
+        scenario_name=label,
+        warm_start_from=_LAST_RUN.get((room.id, mesh)),
+    )
     status = create_run(request, state="running")
     folder = run_folder(status.id)
     print(f"Run {status.id}: {label}", flush=True)
@@ -288,6 +303,7 @@ def cfd_runner(room: Room, scenario: Scenario, mesh: str, label: str) -> dict:
     final = read_status(folder)
     if final.state != "succeeded":
         raise SystemExit(f"Run {status.id} failed:\n{final.error}")
+    _LAST_RUN[(room.id, mesh)] = status.id
     return read_summary(folder) | {"run": status.id}
 
 

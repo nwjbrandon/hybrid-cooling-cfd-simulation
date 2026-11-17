@@ -5,7 +5,7 @@ Plan written 2026-11-17. Building on branch `simulation-improvements` (one commi
 
 ## Where we stopped (2026-11-17)
 
-PRs 1 to 11 are committed. Next: PR 12 (performance; scaling). Still open from earlier PRs:
+PRs 1 to 12 are committed. Next: PR 13 (airport rooms, `facility` preset; code and Terraform only, no AWS apply). Still open from earlier PRs:
 
 1. The gate-holdroom `boarding` run was stopped at iteration ~2,900 (run folder
    `20261117-060534-f6b61d`, unfinished): re-run it (`simulate gate-holdroom --scenario
@@ -210,6 +210,26 @@ Record here any change to the plan made while building (what, why, which part wa
   the tool.
 - 2026-11-17, PR 9: the sweep page is a table per sweep (inputs, occupied mean, PMV, SET, pass,
   link to each run), not a plot.
+- 2026-11-17, PR 12: measured first. Solving is over 95 % of every run (meshing at most 20 s,
+  scoring at most 30 s on the 509 k-cell office floor), so the mesh cache, binary field I/O,
+  chunked cell selection and faster post-processing weren't built: they would save under 5 %.
+  Chunked selection comes back with facility-size rooms (PR 13).
+- 2026-11-17, PR 12: one rank per 10,000 cells (was 2,000), from the office at 1, 2, 4 and 8
+  ranks (0.160, 0.090, 0.051, 0.069 s an iteration). The queue now shares the cores: runs
+  start in order while their ranks fit, so small runs go side by side.
+- 2026-11-17, PR 12: warm starts copy the source run's final internal fields and start at
+  iteration 1,700, past the ramps and scheme switch, instead of `mapFields -consistent` (the
+  meshes are identical cell for cell, checked by a mesh signature, so a copy is exact and
+  needs no tool). Gain on the office `peak` scenario 1.3x (3,105 against 4,080 iterations),
+  result within 0.06 K. Warm starts are explicit (`--warm-start`) and chained by sweeps; the
+  page doesn't pick a source by itself, so runs stay reproducible from their request.
+- 2026-11-17, PR 12: memory: psutil samples the run's process tree every 0.5 s; per-stage
+  peaks go in `status.json` (stages) and `summary.json` (`resources`). The guard uses 360 MB +
+  110 MB a rank + 4 kB a cell (data hall: about 3.8 kB measured) against 80 % of the
+  container's memory.
+- 2026-11-17, PR 12: a single-precision build, Graviton flags, GAMG tuning, a GPU solver and
+  the impulse-based preview solver are not done: each needs a custom OpenFOAM build or cloud
+  hardware (no AWS spend in this build). Left as evaluations.
 - 2026-11-17, PR 11: the "sample DXF plan" is our own, drawn with ezdxf by a script, not
   downloaded: a public plan would need checking for licence and layer names, and the import's
   layer names can be changed with `--layer`. Door and obstacle heights aren't in a 2D plan, so
@@ -328,7 +348,8 @@ Validation data in figures only (PR 7), to digitise into `validation/<case>/meas
 - [ ] ISO 7726 Table C.1 angle-factor constants (recalled in the review); MRT uses sphere solid angles until checked
 - [ ] SolarCal projected area factor (0.25) and absorptivity (0.67) against ASHRAE 55 App. C
 - [ ] ASHRAE Fundamentals ch. 18 heat gains per person and radiant fractions
-- [ ] Data hall (coarse): unsteady (hot-aisle plumes swing 4.3 K), averaged heat balance +9.2 %,
+- [ ] Data hall (coarse): unsteady (hot-aisle plumes swing 4.3 K), averaged heat balance +9.2 % (+5.7 % on a
+  second run, PR 12),
   the instantaneous error 0 to +21 % and never negative (more heat leaves than goes in). Try
   the medium mesh and check the free return's backflow before trusting data hall results
 - [ ] A ceiling-diffuser model that passes the throw test (PR 10)
@@ -484,7 +505,13 @@ All 14 decided on 2026-11-17: follow the recommendations.
   - Checked: unit tests (sample plan becomes the expected room, device list, metres, custom
     layers, voids, errors, the endpoint), lint, page (headless): the sample plan loads and
     opens in Edit room
-- [ ] PR 12: performance; scaling
+- [x] PR 12: measurement, ranks from scaling, core-sharing queue, memory guard, warm starts (C60, C62–C65, C67 in part; C75, C76 evaluations open)
+  - `simulation/case/resources.py` (psutil monitor, guard, out-of-memory message);
+    `simulation/case/warm_start.py` (mesh signature, field seeding); `--warm-start`; sweeps
+    chain warm starts; queue runs side by side; one rank per 10,000 cells
+  - Checked: unit tests (guard, OOM message, monitor, warm seeding and signature, queue core
+    sharing), lint; OpenFOAM: office at 1/2/4/8 ranks, cold against warm `peak` (1.3x,
+    0.06 K), data hall memory per cell
 - [ ] PR 13: airport rooms; V10
 - [ ] PR 14: terminal levels A and B
 - [ ] PR 15: terminal level C on a cluster

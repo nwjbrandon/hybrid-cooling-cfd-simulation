@@ -17,7 +17,7 @@ BOUNDARY = """
 
 def test_cores_for():
     assert module.cores_for(1_000, 8) == 1
-    assert module.cores_for(4_400, 8) == 2
+    assert module.cores_for(43_000, 8) == 4
     assert module.cores_for(130_000, 8) == 8
 
 
@@ -78,3 +78,33 @@ def test_missing_return_patch_is_reported(tmp_path, box_room, monkeypatch):
     boundary.write_text(BOUNDARY)
     with pytest.raises(ValueError, match=r"Return doesn.t touch a wall"):
         module._mesh(plan)
+
+
+def test_memory_guard_refuses_an_oversized_run(tmp_path, box_room, monkeypatch):
+    from simulation.case import resources
+
+    monkeypatch.setattr(resources, "available_mb", lambda: 100.0)
+    request = RunRequest(room=box_room, scenario=box_room.default_scenario())
+    folder = run_folder(create_run(request, tmp_path).id, tmp_path)
+    module.run_simulation(folder, cores=1)
+    final = read_status(folder)
+    assert final.state == "failed"
+    assert "over 80 % of the 0.1 GB available" in final.error
+    assert final.stages[0].name == "Planning"
+    assert final.stages[0].peak_mb is not None  # memory is recorded either way
+
+
+def test_a_tool_killed_for_memory_says_so_plainly(tmp_path, box_room, monkeypatch):
+    def fake_run(command, stdout, **_):
+        stdout.write(
+            "mpirun noticed that process rank 0 exited on signal 9 (Killed).\n"
+        )
+        return subprocess.CompletedProcess(command, 137)
+
+    monkeypatch.setattr(module.subprocess, "run", fake_run)
+    request = RunRequest(room=box_room, scenario=box_room.default_scenario())
+    folder = run_folder(create_run(request, tmp_path).id, tmp_path)
+    module.run_simulation(folder, cores=1)
+    error = read_status(folder).error
+    assert error.startswith("Ran out of memory while meshing (peak ")
+    assert "Use a coarser mesh or a bigger machine" in error

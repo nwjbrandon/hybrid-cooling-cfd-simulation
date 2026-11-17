@@ -31,6 +31,9 @@ def main() -> None:
     )
     parser.add_argument("--cores", type=int, default=_default_cores())
     parser.add_argument("--scenario", help="A named scenario in the room file")
+    parser.add_argument(
+        "--warm-start", help="A finished run on the same mesh to start from"
+    )
     args = parser.parse_args()
 
     path = Path(args.room)
@@ -44,7 +47,11 @@ def main() -> None:
         named = resolved.find_scenario(args.scenario)
         room, scenario = named.room or room, named.scenario
     request = RunRequest(
-        room=room, scenario=scenario, mesh=args.mesh, scenario_name=args.scenario
+        room=room,
+        scenario=scenario,
+        mesh=args.mesh,
+        scenario_name=args.scenario,
+        warm_start_from=args.warm_start,
     )
     status = create_run(request, state="running")
     folder = run_folder(status.id)

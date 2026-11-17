@@ -1,3 +1,6 @@
+import threading
+import time
+
 import pytest
 
 from simulation import run_queue as module
@@ -48,13 +51,16 @@ def test_start_recovers_interrupted_runs(tmp_path, make_run, monkeypatch):
     monkeypatch.setattr(module.subprocess, "Popen", fake_popen)
     queue = RunQueue(cores=2, runs_dir=tmp_path)
     queue.start()
-    queue._thread.join(timeout=0.5)
+    for _ in range(100):  # the worker imports the mesh code to size the run
+        if started:
+            break
+        time.sleep(0.05)
     assert (
         read_status(run_folder(running, tmp_path)).error == "Interrupted by a restart"
     )
     assert read_status(run_folder(elsewhere, tmp_path)).state == "running"
     assert started
-    assert started[0][-3:] == [str(tmp_path / waiting), "--cores", "2"]
+    assert started[0][-3:-1] == [str(tmp_path / waiting), "--cores"]
 
 
 def test_stop_removes_a_waiting_run(tmp_path, make_run):
@@ -69,7 +75,7 @@ def test_stop_removes_a_waiting_run(tmp_path, make_run):
 def test_stop_kills_the_running_group(tmp_path, make_run, monkeypatch):
     queue = RunQueue(cores=1, runs_dir=tmp_path)
     run_id = make_run()
-    queue._running = (run_id, FakeProcess([]))
+    queue._running = {run_id: (FakeProcess([]), 1)}
     killed = []
     monkeypatch.setattr(module.os, "killpg", lambda pid, sig: killed.append(pid))
     queue.stop(run_id)
@@ -88,3 +94,51 @@ def test_worker_skips_a_run_no_longer_queued(tmp_path, make_run, monkeypatch):
     queue._thread.start()
     queue._thread.join(timeout=0.3)
     assert started == []
+
+
+class SlowProcess(FakeProcess):
+    def __init__(self, command, **_):
+        super().__init__(command)
+        self.done = threading.Event()
+
+    def wait(self):
+        self.done.wait(2)
+        return 0
+
+
+def test_small_runs_share_the_cores_and_a_big_one_waits(
+    tmp_path, make_run, monkeypatch
+):
+    small_a, small_b, big = make_run(), make_run(), make_run()
+    ranks = {small_a: 2, small_b: 2, big: 8}
+    monkeypatch.setattr(
+        module, "ranks_for_run", lambda folder, cores: ranks[folder.name]
+    )
+    started = []
+
+    def fake_popen(command, **_):
+        process = SlowProcess(command)
+        started.append(process)
+        return process
+
+    monkeypatch.setattr(module.subprocess, "Popen", fake_popen)
+    queue = RunQueue(cores=8, runs_dir=tmp_path)
+    for run_id in (small_a, small_b, big):
+        queue._waiting.append(run_id)
+    with queue._lock:
+        queue._start_what_fits()
+    assert [p.command[-3] for p in started] == [
+        str(tmp_path / small_a),
+        str(tmp_path / small_b),
+    ]
+    assert queue.free_cores() == 4
+    assert list(queue._waiting) == [big]  # 8 ranks don't fit in 4 free cores
+    for process in started:
+        process.done.set()
+    queue._thread.start()
+    queue._wake.set()
+    for _ in range(50):
+        if len(started) == 3:
+            break
+        time.sleep(0.05)
+    assert started[-1].command[-3] == str(tmp_path / big)

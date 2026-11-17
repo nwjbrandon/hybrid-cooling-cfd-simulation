@@ -55,6 +55,11 @@ class RunRequest(BaseModel):
     scenario_name: str | None = Field(
         default=None, description="The named scenario in the room file, if any"
     )
+    warm_start_from: str | None = Field(
+        default=None,
+        pattern=r"^[0-9]{8}-[0-9]{6}-[0-9a-f]{6}$",
+        description="Start from this run's result when the mesh is the same",
+    )
     source_yaml: str | None = Field(
         default=None,
         exclude=True,
@@ -69,6 +74,7 @@ class StageTime(BaseModel):
     name: str
     started_at: str
     finished_at: str | None = None
+    peak_mb: float | None = None
 
 
 class RunStatus(BaseModel):
@@ -180,6 +186,30 @@ def finish_stages(folder: Path, **changes: object) -> RunStatus:
         for s in read_status(folder).stages
     ]
     return update_status(folder, stages=stages, **changes)
+
+
+def record_peaks(folder: Path, peaks_mb: dict[str, float]) -> RunStatus:
+    """Write each stage's peak memory into the run's status."""
+    stages = [
+        s.model_copy(update={"peak_mb": peaks_mb.get(s.name, s.peak_mb)})
+        for s in read_status(folder).stages
+    ]
+    return update_status(folder, stages=stages)
+
+
+def stage_seconds(status: RunStatus) -> dict[str, float]:
+    """Return how long each finished stage took."""
+    return {
+        s.name: round(
+            (
+                datetime.fromisoformat(s.finished_at)
+                - datetime.fromisoformat(s.started_at)
+            ).total_seconds(),
+            1,
+        )
+        for s in status.stages
+        if s.finished_at
+    }
 
 
 def read_summary(folder: Path) -> dict | None:

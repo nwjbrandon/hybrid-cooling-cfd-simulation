@@ -8,6 +8,7 @@ dependencies = [
     "fastapi>=0.162.5",
     "matplotlib>=3.11.2",
     "numpy>=2.5.4",
+    "psutil>=7.2.2",
     "pydantic>=2.14.3",
     "pythermalcomfort>=4.8.1",
     "ruamel-yaml>=0.19.1",

@@ -614,6 +614,57 @@ balance, y+, validation), maps of temperature, speed and PMV at 0.6, 1.2 and 1.8
 section, the local discomfort metrics, the checks and a conclusion. Print it to PDF from the
 browser.
 
+## Performance
+
+Measured on the laptop (Apple silicon, 10 cores, Docker with 8 GB), part 12. Every run's
+summary now has `resources`: seconds and peak memory per stage, seconds per iteration.
+
+**Where the time goes.** Solving is over 95 % of every run: meshing took at most 20 s (the
+509,000-cell office floor) and scoring comfort at most 30 s, against minutes to an hour of
+solving. So a mesh cache, binary field files and faster post-processing would save little,
+and weren't built; the solve is where the gains are.
+
+**Ranks.** The office on the coarse mesh (43,000 cells), the same run on 1 to 8 ranks:
+
+| Ranks | Seconds per iteration | Run | Peak memory while solving |
+| --- | --- | --- | --- |
+| 1 | 0.160 | 812 s | 470 MB |
+| 2 | 0.090 | 394 s | 585 MB |
+| 4 | 0.051 | 269 s | 782 MB |
+| 8 | 0.069 | 309 s | 1,200 MB |
+
+Four ranks were fastest, about 11,000 cells each; eight spent more time talking than solving.
+A run now takes one rank per 10,000 cells (it was one per 2,000, which put the office on all
+10 cores at 25 to 30 µs of core time per cell and iteration, against 13.5 on 4). The page's
+queue runs several runs side by side when their ranks fit in the cores, in order.
+
+**Memory.** Each rank adds about 110 MB on top of about 360 MB for the run itself (the table
+above). Each cell adds about 3.8 kB: the data hall (205,542 cells, 4 ranks) peaked at 1,400 MB
+against the office's 782 MB, so 4 kB is used, twice the 1 to 2 GB per million cells often
+quoted for plain RANS (buoyancy, three scalars, averaged fields and the sources add to it).
+Before meshing, a run's peak is estimated from its cells and ranks and refused, with the
+numbers, if it is over 80 % of the memory the container has: on the laptop's 8 GB that is
+about 1.4 M cells on 4 ranks. A run killed by the kernel
+says "Ran out of memory while …" with its peak, instead of a bare signal 9.
+
+**Warm starts.** A scenario change on the same mesh can start from a finished run's fields
+(`simulate ROOM --warm-start RUN_ID`; sweeps chain them automatically). The run starts at
+iteration 1,700, past the ramps, and is checked by a mesh signature (grid, air cells, patch
+sizes): a different mesh starts cold and the summary says why. The office's `peak` scenario:
+
+| Start | Iterations | Solve | Occupied mean | Energy balance |
+| --- | --- | --- | --- | --- |
+| Cold | 4,080 | 306 s | 22.94 °C | +0.9 % |
+| Warm, from the default scenario | 3,105 | 235 s | 23.00 °C | -0.4 % |
+
+1.3 times faster, with the result 0.06 K apart. Not the 2 to 5 times hoped for: this room's
+flow oscillates, so the run still waits until the drift from the new scenario has gone (about
+1,600 iterations here) and then averages over a fixed 1,500. A room that settles gains more.
+
+**Not done here.** A single-precision OpenFOAM build, Graviton compiler flags, GAMG tuning per
+room, a GPU linear solver and a fast preview solver need a custom OpenFOAM build or cloud
+hardware, and are left as evaluations (progress.md).
+
 ## What the model leaves out
 
 - **Steady state only.** No pull-down after start-up, and no changes over a day.

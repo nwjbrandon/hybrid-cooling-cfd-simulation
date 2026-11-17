@@ -27,6 +27,12 @@ from simulation.case.read_fields import (
     read_patch_values,
     read_surface_history,
 )
+from simulation.case.resources import (
+    MemoryMonitor,
+    check_memory,
+    killed_for_memory,
+    out_of_memory_message,
+)
 from simulation.case.snapshots import (
     FINAL_VOLUME_FILE,
     ProbeReader,
@@ -47,6 +53,12 @@ from simulation.case.summarise_results import (
     summarise,
     write_final_volume,
 )
+from simulation.case.warm_start import (
+    WARM_START_ITERATION,
+    WarmStartError,
+    mesh_signature,
+    seed_fields,
+)
 from simulation.case.write_case import (
     AVERAGE_ITERATIONS,
     HEAT_RAMP_ITERATIONS,
@@ -65,18 +77,32 @@ from simulation.case.write_case import (
     write_system,
 )
 from simulation.checks import run_checks
-from simulation.runs import begin_stage, finish_stages, read_request, update_status
+from simulation.runs import (
+    begin_stage,
+    finish_stages,
+    read_request,
+    read_status,
+    record_peaks,
+    stage_seconds,
+    update_status,
+)
 
 POLL_SECONDS = 2.0
 # Below about this many cells per MPI rank, ranks spend more time talking than
-# solving: a 4,400-cell room ran faster on 2 cores than on 8.
-CELLS_PER_CORE = 2000
+# solving: the 43,000-cell office took 0.051 s an iteration on 4 ranks and
+# 0.069 s on 8 (PR 12, how-it-works.md).
+CELLS_PER_CORE = 10_000
 LOG_TAIL_BYTES = 2048
 _ITERATION = re.compile(r"^Time = (\d+)", re.MULTILINE)
 
 
 class ToolError(RuntimeError):
     """An OpenFOAM tool failed; the message ends with its log's last lines."""
+
+    def __init__(self, message: str, killed: bool = False) -> None:
+        """Record whether the kernel killed it (as it does for memory)."""
+        super().__init__(message)
+        self.killed = killed
 
 
 def run_simulation(run_dir: Path, cores: int) -> None:
@@ -86,28 +112,50 @@ def run_simulation(run_dir: Path, cores: int) -> None:
     """
     started = time.monotonic()
     case_dir = run_dir / "case"
+    monitor = MemoryMonitor()
+
+    def stage(name: str, **changes: object) -> None:
+        monitor.stage(name)
+        begin_stage(run_dir, name, **changes)
+
     try:
         request = read_request(run_dir)
-        begin_stage(run_dir, "Planning", state="running", progress=0)
+        stage("Planning", state="running", progress=0)
         plan = plan_case(
             case_dir, request.room, request.scenario, request.mesh, request.turbulence
         )
         cores = cores_for(len(plan.selection.fluid), cores)
+        # Refuse a run that won't fit, with the numbers, before meshing it.
+        check_memory(len(plan.selection.fluid), cores)
         write_system(plan, cores)
         write_mesh_preview(plan, run_dir)
-        begin_stage(run_dir, "Meshing", progress=0.01)
+        stage("Meshing", progress=0.01)
         patch_faces = _mesh(plan)
         write_mesh_preview(plan, run_dir, patch_faces)
         write_fields(plan, patch_faces)
-        begin_stage(run_dir, "Solving", progress=0.02)
-        outcome = _solve(plan, cores, run_dir)
-        begin_stage(run_dir, "Scoring comfort", progress=0.97)
-        _write_results(plan, run_dir, outcome, cores, time.monotonic() - started)
+        signature = mesh_signature(
+            [plan.grid.lines(a) for a in range(3)], plan.selection.fluid, patch_faces
+        )
+        warm = _warm_start(plan, run_dir, request.warm_start_from, signature)
+        stage("Solving", progress=0.02)
+        outcome = _solve(plan, cores, run_dir, warm=warm.get("used", False))
+        stage("Scoring comfort", progress=0.97)
+        _write_results(
+            plan, run_dir, outcome, cores, time.monotonic() - started, monitor
+        )
+        _add_to_summary(run_dir, mesh_signature=signature, warm_start=warm or None)
         finish_stages(
             run_dir, state="succeeded", stage="Done", progress=1.0, error=None
         )
     except Exception as error:
-        finish_stages(run_dir, state="failed", stage="Failed", error=str(error))
+        message = str(error)
+        if isinstance(error, ToolError) and error.killed:
+            message = out_of_memory_message(
+                monitor.current or "running", monitor.peak_mb()
+            )
+        finish_stages(run_dir, state="failed", stage="Failed", error=message)
+    finally:
+        record_peaks(run_dir, monitor.stop())
 
 
 def _mesh(plan: CasePlan) -> dict[str, int]:
@@ -143,10 +191,41 @@ class SolveOutcome:
     average_from: int | None = None
 
 
-def _solve(plan: CasePlan, cores: int, run_dir: Path) -> SolveOutcome:
+def _warm_start(
+    plan: CasePlan, run_dir: Path, source_id: str | None, signature: str
+) -> dict:
+    """Seed the case from another run's result if asked and the meshes match."""
+    if not source_id:
+        return {}
+    source = run_dir.parent / source_id
+    summary_path = source / "summary.json"
+    result: dict = {"from": source_id, "used": False}
+    if not summary_path.exists():
+        return result | {"reason": "the source run has no result"}
+    theirs = json.loads(summary_path.read_text()).get("mesh_signature")
+    if theirs != signature:
+        return result | {"reason": "the source run's mesh is different"}
+    try:
+        copied = seed_fields(plan.case_dir, source / "case")
+    except WarmStartError as error:
+        return result | {"reason": str(error)}
+    return result | {"used": True, "fields": copied, "start": WARM_START_ITERATION}
+
+
+def _add_to_summary(run_dir: Path, **entries: object) -> None:
+    path = run_dir / "summary.json"
+    summary = json.loads(path.read_text())
+    summary |= {k: v for k, v in entries.items() if v is not None}
+    path.write_text(json.dumps(summary, indent=2))
+
+
+def _solve(
+    plan: CasePlan, cores: int, run_dir: Path, warm: bool = False
+) -> SolveOutcome:
     case = plan.case_dir
     if cores > 1:
-        _tool(case, "decomposePar", "-force")
+        # A warm case's only time is its start (WARM_START_ITERATION).
+        _tool(case, "decomposePar", "-force", *(["-latestTime"] if warm else []))
         command = ["mpirun", "-np", str(cores), SOLVER, "-case", str(case), "-parallel"]
     else:
         command = [SOLVER, "-case", str(case)]
@@ -165,6 +244,11 @@ def _solve(plan: CasePlan, cores: int, run_dir: Path) -> SolveOutcome:
     # the iteration made the same request give different results, since buoyant
     # plumes amplify a few iterations' difference.
     stages = [HEAT_RAMP_ITERATIONS, SECOND_ORDER_AFTER_ITERATIONS, None]
+    if warm:
+        # Past the ramp and the scheme switch: final settings from the start.
+        stages = [None]
+        write_solution(plan, after_ramp=True)
+        write_schemes(plan, second_order_turbulence=True)
     for stage, stop in enumerate(stages):
         if stage == 1:
             write_solution(plan, after_ramp=True)
@@ -231,14 +315,23 @@ def _solve(plan: CasePlan, cores: int, run_dir: Path) -> SolveOutcome:
         envelope_gain_history(case, envelope),
     )
     if process.returncode != 0:
-        raise ToolError(f"{SOLVER} failed:\n{_tail(log_path)}")
+        tail = _tail(log_path)
+        raise ToolError(
+            f"{SOLVER} failed:\n{tail}",
+            killed=killed_for_memory(process.returncode, tail),
+        )
     if cores > 1:
         _tool(case, "reconstructPar", "-latestTime")
     return outcome
 
 
 def _write_results(
-    plan: CasePlan, run_dir: Path, outcome: SolveOutcome, cores: int, seconds: float
+    plan: CasePlan,
+    run_dir: Path,
+    outcome: SolveOutcome,
+    cores: int,
+    seconds: float,
+    monitor: MemoryMonitor | None = None,
 ) -> None:
     case = plan.case_dir
     time_dir = latest_time_dir(case)
@@ -298,11 +391,30 @@ def _write_results(
             "unsteady": swing.unsteady,
         },
         "yplus": _yplus(time_dir),
+        "resources": _resources(run_dir, monitor, int(float(time_dir.name)), cells),
     }
     summary["checks"] = [c.as_dict() for c in run_checks(summary)]
     with gzip.open(run_dir / "slices.json.gz", "wt") as file:
         json.dump(slices, file, separators=(",", ":"))
     (run_dir / "summary.json").write_text(json.dumps(summary, indent=2))
+
+
+def _resources(
+    run_dir: Path, monitor: MemoryMonitor | None, iterations: int, cells: int
+) -> dict:
+    """Return each stage's time and peak memory so far, and the solve's pace."""
+    seconds = stage_seconds(read_status(run_dir))
+    peaks = {k: round(v) for k, v in (monitor.peaks_mb if monitor else {}).items()}
+    solve = seconds.get("Solving")
+    solve_peak = peaks.get("Solving")
+    return {
+        "seconds": seconds,
+        "peak_mb": peaks,
+        "seconds_per_iteration": round(solve / iterations, 3)
+        if solve and iterations
+        else None,
+        "bytes_per_cell": round(solve_peak * 1e6 / cells) if solve_peak else None,
+    }
 
 
 def _opening_heat_w(plan: CasePlan, history: np.ndarray) -> float:
@@ -374,7 +486,11 @@ def _tool(case: Path, name: str, *args: str) -> None:
             check=False,
         )
     if result.returncode != 0:
-        raise ToolError(f"{name} failed:\n{_tail(log_path)}")
+        tail = _tail(log_path)
+        raise ToolError(
+            f"{name} failed:\n{tail}",
+            killed=killed_for_memory(result.returncode, tail),
+        )
 
 
 def _tail(log_path: Path) -> str:

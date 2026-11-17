@@ -4,9 +4,11 @@ Coordinates are metres with the origin at a footprint corner, x and y on the flo
 and z up. Every object is a box given by its centre and size.
 """
 
-from typing import Literal, Self
+from typing import Any, Literal, Self
 
 from pydantic import BaseModel, Field, field_validator, model_validator
+
+from simulation.duct_models import DuctNetwork
 
 Vec3 = tuple[float, float, float]
 Point = tuple[float, float]
@@ -73,6 +75,9 @@ class Supply(Placed):
     modelled by its throw (`throw_m` to 0.25 m/s, or `throw_constant` K).
     """
 
+    model: str | None = Field(
+        default=None, description="A diffuser in library/diffusers; values here win"
+    )
     flow_m3_h: float = Field(gt=0)
     temperature_c: float = 15.0
     throw: Literal["radial", "straight"] = "radial"
@@ -81,6 +86,18 @@ class Supply(Placed):
     discharge_angle_deg: float | None = Field(default=None, ge=-90, le=90)
     throw_m: float | None = Field(default=None, gt=0)
     throw_constant: float | None = Field(default=None, gt=0)
+    system: str | None = Field(
+        default=None, description="The air-handling unit (systems) it belongs to"
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _library(cls, data: Any) -> Any:
+        if isinstance(data, dict) and data.get("model"):
+            from simulation.library import apply_model
+
+            return apply_model("diffusers", data)
+        return data
 
     def resolved_kind(self, room_height_m: float) -> str:
         """Return the kind, from `throw` when not given."""
@@ -147,6 +164,9 @@ class Fan(Placed):
     """
 
     size: Vec3 = (0.0, 0.0, 0.0)
+    model: str | None = Field(
+        default=None, description="A fan in library/fans; values here win"
+    )
     diameter_m: float = Field(gt=0)
     flow_m3_h: float = Field(gt=0)
     direction: Vec3 = (0.0, 0.0, -1.0)
@@ -162,6 +182,15 @@ class Fan(Placed):
         description="Bladeless: air through the body (about 38 L/s), not entrained air",
     )
 
+    @model_validator(mode="before")
+    @classmethod
+    def _library(cls, data: Any) -> Any:
+        if isinstance(data, dict) and data.get("model"):
+            from simulation.library import apply_model
+
+            return apply_model("fans", data)
+        return data
+
     def speed(self, name: str | None) -> FanSpeed | None:
         """Return the named speed, or the one with the most thrust."""
         if not self.speeds:
@@ -173,8 +202,92 @@ class Fan(Placed):
         return max(self.speeds, key=lambda s: s.thrust_n)
 
 
+def _no_required_centre(schema: dict) -> None:
+    schema["required"] = ["name"]
+
+
 class Obstacle(Placed):
-    """A solid block air can't pass through: a table, cabinet, column or counter."""
+    """A solid block air can't pass through: a table, cabinet, column or counter.
+
+    A box by `centre` and `size`, or (part 07) a `polygon` in plan extruded over
+    `z_m` (bottom, top), with optional `holes`: a round column, an L-shaped
+    island, a raked tier. `walkable` makes its top a floor: the occupied zone is
+    measured from it (raked seating, a mezzanine).
+    """
+
+    polygon: list[Point] | None = Field(
+        default=None, min_length=3, description="Plan outline, extruded over z_m"
+    )
+    holes: list[list[Point]] = Field(default=[], description="Holes in the polygon")
+    z_m: tuple[float, float] | None = Field(
+        default=None, description="Bottom and top of a polygon obstacle"
+    )
+    walkable: bool = Field(
+        default=False,
+        description="People stand on its top: the occupied zone is above it",
+    )
+
+    model_config = {"json_schema_extra": _no_required_centre}
+
+    @model_validator(mode="before")
+    @classmethod
+    def _from_polygon(cls, data: Any) -> Any:
+        if not isinstance(data, dict) or not data.get("polygon"):
+            return data
+        if not data.get("z_m"):
+            raise ValueError("a polygon obstacle needs z_m: [bottom, top]")
+        (z0, z1), points = data["z_m"], data["polygon"]
+        xs, ys = [float(p[0]) for p in points], [float(p[1]) for p in points]
+        return data | {
+            "centre": ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2, (z0 + z1) / 2),
+            "size": (max(xs) - min(xs), max(ys) - min(ys), z1 - z0),
+        }
+
+    def outline(self) -> list[Point]:
+        """Return the plan outline: the polygon, or the box's rectangle."""
+        if self.polygon:
+            return list(self.polygon)
+        (x0, y0, _), (x1, y1, _) = self.bounds()
+        return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+
+
+class Level(BaseModel):
+    """A floor above the ground: a slab whose top is at `z_m`, with voids.
+
+    The slab covers `outline` (the room's footprint when not given) less its
+    `voids` (an atrium, a stair well), so warm air rises through the voids to
+    the levels above. People on a level are in its occupied zone, measured from
+    its top.
+    """
+
+    name: str
+    z_m: float = Field(gt=0, description="Top of the slab, where people stand")
+    thickness_m: float = Field(default=0.3, gt=0)
+    outline: list[Point] | None = Field(default=None, min_length=3)
+    voids: list[list[Point]] = []
+
+    def slab(self, footprint: list[Point]) -> Obstacle:
+        """Return the slab as a walkable polygon obstacle with the voids as holes."""
+        return Obstacle(
+            name=f"{self.name} slab",
+            polygon=self.outline or footprint,
+            holes=self.voids,
+            z_m=(self.z_m - self.thickness_m, self.z_m),
+            walkable=True,
+        )
+
+
+class System(BaseModel):
+    """An air-handling unit: its supplies' temperature and its duct network.
+
+    Supplies name their system; one without a name belongs to the first. With
+    `supply_c`, the system's supplies blow at it (a scenario's `supply_c` still
+    moves every supply by the same amount).
+    """
+
+    name: str
+    supply_c: float | None = Field(default=None, ge=5, le=30)
+    ducts: DuctNetwork | None = None
 
 
 # Radiant share of each source's sensible heat [ASHRAE-RTS] (part 03). The
@@ -412,6 +525,22 @@ class Room(BaseModel):
     heat_sources: list[HeatSource] = []
     external_walls: list[ExternalWall] = []
     openings: list[Opening] = []
+    levels: list[Level] = Field(
+        default=[], description="Floors above the ground: slabs with voids"
+    )
+    systems: list[System] = Field(
+        default=[],
+        description="Air-handling units, each with its supply temperature and ducts",
+    )
+    semi_outdoor: bool = Field(
+        default=False,
+        description="A concourse or hall open to outdoors: also report UTCI and WBGT",
+    )
+    ducts: DuctNetwork | None = Field(
+        default=None,
+        description="Supply ducts from the fan to the diffusers: the network, not "
+        "design shares, then sets each diffuser's flow",
+    )
     fan_model: Literal["thrust", "fixed_velocity"] = Field(
         default="thrust",
         description="Fans as a fixed thrust, or (the first plan's) a fixed velocity",
@@ -437,7 +566,79 @@ class Room(BaseModel):
         for opening in self.openings:
             if self.opening_edge(opening) is None:
                 raise ValueError(f"{opening.name} isn't on a wall of the footprint")
+        for level in self.levels:
+            if level.z_m - level.thickness_m <= 0 or level.z_m + 2.0 > self.height_m:
+                raise ValueError(
+                    f"{level.name} must sit above the floor with 2 m of air above it"
+                )
+        self._check_systems()
         return self
+
+    def _check_systems(self) -> None:
+        names = [s.name for s in self.systems]
+        if len(set(names)) != len(names):
+            raise ValueError("system names must be unique")
+        if self.systems and self.ducts:
+            raise ValueError("with systems, give each system its own ducts")
+        for supply in self.supplies:
+            if supply.system and supply.system not in names:
+                raise ValueError(f"{supply.name}: no system named {supply.system}")
+        for name, network, supplies in self.duct_networks():
+            wanted = {s.name for s in supplies}
+            terminals = {s.to for s in network.segments if s.terminal}
+            if terminals != wanted:
+                missing = ", ".join(sorted(wanted - terminals)) or "none"
+                unknown = ", ".join(sorted(terminals - wanted)) or "none"
+                where = f"{name}'s ducts" if name else "ducts"
+                raise ValueError(
+                    f"{where} must end at every supply by name "
+                    f"(not reached: {missing}; no such supply: {unknown})"
+                )
+
+    def system_of(self, supply: Supply) -> System | None:
+        """Return the system a supply belongs to (the first when it names none)."""
+        if not self.systems:
+            return None
+        name = supply.system or self.systems[0].name
+        return next(s for s in self.systems if s.name == name)
+
+    def supply_temperature_c(self, supply: Supply) -> float:
+        """Return a supply's design temperature: its system's, else its own."""
+        system = self.system_of(supply)
+        if system and system.supply_c is not None:
+            return system.supply_c
+        return supply.temperature_c
+
+    def duct_networks(self) -> list[tuple[str | None, DuctNetwork, list[Supply]]]:
+        """Return each duct network with the supplies it feeds."""
+        if self.ducts:
+            return [(None, self.ducts, list(self.supplies))]
+        return [
+            (
+                system.name,
+                system.ducts,
+                [s for s in self.supplies if self.system_of(s) is system],
+            )
+            for system in self.systems
+            if system.ducts
+        ]
+
+    def solids(self) -> list[Obstacle]:
+        """Return every solid: the obstacles and the levels' slabs."""
+        return [*self.obstacles, *(level.slab(self.footprint) for level in self.levels)]
+
+    def floors(self) -> list[tuple[float, list[Point], list[list[Point]]]]:
+        """Return each floor people stand on: height, outline and holes.
+
+        The ground, each level's slab top and each walkable obstacle's top.
+        """
+        floors: list[tuple[float, list[Point], list[list[Point]]]] = [
+            (0.0, list(self.footprint), [])
+        ]
+        for solid in self.solids():
+            if solid.walkable:
+                floors.append((solid.bounds()[1][2], solid.outline(), solid.holes))
+        return floors
 
     def opening_edge(self, opening: Opening) -> int | None:
         """Return the footprint edge an opening lies on, or None."""
@@ -478,7 +679,7 @@ class Room(BaseModel):
         """Return the scenario that leaves every device as the room defines it."""
         return Scenario(
             supply_flow_m3_h=sum(s.flow_m3_h for s in self.supplies),
-            supply_c=self.supplies[0].temperature_c,
+            supply_c=self.supply_temperature_c(self.supplies[0]),
             fans_on=len(self.fans),
             fan_flow_m3_h=self.fans[0].flow_m3_h if self.fans else 0.0,
             people=sum(p.people() for p in self.people),

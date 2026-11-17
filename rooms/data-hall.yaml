@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=room.schema.json
+# Invented for the demo from typical layouts: sizes, loads and flows are typical values, not
+# measured. Air side only: perforated floor tiles supply the cold aisles from a raised floor,
+# returns at the ceiling over the hot aisles. 5 kW a rack (rack-row-10 component).
+id: data-hall
+name: Data hall (air side)
+description: >-
+  A 24 × 14 m data hall with four rows of ten 5 kW racks, front to front across two cold aisles,
+  perforated floor tiles in the cold aisles and ceiling returns over the hot aisles. Built from
+  the rack-row component. Invented for the demo.
+footprint: [[0, 0], [24, 0], [24, 14], [0, 14]]
+height_m: 4
+components:  # pairs face each other across a 1.8 m cold aisle; backs form the hot aisles
+  - {model: rack-row-10, name: Row A, at: [12, 2.6], rotate: 180}
+  - {model: rack-row-10, name: Row B, at: [12, 5.4]}
+  - {model: rack-row-10, name: Row C, at: [12, 8.6], rotate: 180}
+  - {model: rack-row-10, name: Row D, at: [12, 11.4]}
+supplies:  # 200 kW over a 14 K rise: about 42,600 m³/h, half to each cold aisle
+  - {name: Tiles cold aisle 1, kind: floor_tile, centre: [12, 4, 0], size: [6, 1.2, 0], flow_m3_h: 21300, temperature_c: 18, effective_area_m2: 1.8}  # 25 % open
+  - {name: Tiles cold aisle 2, kind: floor_tile, centre: [12, 10, 0], size: [6, 1.2, 0], flow_m3_h: 21300, temperature_c: 18, effective_area_m2: 1.8}
+returns:
+  - {name: Return hot aisle 1, centre: [12, 1.2, 4], size: [6, 1.2, 0]}
+  - {name: Return hot aisle 2, centre: [12, 7, 4], size: [6, 1.2, 0]}
+  - {name: Return hot aisle 3, centre: [12, 12.8, 4], size: [6, 1.2, 0]}
+people:
+  - {name: Technicians, centre: [3, 7, 0.85], size: [2, 2, 1.7], count: 2, posture: standing}
+heat_sources:
+  - {name: Lights, kind: lights, centre: [12, 7, 3.9], size: [22, 12, 0.1], watts: 1700}  # 5 W/m² LED
+outdoor_c: 33
+clo: 0.6
+met: 1.4

@@ -220,7 +220,11 @@ def _raw_targets(
 ) -> NDArray[np.float64]:
     """Return the preset's target size at each sample along an axis."""
     if axis == 2:
-        raw = np.where(samples <= OCCUPIED_TOP_M, targets.occupied, targets.elsewhere)
+        # The occupied zone above every floor: the ground, levels, raked tiers.
+        occupied = samples <= OCCUPIED_TOP_M
+        for z, _, _ in room.floors():
+            occupied |= (samples >= z) & (samples <= z + OCCUPIED_TOP_M)
+        raw = np.where(occupied, targets.occupied, targets.elsewhere)
     else:
         raw = np.full(len(samples), targets.occupied)
     margin = DEVICE_MARGIN_CELLS * targets.devices
@@ -263,6 +267,10 @@ def _key_lines(
     keys = {low, high}
     if axis < 2:
         keys.update(p[axis] for p in room.footprint)
+    else:
+        # A slab's faces, so a thin slab is at least one cell thick.
+        for level in room.levels:
+            keys.update((level.z_m - level.thickness_m, level.z_m))
     for shape in opening_geometry(room):
         keys.update((shape.low[axis], shape.high[axis]))
         if shape.buffer_low and shape.buffer_high:

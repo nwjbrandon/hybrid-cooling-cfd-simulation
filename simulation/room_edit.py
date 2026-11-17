@@ -266,6 +266,28 @@ def _move(
         return
     seq, index = _find(tree, list_name, source)
     item = seq[index]
+    if not source.from_pattern and "polygon" in item:
+        # A polygon obstacle moves by shifting its outline, holes and heights.
+        delta = [n - o for n, o in zip(new, old, strict=True)]
+        shift = [
+            [_round(p[0] + delta[0]), _round(p[1] + delta[1])] for p in item["polygon"]
+        ]
+        item["polygon"] = CommentedSeq([_flow(p) for p in shift])
+        if item.get("holes"):
+            item["holes"] = CommentedSeq(
+                [
+                    CommentedSeq(
+                        [
+                            _flow([_round(p[0] + delta[0]), _round(p[1] + delta[1])])
+                            for p in hole
+                        ]
+                    )
+                    for hole in item["holes"]
+                ]
+            )
+        if item.get("z_m"):
+            item["z_m"] = _flow([_round(z + delta[2]) for z in item["z_m"]])
+        return
     if not source.from_pattern:
         item["centre"] = _flow(new)
         return

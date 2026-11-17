@@ -76,6 +76,8 @@
   .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0 0; }
   .chip { font-size: 12px; border-radius: 999px; padding: 2px 8px; background: var(--chip); }
   .chip.ok { color: var(--ok); } .chip.warn { color: var(--warn); }
+  .ducts table { width: 100%; border-collapse: collapse; margin-top: 4px; }
+  .ducts td, .ducts th { text-align: left; padding: 1px 4px; } .ducts .warn { color: var(--warn); }
   .checks table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
   .checks td, .checks th { text-align: left; padding: 4px 6px; border-top: 1px solid var(--line); vertical-align: top; }
   .checks th { font-weight: 600; color: var(--muted); font-size: 12px; }
@@ -521,7 +523,23 @@ function renderEstimate(e) {
     <div>Cooling capacity to 26 °C <b>${kw(e.capacity_w)}</b> · spare <b>${kw(e.spare_w)}</b></div>
     <div class="verdict ${tone}">${escapeHtml(e.verdict)}</div>
     <div class="gains">${Object.entries(e.gains_w).filter(([, w]) => w > 0).map(([k, w]) => `<i style="width:${(100 * w) / total}%;background:${GAIN_COLOURS[k]}" title="${k} ${kw(w)}"></i>`).join("")}</div>
-    <div class="gain-key">${Object.entries(e.gains_w).filter(([, w]) => w > 0).map(([k, w]) => `<span style="--c:${GAIN_COLOURS[k]}">${k} ${kw(w)}</span>`).join("")}</div>`;
+    <div class="gain-key">${Object.entries(e.gains_w).filter(([, w]) => w > 0).map(([k, w]) => `<span style="--c:${GAIN_COLOURS[k]}">${k} ${kw(w)}</span>`).join("")}</div>
+    ${e.ducts ? ductSplit(e.ducts) : ""}`;
+}
+
+/* Duct network (part 04): each diffuser's flow against its design share. */
+function ductSplit(d) {
+  const rows = Object.entries(d.terminals).map(([name, t]) => {
+    const low = t.share < 0.8;
+    return `<tr><td>${escapeHtml(name)}</td><td>${fmt(t.flow_m3_h, 0)}</td><td class="${low ? "warn" : ""}">${fmt(100 * t.share, 0)}%</td></tr>`;
+  }).join("");
+  const systems = Object.entries(d.systems || {});
+  const fans = systems.length > 1
+    ? systems.map(([name, v]) => `${escapeHtml(name)} ${fmt(v.fan_pa, 0)} Pa`).join(", ")
+    : `fan ${fmt(d.fan_pa, 0)} Pa`;
+  return `<details class="ducts small"><summary>Ducts: ${fans}, up to ${fmt(d.max_speed_m_s, 1)} m/s${d.warnings.length ? ` · <span class="warn">${d.warnings.length} warning${d.warnings.length === 1 ? "" : "s"}</span>` : ""}</summary>
+    ${d.warnings.map((w) => `<div class="warn">${escapeHtml(w)}</div>`).join("")}
+    <table><tr><th>Diffuser</th><th>m³/h</th><th>of design</th></tr>${rows}</table></details>`;
 }
 
 /* ---------- mesh and runs ---------- */
@@ -1230,7 +1248,15 @@ function draw3d() {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), new THREE.MeshStandardMaterial({ color: colour, transparent: opacity < 1, opacity, wireframe: wire }));
     mesh.position.set(...item.centre); g.add(mesh);
   };
-  room.obstacles.forEach((o) => box(o, 0x9aa3b2, 1));
+  // Polygon obstacles and level slabs (part 07): extruded outlines with holes.
+  const extrude = (outline, holes, z0, z1, colour, opacity) => {
+    const shape = new THREE.Shape(outline.map((p) => new THREE.Vector2(p[0], p[1])));
+    (holes || []).forEach((h) => shape.holes.push(new THREE.Path(h.map((p) => new THREE.Vector2(p[0], p[1])))));
+    const mesh = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: Math.max(z1 - z0, 0.02), bevelEnabled: false }), new THREE.MeshStandardMaterial({ color: colour, transparent: opacity < 1, opacity }));
+    mesh.position.z = z0; g.add(mesh);
+  };
+  room.obstacles.forEach((o) => (o.polygon ? extrude(o.polygon, o.holes, o.z_m[0], o.z_m[1], 0x9aa3b2, 1) : box(o, 0x9aa3b2, 1)));
+  (room.levels || []).forEach((l) => extrude(l.outline || pts, l.voids, l.z_m - (l.thickness_m ?? 0.3), l.z_m, 0xb8c0cc, 0.55));
   room.supplies.forEach((s) => box(s, LIGHT_COLOURS[checkStatus("diffuser", s.name)] ?? 0x1f6feb, 1));
   room.returns.forEach((r) => box(r, 0x6b7280, 1));
   room.people.forEach((p) => box(p, 0xe76f51, 0.12));
@@ -1356,7 +1382,9 @@ function draw2d() {
     room.external_walls.forEach((w) => { const a = pts[w.edge], b = pts[(w.edge + 1) % pts.length]; ctx.strokeStyle = "#7fb8ff"; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(X(a[0]), Y(a[1])); ctx.lineTo(X(b[0]), Y(b[1])); ctx.stroke(); });
     const rect = (item, stroke, fill) => { const x = X(item.centre[0] - item.size[0] / 2), y = Y(item.centre[1] + item.size[1] / 2), w = Math.max(3, item.size[0] * scale), h = Math.max(3, item.size[1] * scale); if (fill) { ctx.fillStyle = fill; ctx.fillRect(x, y, w, h); } ctx.strokeStyle = stroke; ctx.lineWidth = state.viewed && state.step === "mesh" && fill === stroke ? 4 : 1.2; ctx.strokeRect(x, y, w, h); };
     ctx.setLineDash([4, 3]); room.people.forEach((p) => rect(p, "#e76f51")); ctx.setLineDash([]);
-    room.obstacles.forEach((o) => rect(o, muted, s ? null : muted + "55"));
+    const outline = (points, stroke, fill, dash) => { ctx.beginPath(); points.forEach((p, i) => (i ? ctx.lineTo(X(p[0]), Y(p[1])) : ctx.moveTo(X(p[0]), Y(p[1])))); ctx.closePath(); if (fill) { ctx.fillStyle = fill; ctx.fill(); } ctx.setLineDash(dash || []); ctx.strokeStyle = stroke; ctx.lineWidth = 1.2; ctx.stroke(); ctx.setLineDash([]); };
+    (room.levels || []).forEach((l) => (l.voids || []).forEach((v) => outline(v, muted, null, [6, 4])));
+    room.obstacles.forEach((o) => (o.polygon ? outline(o.polygon, muted, s ? null : muted + "55") : rect(o, muted, s ? null : muted + "55")));
     room.supplies.forEach((o) => rect(o, "#1f6feb", "#1f6feb"));
     room.returns.forEach((o) => rect(o, "#6b7280", "#6b7280"));
     (room.openings || []).forEach((o) => { const c = o.state === "open" ? "#f4a261" : "#9aa3b2"; ctx.strokeStyle = c; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(X(o.centre[0] - o.size[0] / 2), Y(o.centre[1] - o.size[1] / 2)); ctx.lineTo(X(o.centre[0] + o.size[0] / 2), Y(o.centre[1] + o.size[1] / 2)); ctx.stroke(); });

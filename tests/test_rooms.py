@@ -152,3 +152,14 @@ def test_templates_resolve_and_stay_out_of_the_library():
     for template in templates:
         assert resolve_file(template).room.id.startswith("template-")
     assert not any(r.id.startswith("template-") for r in list_rooms())
+
+
+def test_office_floor_has_two_systems_and_an_uneven_split():
+    from simulation.loads import resolve_loads
+
+    room = find_room("office-floor")
+    loads = resolve_loads(room, room.default_scenario())
+    assert set(loads.ducts["systems"]) == {"AHU West", "AHU East"}
+    shares = [t["share"] for t in loads.ducts["terminals"].values()]
+    assert min(shares) < 0.8 < 1.2 < max(shares)
+    assert sum(1 for o in room.obstacles if o.polygon) == 9  # the core and 8 columns

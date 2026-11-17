@@ -95,3 +95,31 @@ def test_mrt_per_point_and_metrics(plan):
     assert {"vertical_max_k", "horizontal_max_k"} <= set(metrics["asymmetry"])
     assert any(f["surface"] == "sunlit floor" for f in metrics["floor"])
     assert summary["radiant_c"] == pytest.approx(metrics["mrt_c"]["mean"], abs=0.01)
+
+
+def test_only_supplies_above_the_occupied_zone_dump():
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    from simulation.case.summarise_results import _devices
+
+    def supply(name, z):
+        return SimpleNamespace(name=name, centre=(1.0, 1.0, z), size=(0.6, 0.6, 0.0))
+
+    centres = np.array([[1.0, 1.0, 1.0], [1.2, 1.0, 1.0], [5.0, 5.0, 1.0]])
+    values = {
+        "temp": np.array([18.0, 18.0, 26.0]),
+        "speed": np.array([0.5, 0.5, 0.1]),
+        "dr": np.array([10.0, 10.0, 0.0]),
+        "pmv_adjusted": np.zeros(3),
+    }
+    plan = SimpleNamespace(
+        loads=SimpleNamespace(
+            supplies=[supply("Ceiling", 3.0), supply("Tile", 0.0)], fans=[]
+        )
+    )
+    result = {
+        s["name"]: s["dumping"] for s in _devices(plan, centres, values)["supplies"]
+    }
+    assert result == {"Ceiling": True, "Tile": False}

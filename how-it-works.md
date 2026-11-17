@@ -45,6 +45,79 @@ W/K from its opaque and glazed areas:
 G = (A_wall - A_glass) × U_wall + A_glass × U_glass
 ```
 
+### Ducts, systems, levels and the equipment library
+
+**Ducts.** Without a duct network every diffuser gets its design share of the supply. With one
+(`ducts:`, or one per air-handling unit under `systems:`), `simulation/duct_network.py` solves
+the split: each segment loses `Δp = (f L / D_h + ΣK) ρ v² / 2`, with the Darcy friction factor
+`f` from Haaland's formula (64 / Re when laminar) and the hydraulic diameter of round or
+rectangular duct; a branch tee's K is referenced to the main's velocity just upstream of it,
+every other fitting's to the segment's own. Flows at every node balance and every path from the
+fan to a diffuser loses the same pressure; SciPy's `root` solves for the flows. The fan delivers
+the scenario's flow, or follows its curve if the file gives one. A diffuser under 80 % of its
+design share, and a duct faster than 5 m/s (noise), are flagged; `balance` finds the damper K
+that brings every diffuser within 5 %. The solved flows then become the diffusers' flows in the
+CFD, and the estimate panel lists them against design.
+
+The two ducted rooms are invented layouts with textbook fitting K, so the numbers show the
+method, not a real building. On Level 7 (one riser, three rows of four), the diffusers nearest
+the riser get 79 % of design and the far ones up to 134 %. On the 50 × 30 m office floor (two
+units, a main along the middle that steps down away from the core and branches north and
+south), the diffusers fed straight off the main get up to 169 % and the far ends of the branches
+73 %, which is the uneven split this room is there to show. In the CFD (coarse, 509,000
+cells, 55 minutes on 6 cores, energy balance -0.9 %) it shows up in the comfort: the coolest
+air under an overfed diffuser is 21.4 °C with draught up to 45 %, and under a starved one
+25.7 °C with 24 % (occupied mean 25.5 °C). The ducted Level 7 office (95,000 cells, +0.1 %)
+averages 24.9 °C.
+
+**Systems.** Each unit has its own supplies, supply temperature (`supply_c`) and ducts. A
+scenario's `supply_c` still moves every supply by the same amount, so a scenario that changes
+one unit (`west-ahu-warm` on the office floor) does it through the room.
+
+**Levels and polygons.** Obstacles can be polygons in plan, extruded between two heights, with
+holes; levels are slabs with voids. The solid cells are the cells whose centres fall inside
+(`simulation/case/solids.py`), and a slab's faces are grid lines, so even a thin slab is at
+least one cell thick. The occupied zone (0.1 to 1.8 m) is measured from the floor under each
+cell: the highest of the ground, a level's slab and the top of a `walkable` obstacle below it.
+So on the lecture theatre's raked tiers the statistics count the air around seated heads, not a
+layer at the room's floor, and on a level over an atrium the cells over the void belong to the
+floor below. The mesh refines the 2 m above every floor.
+
+**Equipment library.** `library/diffusers/` and `library/fans/` hold real products with the
+source of every number in the file; a room names one with `model:` and anything it also sets
+wins. Only published data goes in: the Titus TMS 600 throw table, and the TROX DLQ 600's free
+area and pressure; a value the maker doesn't publish stays empty and the typical one is used
+with a warning.
+
+**Throw test (fails).** `python -m simulation.throw_test` puts one library diffuser at the
+centre of a big heat-free room, isothermal as in ANSI/ASHRAE 70, and finds where the fastest
+speed under the ceiling falls to each terminal velocity. The Titus TMS 600 (250 mm neck) at
+257 L/s, with the typical free area (0.054 m²; Titus doesn't publish one):
+
+| Terminal velocity | Catalogue | Coarse | Medium | Coarse, A_k = 0.2 m² |
+| --- | --- | --- | --- | --- |
+| 0.8 m/s | 1.8 m | 3.3 m (+82 %) | 5.0 m (+180 %) | 0.9 m (-51 %) |
+| 0.5 m/s | 2.8 m | 5.5 m (+97 %) | 7.7 m (+176 %) | 3.4 m (+21 %) |
+| 0.3 m/s | 5.3 m | 7.3 m (+37 %) | 8.7 m (+64 %, at the wall) | 6.4 m (+21 %) |
+
+The finer mesh throws further, not closer: the coarse mesh's numerical diffusion was hiding
+part of the gap. No single free area fits all three points, because the shape of the decay is
+wrong: the model's 4-way diffuser blows four jets along the axes, while a square-cone diffuser
+spreads air nearly radially, and a radial wall jet slows much faster. So the simulated speeds
+near ceiling 4-way diffusers are too high and their jets reach too far; draught and dumping
+near them are overstated. A radial model, or one fitted to the catalogue throw, is the open
+fix (progress.md); results are in `validation/results/throw-*.json`.
+
+`library/components/` holds groups (a cluster of six desks, a block of 24
+seats, a check-in island, a row of ten racks with their fans) placed with `at` and `rotate`.
+
+**Heat stress outdoors.** For a `semi_outdoor` room the summary adds UTCI (pythermalcomfort,
+with the wind at 10 m taken as 1.47 times the speed at 1.1 m by the log law) and indoor WBGT
+(`0.7 T_nwb + 0.3 T_g`, ISO 7243 without sun). The natural wet bulb is taken as the
+psychrometric one from Stull's formula, which reads it a little low in still air, and the globe
+temperature comes from the ISO 7726 relation between air, radiant temperature and air speed for
+a 150 mm globe.
+
 ## The instant estimate
 
 ### Heat balance
@@ -548,8 +621,12 @@ browser.
   landing on the floor; the mean radiant temperature is one value per room.
 - **Simplified devices.** Diffusers and fans are momentum sources calibrated to catalogue areas
   and measured speeds, not resolved geometry; people are heat spread over a box or heated
-  blocks, not human shapes, and lights are heat spread over a box.
-- **Grid geometry.** Shapes follow the grid, in steps of one cell.
+  blocks, not human shapes, and lights are heat spread over a box. Ceiling 4-way diffusers
+  throw too far: about twice the catalogue throw for the Titus TMS (throw test above).
+- **Grid geometry.** Shapes follow the grid, in steps of one cell. Obstacles and slabs aren't
+  radiant surfaces: the mean radiant temperature sees the room's walls, floor and ceiling.
+- **Ducts are steady and fixed.** The duct split is solved once from the room's design, not
+  coupled to the pressure in the room, and fitting K are typical values unless the file says.
 - **Moisture is passive.** It is carried with the air from people and open doors, but there is
   no condensation and no latent load on the coil.
 - **Doors are steady.** A door held open, not opening and closing; people walking through aren't

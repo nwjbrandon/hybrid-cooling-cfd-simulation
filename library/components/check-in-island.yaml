@@ -1,0 +1,11 @@
+# An airport check-in island: a 12 m counter with six positions, staff behind it and a queue
+# in front at about 1.4 m² a passenger [IATA-ADRM range 1.0-1.8]. Typical values, not measured:
+# 150 W of screens, printers and scales per position.
+model: check-in-island
+obstacles:
+  - {name: Counter, centre: [0, 0, 0.5], size: [12, 1.0, 1.0]}
+people:
+  - {name: Staff, centre: [0, 1.0, 0.85], size: [12, 1.0, 1.7], count: 6, posture: standing}
+  - {name: Queue, centre: [0, -3.0, 0.85], size: [12, 4.0, 1.7], count: 0, model: crowd, posture: standing, density_per_m2: 0.7}
+heat_sources:
+  - {name: Equipment, kind: equipment, centre: [0, 0, 1.1], size: [12, 0.6, 0.2], watts: 900}

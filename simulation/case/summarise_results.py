@@ -10,6 +10,7 @@ from pythermalcomfort.models import set_tmp
 from simulation.case.mesh_grid import grid_payload
 from simulation.case.room_surfaces import room_surfaces, solar_rise_k
 from simulation.case.slice_layers import SECTION, slice_layers, to_grid
+from simulation.case.solids import occupied_cells
 from simulation.case.steady_state import heat_removed_w
 from simulation.case.volume_file import Volume, write_volume
 from simulation.case.volume_points import volume_sampling
@@ -23,7 +24,9 @@ from simulation.comfort_metrics import (
     floor_dissatisfied,
     operative_c,
     shares,
+    utci_c,
     vertical_dissatisfied,
+    wbgt_indoor_c,
 )
 from simulation.constants import (
     OCCUPIED_ZONE_M,
@@ -83,11 +86,8 @@ def summarise(
     speed = np.linalg.norm(fields.velocity, axis=1)
     # O2 openings' buffers are outdoor air: shown, but left out of every statistic.
     in_room = ~np.isin(plan.selection.fluid, plan.selection.outside)
-    occupied = (
-        (centres[:, 2] >= OCCUPIED_ZONE_M[0])
-        & (centres[:, 2] <= OCCUPIED_ZONE_M[1])
-        & in_room
-    )
+    # Measured from the floor under each cell: the ground, a level or a tier.
+    occupied = occupied_cells(plan.room, centres) & in_room
     surfaces, beams = room_surfaces(plan, fields.air_c)
     scalars = fields.scalars or {}
     nothing = np.full(len(speed), np.nan)
@@ -305,6 +305,18 @@ def _metrics(
         ),
         "adpi_target_pct": ADPI_TARGET_PCT,
         "mrt_method": "sphere angle factors (ISO 7726 body factors to verify)",
+        **({"heat_stress": _heat_stress(values)} if plan.room.semi_outdoor else {}),
+    }
+
+
+def _heat_stress(values: dict[str, NDArray]) -> dict:
+    """Return UTCI and WBGT over the occupied zone, for semi-outdoor rooms (C44)."""
+    args = (values["temp"], values["mrt"], values["speed"], values["rh"])
+    return {
+        "utci_c": _spread(utci_c(*args)),
+        "wbgt_c": _spread(wbgt_indoor_c(*args)),
+        "method": "UTCI with the local speed scaled to 10 m by the log law; WBGT "
+        "without sun, the natural wet bulb taken as the psychrometric one",
     }
 
 
@@ -535,7 +547,7 @@ def _devices(
     Near means within 1.5 m in plan (or the device's own half-size plus 1 m, or
     a fan's diameter, if larger). A diffuser "dumps" when over 10 % of those
     cells are 2 K colder than the occupied mean and moving faster than 0.3 m/s
-    (our rule, part 09).
+    (our rule, part 09); only a supply above the occupied zone can dump.
     """
     mean = float(np.mean(values["temp"])) if len(values["temp"]) else 0.0
 
@@ -553,6 +565,9 @@ def _devices(
             values["speed"][mask] > DUMPING_SPEED_M_S
         )
         dumping_pct = 100 * float(cold.mean())
+        # Only a supply above the occupied zone can dump: floor tiles, displacement
+        # and under-seat supplies put cold air low on purpose.
+        falls = supply.centre[2] > OCCUPIED_ZONE_M[1]
         supplies.append(
             {
                 "name": supply.name,
@@ -562,7 +577,7 @@ def _devices(
                 "speed_max_m_s": round(float(values["speed"][mask].max()), 2),
                 "air_min_c": round(float(values["temp"][mask].min()), 2),
                 "dumping_pct": round(dumping_pct, 1),
-                "dumping": dumping_pct > DUMPING_SHARE_PCT,
+                "dumping": falls and dumping_pct > DUMPING_SHARE_PCT,
             }
         )
     fans = []

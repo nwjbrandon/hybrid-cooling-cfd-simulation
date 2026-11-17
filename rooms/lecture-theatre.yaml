@@ -1,0 +1,50 @@
+# yaml-language-server: $schema=room.schema.json
+# Invented for the demo from typical layouts: sizes, loads and flows are typical values, not
+# measured. Raked seating as eight solid tiers, 2 m deep and 0.4 m up each; under-seat
+# displacement supply on each tier (19 °C, about 6 K rise for 300 people and the lights);
+# returns high in the ceiling. The tiers are walkable, so the occupied zone (0.1-1.8 m) is
+# measured from each tier's top.
+id: lecture-theatre
+name: Lecture theatre
+description: >-
+  A 25 × 20 × 8 m lecture theatre for 300 with eight raked tiers, under-seat displacement
+  supply and ceiling returns, like the classroom optimisation study's layout. Invented for the demo.
+footprint: [[0, 0], [25, 0], [25, 20], [0, 20]]
+height_m: 8
+obstacles:
+  - {name: Tier 1, centre: [12.5, 5, 0.2], size: [25, 2, 0.4], walkable: true}
+  - {name: Tier 2, centre: [12.5, 7, 0.4], size: [25, 2, 0.8], walkable: true}
+  - {name: Tier 3, centre: [12.5, 9, 0.6], size: [25, 2, 1.2], walkable: true}
+  - {name: Tier 4, centre: [12.5, 11, 0.8], size: [25, 2, 1.6], walkable: true}
+  - {name: Tier 5, centre: [12.5, 13, 1], size: [25, 2, 2], walkable: true}
+  - {name: Tier 6, centre: [12.5, 15, 1.2], size: [25, 2, 2.4], walkable: true}
+  - {name: Tier 7, centre: [12.5, 17, 1.4], size: [25, 2, 2.8], walkable: true}
+  - {name: Tier 8, centre: [12.5, 19, 1.6], size: [25, 2, 3.2], walkable: true}
+  - {name: Lectern, centre: [12.5, 2, 0.55], size: [1.2, 0.6, 1.1]}
+people:
+  - {name: Row 1, centre: [12.5, 5, 1], size: [23, 1.8, 1.2], count: 37}
+  - {name: Row 2, centre: [12.5, 7, 1.4], size: [23, 1.8, 1.2], count: 37}
+  - {name: Row 3, centre: [12.5, 9, 1.8], size: [23, 1.8, 1.2], count: 37}
+  - {name: Row 4, centre: [12.5, 11, 2.2], size: [23, 1.8, 1.2], count: 37}
+  - {name: Row 5, centre: [12.5, 13, 2.6], size: [23, 1.8, 1.2], count: 37}
+  - {name: Row 6, centre: [12.5, 15, 3], size: [23, 1.8, 1.2], count: 37}
+  - {name: Row 7, centre: [12.5, 17, 3.4], size: [23, 1.8, 1.2], count: 37}
+  - {name: Row 8, centre: [12.5, 19, 3.8], size: [23, 1.8, 1.2], count: 37}
+  - {name: Lecturer, centre: [12.5, 2.8, 0.85], size: [1, 1, 1.7], count: 1, posture: standing}
+supplies:  # one under-seat strip per tier, on the tier's top
+  - {name: Under-seat 1, kind: floor_swirl, centre: [12.5, 4.3, 0.4], size: [22, 0.3, 0], flow_m3_h: 1900, temperature_c: 19}
+  - {name: Under-seat 2, kind: floor_swirl, centre: [12.5, 6.3, 0.8], size: [22, 0.3, 0], flow_m3_h: 1900, temperature_c: 19}
+  - {name: Under-seat 3, kind: floor_swirl, centre: [12.5, 8.3, 1.2], size: [22, 0.3, 0], flow_m3_h: 1900, temperature_c: 19}
+  - {name: Under-seat 4, kind: floor_swirl, centre: [12.5, 10.3, 1.6], size: [22, 0.3, 0], flow_m3_h: 1900, temperature_c: 19}
+  - {name: Under-seat 5, kind: floor_swirl, centre: [12.5, 12.3, 2], size: [22, 0.3, 0], flow_m3_h: 1900, temperature_c: 19}
+  - {name: Under-seat 6, kind: floor_swirl, centre: [12.5, 14.3, 2.4], size: [22, 0.3, 0], flow_m3_h: 1900, temperature_c: 19}
+  - {name: Under-seat 7, kind: floor_swirl, centre: [12.5, 16.3, 2.8], size: [22, 0.3, 0], flow_m3_h: 1900, temperature_c: 19}
+  - {name: Under-seat 8, kind: floor_swirl, centre: [12.5, 18.3, 3.2], size: [22, 0.3, 0], flow_m3_h: 1900, temperature_c: 19}
+returns:
+  - {name: Ceiling return front, centre: [12.5, 4, 8], size: [6, 1, 0]}
+  - {name: Ceiling return rear, centre: [12.5, 16, 8], size: [6, 1, 0]}
+heat_sources:
+  - {name: Lights, kind: lights, centre: [12.5, 10, 7.9], size: [24, 19, 0.1], watts: 4000}  # 8 W/m² LED
+  - {name: Projector and AV, kind: equipment, centre: [12.5, 1, 1.5], size: [2, 0.5, 1], watts: 1500}
+outdoor_c: 33
+clo: 0.6

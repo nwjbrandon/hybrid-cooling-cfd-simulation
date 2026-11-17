@@ -1,0 +1,7 @@
+# The consultant's study's bladeless fan, as the Level 6 office uses it: thrust calibrated to the
+# study's 1.08 m/s peak at 1.2 m with B = 5.8 (simulation/fan_calibration.py). Not a catalogue item.
+model: office-bladeless
+kind: bladeless
+diameter_m: 0.3
+speeds:
+  - {name: high, thrust_n: 0.074, flow_m3_h: 1200, power_w: 40}

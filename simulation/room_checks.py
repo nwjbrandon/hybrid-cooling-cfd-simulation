@@ -5,7 +5,7 @@ be simulated but is likely a mistake, before anyone waits for a run:
 
 - a diffuser or grille that reaches past the walls (zones of people, lights
   and equipment may: only their air cells inside the room are used);
-- a diffuser or grille that isn't on the floor, ceiling or a wall;
+- a diffuser or grille that isn't on the floor, ceiling, a wall or an obstacle;
 - two diffusers closer than 0.5 m;
 - a people group entirely inside an obstacle, which leaves its heat no air;
 - a mesh preset over the cell budget.
@@ -91,11 +91,29 @@ def _on_surface(room: Room, item: Placed) -> bool:
     if abs(z) <= SURFACE_TOLERANCE_M or abs(z - room.height_m) <= SURFACE_TOLERANCE_M:
         return True
     points = room.footprint
-    return any(
+    if any(
         _distance_to_edge((x, y), points[i], points[(i + 1) % len(points)])
         <= SURFACE_TOLERANCE_M
         for i in range(len(points))
-    )
+    ):
+        return True
+    # An obstacle's or slab's face counts too: under-seat supply on a tier, a
+    # grille in a counter, a diffuser under a level.
+    return any(_on_obstacle(item.centre, o.bounds()) for o in room.solids())
+
+
+def _on_obstacle(point: tuple, bounds: tuple) -> bool:
+    """Return whether a point lies on one of a box's faces."""
+    low, high = bounds
+    inside = [
+        low[a] - SURFACE_TOLERANCE_M <= point[a] <= high[a] + SURFACE_TOLERANCE_M
+        for a in range(3)
+    ]
+    on_face = [
+        min(abs(point[a] - low[a]), abs(point[a] - high[a])) <= SURFACE_TOLERANCE_M
+        for a in range(3)
+    ]
+    return all(inside) and any(on_face)
 
 
 def _distance_to_edge(

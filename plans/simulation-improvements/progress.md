@@ -3,6 +3,18 @@
 Plan written 2026-11-17. Building on branch `simulation-improvements` (one commit per PR). Start with **Start here** in the
 [README](README.md#start-here-for-the-agent-building-this).
 
+## Where we stopped (2026-11-17)
+
+PRs 1 to 10 are committed. Next: PR 11 (DXF import and editor). Still open from earlier PRs:
+
+1. The gate-holdroom `boarding` run was stopped at iteration ~2,900 (run folder
+   `20261117-060534-f6b61d`, unfinished): re-run it (`simulate gate-holdroom --scenario
+   boarding`, about 50 min) and record the door's exchange in how-it-works.
+2. Re-run the validation table (every library room on coarse, the office on medium) on the
+   committed code and update how-it-works; the minimum-supply finder on the office in CFD.
+3. The two PR 10 items under To verify: the data hall's heat balance, and a ceiling-diffuser
+   model that passes the throw test.
+
 ## Plan changes
 
 Record here any change to the plan made while building (what, why, which part was edited).
@@ -198,6 +210,30 @@ Record here any change to the plan made while building (what, why, which part wa
   the tool.
 - 2026-11-17, PR 9: the sweep page is a table per sweep (inputs, occupied mean, PMV, SET, pass,
   link to each run), not a plot.
+- 2026-11-17, PR 10: levels are slabs (walkable polygon obstacles with the voids as holes),
+  and a raked floor is a `walkable` obstacle, so one rule gives the occupied zone everywhere:
+  0.1 to 1.8 m above the highest floor under each cell. Polygon obstacles take `polygon` and
+  `z_m`; `centre` and `size` come from them. The editor moves a polygon obstacle by shifting
+  its outline; drawing polygons waits for the plan import (PR 11).
+- 2026-11-17, PR 10: `systems:` give each unit a supply temperature (`supply_c`) and ducts;
+  a room's `ducts:` stays as the one-unit shorthand. There is no per-system scenario knob: a
+  named scenario changes a unit through the room (`systems: {set: ...}`), and `levels` and
+  `systems` take list operations like the other lists.
+- 2026-11-17, PR 10: **the library throw test fails.** Titus TMS 600 at 257 L/s: simulated
+  throw +82/+97/+37 % (0.8/0.5/0.3 m/s) on coarse and +180/+176/+64 % on medium; with A_k
+  0.2 m² it is -51/+21/+21 %. The 4-way momentum model's four axial jets decay more slowly
+  than a square-cone diffuser's near-radial spread, so no free area fits. Not tuned away:
+  recorded in how-it-works; a radial ceiling-diffuser model (or one fitted to the catalogue
+  throw) is open (To verify). The test is a command (`simulation.throw_test`) with results in
+  `validation/results/`, not a pass/fail pytest, until the model can pass it.
+- 2026-11-17, PR 10: the solver now starts from U = (1e-6, 1e-6, 0) m/s, not 0. OpenFOAM's
+  `buoyancyTurbSource` divides by the horizontal speed in the ε source, which was exactly 0 on
+  the axes of Level 7's ceiling fans (the mesh is symmetric about them): a floating-point
+  exception on iteration 1. With the tiny start it runs.
+- 2026-11-17, PR 10: dumping is only checked for supplies above the occupied zone: the data
+  hall's floor tiles were flagged for putting cold air low, which is their job.
+- 2026-11-17, PR 10: the office floor's 120 duct segments are written by
+  `scripts/office_floor_room.py`, not by hand.
 - 2026-11-17, PR 7: the smoke test holds an averaged run's exhaust to 3 % of the rise, the same
   check as its 3 % heat balance (the 1 % of the exhaust's °C value was stricter than the energy
   limit it duplicates, and failed when averaging started late in the plume's swing).
@@ -288,6 +324,10 @@ Validation data in figures only (PR 7), to digitise into `validation/<case>/meas
 - [ ] ISO 7726 Table C.1 angle-factor constants (recalled in the review); MRT uses sphere solid angles until checked
 - [ ] SolarCal projected area factor (0.25) and absorptivity (0.67) against ASHRAE 55 App. C
 - [ ] ASHRAE Fundamentals ch. 18 heat gains per person and radiant fractions
+- [ ] Data hall (coarse): unsteady (hot-aisle plumes swing 4.3 K), averaged heat balance +9.2 %,
+  the instantaneous error 0 to +21 % and never negative (more heat leaves than goes in). Try
+  the medium mesh and check the free return's backflow before trusting data hall results
+- [ ] A ceiling-diffuser model that passes the throw test (PR 10)
 - [ ] `externalWallHeatFluxTemperature` with `kappaMethod lookup` in `buoyantBoussinesqSimpleFoam` (spike)
 - [x] `buoyancyTurbSource` works with `RNGkEpsilon` in v2512: `selectionMode all; rho rhok;` in
   `buoyantBoussinesqSimpleFoam` ("Applying buoyancyTurbSource to: epsilon and k"), checked 2026-11-17
@@ -417,7 +457,20 @@ All 14 decided on 2026-11-17: follow the recommendations.
     against targets 24 and 26.5), page (headless): checks table, report opens, sweeps panel,
     pair button for rooms with fans; report printed to PDF
   - Minimum supply not run on the office in CFD yet (five runs, about 40 min on the laptop)
-- [ ] PR 10: duct network; room model; equipment library; mid-size rooms
+- [x] PR 10: duct network; room model (levels, polygons, systems); equipment library; components; mid-size rooms; WBGT/UTCI (C20, C38 mid-size, C39, C40, C44, C81)
+  - Duct network (Darcy–Weisbach, Haaland, fitting K, fan curve, damper balancing) setting each
+    diffuser's flow; `systems:` (several units, own supply temperature and ducts); levels
+    (slabs with voids), polygon obstacles with holes, walkable tiers, occupied zone from the
+    floor under each cell; `library/` (Titus TMS 600 throws, TROX DLQ 600 A_k, a fan,
+    four components) with `model:`; UTCI and indoor WBGT for `semi_outdoor` rooms; rooms
+    office floor (50 × 30 m, two units), lecture theatre, data hall; throw test command
+  - Checked: 373 unit tests, lint, the three OpenFOAM tests; OpenFOAM runs: office floor
+    (509 k cells, -0.9 %, overfed diffusers 21.4 °C and 45 % draught against 25.7 °C and 24 %
+    under starved ones), ducted Level 7 (+0.1 %), data hall (+9.2 %, unsteady: To verify);
+    throw test fails (+82 to +180 % at 0.8 m/s, Plan changes); page (headless): polygons,
+    slabs, per-unit duct table, office floor result maps, no console errors
+  - Fixed on the way: Level 7's fans crashed on iteration 1 (start velocity), floor tiles
+    flagged as dumping
 - [ ] PR 11: DXF import and editor
 - [ ] PR 12: performance; scaling
 - [ ] PR 13: airport rooms; V10

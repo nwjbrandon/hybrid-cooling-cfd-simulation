@@ -60,6 +60,21 @@ def room_schema() -> dict[str, Any]:
     schema = _allow_expressions(copy.deepcopy(Room.model_json_schema()))
     schema.pop("required", None)
     properties = schema["properties"]
+    properties["components"] = {
+        "type": "array",
+        "description": "Groups from library/components, placed `at` [x, y] and "
+        "turned by `rotate` (0, 90, 180, 270)",
+        "items": {
+            "type": "object",
+            "properties": {
+                "model": {"type": "string"},
+                "name": {"type": "string"},
+                "at": {"type": "array", "items": {"type": "number"}},
+                "rotate": {"type": "number"},
+            },
+            "required": ["model"],
+        },
+    }
     for key in LIST_KEYS:
         listed = properties[key]
         items = listed.get("items", {})

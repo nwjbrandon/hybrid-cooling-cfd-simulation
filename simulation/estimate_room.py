@@ -23,6 +23,8 @@ class RoomEstimate:
     pmv_still: float
     pmv_fans: float | None
     verdict: str
+    ducts: dict | None = None
+    """Flow per diffuser from the duct network, fan pressure, warnings."""
 
 
 def estimate_room(room: Room, scenario: Scenario) -> RoomEstimate:
@@ -57,6 +59,7 @@ def estimate_room(room: Room, scenario: Scenario) -> RoomEstimate:
         pmv_still=pmv_still,
         pmv_fans=pmv_fans,
         verdict=_verdict(zone.room_c, pmv_fans if pmv_fans is not None else pmv_still),
+        ducts=loads.ducts,
     )
 
 

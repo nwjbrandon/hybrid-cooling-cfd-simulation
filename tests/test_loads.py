@@ -35,3 +35,27 @@ def test_wall_conductance_and_envelope(box_room):
     # 4 m x 2.5 m wall, half glass: 5 m² at 0.5 and 5 m² at 2.8 W/m²K.
     assert wall.conductance_w_k == pytest.approx(16.5)
     assert loads.envelope_w(23) == pytest.approx(16.5 * 10 + 200)
+
+
+def test_systems_ducts_and_temperatures(box_room):
+    from simulation.room import Room
+
+    data = box_room.model_dump()
+    second = data["supplies"][0] | {"name": "Supply B", "centre": [3, 1.5, 2.5]}
+    data["supplies"].append(second | {"system": "AHU-2"})
+    duct = {"from": "fan", "length_m": 3, "diameter_m": 0.2, "terminal": True}
+    data["systems"] = [
+        {"name": "AHU-1", "ducts": {"segments": [duct | {"to": "Supply"}]}},
+        {
+            "name": "AHU-2",
+            "supply_c": 18,
+            "ducts": {"segments": [duct | {"to": "Supply B"}]},
+        },
+    ]
+    room = Room.model_validate(data)
+    scenario = room.default_scenario().model_copy(update={"supply_c": 14})
+    loads = resolve_loads(room, scenario)
+    # The scenario moves every supply by the same amount: -1 K.
+    assert [s.temperature_c for s in loads.supplies] == [14, 17]
+    assert set(loads.ducts["systems"]) == {"AHU-1", "AHU-2"}
+    assert loads.ducts["total_m3_h"] == pytest.approx(720, abs=0.5)

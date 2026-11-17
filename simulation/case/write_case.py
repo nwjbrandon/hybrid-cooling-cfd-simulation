@@ -55,6 +55,8 @@ MONITOR_HEIGHT_M = 1.1
 MONITOR_GRID = 3
 AVERAGE_ITERATIONS = 1500
 NEVER = 1e9
+STILL_AIR = "uniform (1e-06 1e-06 0)"
+"""The starting velocity: still air, but never exactly vertical."""
 # Relaxation while the heat sources ramp up, then after [ChenSrebric02].
 RELAX_RAMP = {"p_rgh": 0.3, "U": 0.3, "T": 0.5, "turbulence": 0.7}
 RELAX_AFTER = {"p_rgh": 0.7, "U": 0.5, "T": 0.7, "turbulence": 0.7}
@@ -336,7 +338,10 @@ def write_fields(plan: CasePlan, patch_faces: dict[str, int]) -> None:
         "U",
         "volVectorField",
         "[0 1 -1 0 0 0 0]",
-        zero_vector,
+        # A tiny horizontal start: buoyancyTurbSource divides by the horizontal
+        # speed, which is exactly 0 on a fan's axis when the mesh is symmetric
+        # about it (Level 7 crashed on iteration 1), so it never starts at 0.
+        STILL_AIR,
         {"type": "noSlip"},
         lambda s, patch: _supply_velocity(
             s,

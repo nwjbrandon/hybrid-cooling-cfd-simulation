@@ -23,6 +23,7 @@ COPY simulation ./simulation
 COPY rooms ./rooms
 COPY validation ./validation
 COPY sweeps ./sweeps
+COPY library ./library
 COPY main.py index.html ./
 
 # `simulate ROOM` runs the command-line simulation with OpenFOAM's environment,

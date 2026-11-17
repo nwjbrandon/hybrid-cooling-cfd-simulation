@@ -202,3 +202,19 @@ def test_add_a_door_and_close_it():
     text, resolved, _ = apply_edits(text, [op])
     assert resolved.room.openings[0].state == "closed"
     assert "state: closed" in text
+
+
+def test_moving_a_polygon_obstacle_shifts_its_outline():
+    room_text = ROOM + textwrap.dedent(
+        """\
+        obstacles:
+          - {name: Island, polygon: [[3, 2], [5, 2], [4, 4]], z_m: [0, 1]}
+        """
+    )
+    text, room, _ = edit(
+        room_text,
+        {"op": "move", "list": "obstacles", "name": "Island", "centre": [5, 3, 0.5]},
+    )
+    assert room.obstacles[0].polygon == [(4, 2), (6, 2), (5, 4)]
+    assert room.obstacles[0].centre == (5, 3, 0.5)
+    assert "polygon: [[4, 2], [6, 2], [5, 4]]" in text

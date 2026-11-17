@@ -247,3 +247,34 @@ def test_matrix_must_be_lists():
     text = (ROOMS_DIR / "office-level-6.yaml").read_text() + "\nmatrix: {fans_on: 4}\n"
     with pytest.raises(RoomFileError, match="list of values"):
         resolve_text(text)
+
+
+COMPONENT_ROOM = """
+id: c
+name: C
+footprint: [[0, 0], [12, 0], [12, 8], [0, 8]]
+height_m: 3
+supplies: [{name: S, centre: [6, 4, 3], size: [0.6, 0.6, 0], flow_m3_h: 800}]
+returns: [{name: R, centre: [1, 1, 3], size: [0.6, 0.6, 0]}]
+components:
+  - {model: desk-cluster-6, name: Team A, at: [3, 4]}
+  - {model: rack-row-10, name: Row 1, at: [8, 4], rotate: 90}
+"""
+
+
+def test_components_become_ordinary_items():
+    room = resolve_text(COMPONENT_ROOM).room
+    assert [o.name for o in room.obstacles] == ["Team A Desks", "Row 1 Racks"]
+    assert room.people[0].name == "Team A People"
+    assert room.people[0].centre == (3, 4, 0.6)
+    racks = room.obstacles[1]
+    assert racks.size == (1.0, 6.0, 2.0)  # turned a quarter
+    assert len(room.fans) == 10
+    assert room.fans[0].direction == (-1.0, 0.0, 0.0)
+
+
+def test_component_rotation_must_be_quarter_turns():
+    with pytest.raises(RoomFileError, match="multiple of 90"):
+        resolve_text(COMPONENT_ROOM.replace("rotate: 90", "rotate: 45"))
+    with pytest.raises(RoomFileError, match="No component model"):
+        resolve_text(COMPONENT_ROOM.replace("desk-cluster-6", "nope"))

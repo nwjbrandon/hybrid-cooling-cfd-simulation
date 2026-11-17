@@ -25,6 +25,7 @@ from simulation.case.mesh_grid import (
     inside_polygon,
 )
 from simulation.case.people_zones import PorosityZone, people_cells
+from simulation.case.solids import solid_cells
 from simulation.loads import Loads
 from simulation.openings import curtain_velocity, opening_geometry
 from simulation.room import Room, Vec3
@@ -99,8 +100,8 @@ def select_cells(room: Room, loads: Loads, grid: MeshGrid) -> CellSelection:
             outside |= inside_box(centres, shape.buffer_low, shape.buffer_high)
     outside &= ~inside
     fluid = inside | outside
-    for obstacle in room.obstacles:
-        fluid &= ~inside_box(centres, *_grown(obstacle.bounds(), grid, grow=False))
+    for solid in room.solids():
+        fluid &= ~solid_cells(solid, centres)
     thrust = room.fan_model == "thrust"
     solids, bodies = fan_solids(loads.fans, grid, centres) if thrust else (None, [])
     if solids is not None:

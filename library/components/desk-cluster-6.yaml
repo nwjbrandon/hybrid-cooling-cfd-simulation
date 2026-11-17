@@ -1,0 +1,9 @@
+# Six desks back to back, with their people and PCs. Typical values, not measured:
+# 60 W per desk (a PC and a screen), seated office workers.
+model: desk-cluster-6
+obstacles:
+  - {name: Desks, centre: [0, 0, 0.375], size: [2.4, 1.6, 0.75]}
+people:
+  - {name: People, centre: [0, 0, 0.6], size: [3.4, 2.6, 1.2], count: 6}
+heat_sources:
+  - {name: PCs, kind: equipment, centre: [0, 0, 0.85], size: [2.0, 1.4, 0.2], watts: 360}

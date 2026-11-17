@@ -1,0 +1,51 @@
+{
+  "model": "titus-tms-600",
+  "flow_l_s": 257.0,
+  "neck_mm": 250,
+  "mesh": "medium",
+  "effective_area_m2": 0.054,
+  "effective_area_typical": true,
+  "rows": [
+    {
+      "terminal_m_s": 0.8,
+      "catalogue_m": 1.8,
+      "simulated_m": 5.04,
+      "error_pct": 179.8
+    },
+    {
+      "terminal_m_s": 0.5,
+      "catalogue_m": 2.8,
+      "simulated_m": 7.72,
+      "error_pct": 175.7
+    },
+    {
+      "terminal_m_s": 0.3,
+      "catalogue_m": 5.3,
+      "simulated_m": 8.7,
+      "error_pct": 64.1
+    }
+  ],
+  "directions": {
+    "+x": {
+      "0.8": 4.96,
+      "0.5": 7.63,
+      "0.3": 8.65
+    },
+    "-x": {
+      "0.8": 5.16,
+      "0.5": 7.79,
+      "0.3": 8.75
+    },
+    "+y": {
+      "0.8": 4.91,
+      "0.5": 7.68,
+      "0.3": 8.67
+    },
+    "-y": {
+      "0.8": 5.12,
+      "0.5": 7.78,
+      "0.3": 8.71
+    }
+  },
+  "run": "20261117-115933-85193f"
+}

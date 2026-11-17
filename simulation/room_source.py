@@ -45,6 +45,9 @@ LIST_KEYS = {
     "people": "People",
     "heat_sources": "Heat source",
     "openings": "Opening",
+    "components": "Component",
+    "levels": "Level",
+    "systems": "System",
 }
 SOURCE_KEYS = {"extends", "vars", "scenario", "scenarios", "matrix", "remove"}
 LIST_OPS = {"add", "remove", "set"}
@@ -459,14 +462,72 @@ def _evaluate(
 
 
 def _finalise(document: SrcDict) -> SrcDict:
-    """Expand patterns and apply list operations in every object list."""
+    """Expand patterns and apply list operations in every object list.
+
+    Components then become the obstacles, people, heat sources and fans they
+    hold (C81).
+    """
     footprint = document.get("footprint") or []
     for key, default_name in LIST_KEYS.items():
         if key in document and isinstance(document[key], list):
             document[key] = _finalise_list(
                 document[key], default_name, footprint, document.key_pos.get(key)
             )
+    if "components" in document:
+        _place_components(document)
     return document
+
+
+COMPONENT_LISTS = ("obstacles", "people", "heat_sources", "fans")
+
+
+def _place_components(document: SrcDict) -> None:
+    """Replace `components` with their library items, moved and turned into place."""
+    from simulation.library import find_item
+
+    pos = document.key_pos.get("components")
+    for component in document.pop("components") or []:
+        where = getattr(component, "pos", None) or pos
+        if not isinstance(component, dict) or "model" not in component:
+            raise _Fail("a component needs `model` and `at`", where)
+        try:
+            item = find_item("components", str(component["model"]))
+        except KeyError as error:
+            raise _Fail(str(error).strip("'\""), where) from error
+        at = component.get("at") or [0, 0]
+        turns = int(component.get("rotate", 0)) // 90 % 4
+        if int(component.get("rotate", 0)) % 90:
+            raise _Fail("rotate a component by a multiple of 90 degrees", where)
+        prefix = component.get("name") or item["model"]
+        for key in COMPONENT_LISTS:
+            parts = _expand_items(item.get(key) or [], LIST_KEYS[key], [], where)
+            if not parts:
+                continue
+            target = document.get(key)
+            if not isinstance(target, list):
+                target = SrcList(pos=where)
+                document[key] = target
+            for part in parts:
+                placed = SrcDict(_turned(dict(part), turns, at), pos=where)
+                placed["name"] = f"{prefix} {part.get('name', LIST_KEYS[key])}"
+                target.append(placed)
+
+
+def _turned(item: dict, turns: int, at: list) -> dict:
+    """Return a component's item turned by quarter turns, then moved into place."""
+    x, y, z = item["centre"]
+    for _ in range(turns):
+        x, y = -y, x
+    item["centre"] = [x + float(at[0]), y + float(at[1]), z]
+    if "size" in item and turns % 2:
+        sx, sy, sz = item["size"]
+        item["size"] = [sy, sx, sz]
+    if "direction" in item:
+        dx, dy, dz = item["direction"]
+        for _ in range(turns):
+            dx, dy = -dy, dx
+        item["direction"] = [dx, dy, dz]
+    return item
 
 
 def _finalise_list(

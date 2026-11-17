@@ -118,6 +118,8 @@ class Loads:
     people: list[PeopleLoad] = field(default_factory=list)
     outdoor_air_fraction: float = 1.0
     openings: list[OpeningLoad] = field(default_factory=list)
+    ducts: dict | None = None
+    """The duct network's result, when the room has one (`duct_flows`)."""
 
     def supply_flow_m3_s(self) -> float:
         """Return the total supply flow."""
@@ -149,9 +151,16 @@ def resolve_loads(room: Room, scenario: Scenario) -> Loads:
     supply_scale = _scale(
         scenario.supply_flow_m3_h, [s.flow_m3_h for s in room.supplies]
     )
+    ducts = None
+    if room.duct_networks():
+        # The network, not design shares, splits the fan's air (part 04).
+        ducts = duct_flows(room, scenario)
+        supply_scale = [
+            ducts["terminals"][s.name]["flow_m3_h"] / s.flow_m3_h for s in room.supplies
+        ]
     # Each diffuser keeps its own temperature; the scenario moves them all by the
     # same amount (C72): the first diffuser's temperature is the scenario's.
-    shift = scenario.supply_c - room.supplies[0].temperature_c
+    shift = scenario.supply_c - room.supply_temperature_c(room.supplies[0])
     supplies = []
     for s, scale in zip(room.supplies, supply_scale, strict=True):
         area, typical = s.effective_area(room.height_m)
@@ -161,7 +170,7 @@ def resolve_loads(room: Room, scenario: Scenario) -> Loads:
                 centre=s.centre,
                 size=s.size,
                 flow_m3_s=scale * s.flow_m3_h / 3600,
-                temperature_c=s.temperature_c + shift,
+                temperature_c=room.supply_temperature_c(s) + shift,
                 throw=s.throw if s.centre[2] >= room.height_m - 1e-6 else "straight",
                 kind=s.resolved_kind(room.height_m),
                 effective_area_m2=area,
@@ -278,6 +287,7 @@ def resolve_loads(room: Room, scenario: Scenario) -> Loads:
         supplies=supplies,
         people=people,
         outdoor_air_fraction=scenario.outdoor_air_fraction,
+        ducts=ducts,
         openings=[
             OpeningLoad(o.name, o.width_m(), o.height_m(), o.kind)
             for o in room.openings
@@ -394,3 +404,61 @@ def solve_target(room: Room, scenario: Scenario) -> Scenario:
     needed = target - gains / (rho_cp * flow)
     supply_c = min(max(base.supply_c + needed - mean_supply, 5.0), 30.0)
     return scenario.model_copy(update={"supply_c": round(supply_c, 3)})
+
+
+def duct_flows(room: Room, scenario: Scenario) -> dict:
+    """Return each diffuser's flow from the room's duct networks, against its design.
+
+    Each network's fan (one per system) delivers its design share of the
+    scenario's total supply, or follows its curve if the network gives one. A
+    diffuser under 80 % of its design share is flagged, as is a duct faster than
+    5 m/s (noise) [MED]. Supplies on no network keep their design flow.
+    """
+    from simulation.duct_network import LOW_SHARE, solve
+
+    total_design = sum(s.flow_m3_h for s in room.supplies)
+    scale = scenario.supply_flow_m3_h / total_design
+    terminals = {
+        s.name: {
+            "flow_m3_h": round(scale * s.flow_m3_h, 1),
+            "design_m3_h": round(scale * s.flow_m3_h, 1),
+            "share": 1.0,
+        }
+        for s in room.supplies
+    }
+    warnings: list[str] = []
+    systems = {}
+    for name, network, supplies in room.duct_networks():
+        design_total = scale * sum(s.flow_m3_h for s in supplies)
+        curve = network.fan_curve is not None
+        result = solve(network, None if curve else design_total / 3600)
+        total = sum(result.terminal_m3_s.values()) * 3600
+        prefix = f"{name}: " if name else ""
+        warnings += [prefix + w for w in result.warnings]
+        for supply in supplies:
+            flow = result.terminal_m3_s[supply.name] * 3600
+            design = supply.flow_m3_h / sum(s.flow_m3_h for s in supplies) * total
+            share = flow / design if design else 1.0
+            terminals[supply.name] = {
+                "flow_m3_h": round(flow, 1),
+                "design_m3_h": round(design, 1),
+                "share": round(share, 3),
+            }
+            if share < LOW_SHARE:
+                warnings.append(
+                    f"{supply.name} gets {100 * share:.0f} % of its design flow "
+                    "(dampers or duct sizes needed)"
+                )
+        systems[name or "ducts"] = {
+            "fan_pa": round(float(result.fan_pa), 1),
+            "max_speed_m_s": round(float(result.max_speed_m_s), 2),
+            "total_m3_h": round(total, 1),
+        }
+    return {
+        "terminals": terminals,
+        "systems": systems,
+        "fan_pa": max(v["fan_pa"] for v in systems.values()),
+        "max_speed_m_s": max(v["max_speed_m_s"] for v in systems.values()),
+        "total_m3_h": round(sum(t["flow_m3_h"] for t in terminals.values()), 1),
+        "warnings": warnings,
+    }

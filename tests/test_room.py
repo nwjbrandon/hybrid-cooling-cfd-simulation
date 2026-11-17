@@ -59,3 +59,43 @@ def test_rejects_missing_return(box_room):
 def test_rejects_unknown_wall_edge(box_room):
     with pytest.raises(ValueError, match="edge 7"):
         Room.model_validate(_with(box_room, external_walls=[{"edge": 7}]))
+
+
+def _two_systems(box_room) -> dict:
+    data = box_room.model_dump()
+    second = data["supplies"][0] | {"name": "Supply B", "centre": [3, 1.5, 2.5]}
+    data["supplies"].append(second | {"system": "AHU-2"})
+    data["systems"] = [{"name": "AHU-1"}, {"name": "AHU-2", "supply_c": 18}]
+    return data
+
+
+def test_systems_set_their_supplies_temperature(box_room):
+    room = Room.model_validate(_two_systems(box_room))
+    first, second = room.supplies
+    assert room.system_of(first).name == "AHU-1"  # no name: the first system
+    assert room.supply_temperature_c(first) == 15
+    assert room.supply_temperature_c(second) == 18
+
+
+def test_supply_must_name_a_known_system(box_room):
+    data = _two_systems(box_room)
+    data["supplies"][1]["system"] = "AHU-9"
+    with pytest.raises(ValueError, match="no system named AHU-9"):
+        Room.model_validate(data)
+
+
+def test_each_system_has_its_own_ducts(box_room):
+    data = _two_systems(box_room)
+    data["systems"][1]["ducts"] = {
+        "segments": [
+            {
+                "from": "fan",
+                "to": "Supply",
+                "length_m": 3,
+                "diameter_m": 0.2,
+                "terminal": True,
+            }
+        ]
+    }
+    with pytest.raises(ValueError, match="AHU-2's ducts must end at every supply"):
+        Room.model_validate(data)

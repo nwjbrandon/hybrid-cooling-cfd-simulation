@@ -50,3 +50,28 @@ def test_shares_count_out_of_range():
 def test_solar_rise_and_no_guessed_singapore_limits():
     assert solar_mrt_rise_k(400) == pytest.approx(0.25 * 0.67 * 400 / 6.012)
     assert SINGAPORE_LIMITS == {}
+
+
+def test_wet_bulb_matches_stulls_example():
+    from simulation.comfort_metrics import wet_bulb_c
+
+    assert float(wet_bulb_c(20, 50)) == pytest.approx(13.7, abs=0.05)
+
+
+def test_globe_equals_air_when_surfaces_match_and_rises_with_radiation():
+    from simulation.comfort_metrics import globe_c
+
+    assert float(globe_c(25, 25, 0.5)) == pytest.approx(25, abs=1e-6)
+    warm = float(globe_c(25, 35, 0.2))
+    assert 25 < warm < 35
+    # ISO 7726 relation holds at the solution
+    ta, tr, tg = 298.15, 308.15, warm + 273.15
+    assert tr**4 == pytest.approx(tg**4 + 2.5e8 * 0.2**0.6 * (tg - ta), rel=1e-9)
+
+
+def test_wbgt_and_utci_for_a_hot_concourse():
+    from simulation.comfort_metrics import utci_c, wbgt_indoor_c
+
+    wbgt = float(wbgt_indoor_c(30, 30, 0.5, 60))
+    assert 25 < wbgt < 27  # 0.7 x 24.1 + 0.3 x 30
+    assert 29 < float(utci_c(30, 30, 0.5, 60)) < 33

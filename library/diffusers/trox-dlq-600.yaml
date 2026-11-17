@@ -1,0 +1,14 @@
+# TROX DLQ square ceiling diffuser, nominal 600, four-way horizontal supply (DLQ-A/AR), as
+# published on https://www.trox.de/en/ceiling-diffusers/dlq-0a7d05a45cf664c7, read 2026-11-17.
+# The page prints the effective area "Aeff" (0.1100 m²) and total pressure against flow; no throw
+# table was readable (the data sheet PDF is image-only to our tools). Two of the page's flow rows
+# don't match their l/s (380 l/s printed as 1440 m³/h, 535 l/s as 1980 m³/h); the l/s are used.
+model: trox-dlq-600
+kind: ceiling_4way
+face_m: [0.598, 0.598]
+effective_area_m2: 0.11
+pressure:  # [flow L/s, total pressure Pa, sound power dB(A)]
+  - [220, 2, 15]
+  - [380, 8, 34]
+  - [535, 15, 43]
+  - [690, 24, 50]

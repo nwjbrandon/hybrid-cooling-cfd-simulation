@@ -27,8 +27,8 @@ import numpy as np
 
 from simulation.case.read_fields import latest_time_dir, read_internal_field
 from simulation.case.run_simulation import run_simulation
+from simulation.case.solids import occupied_cells
 from simulation.case.write_case import KELVIN, plan_case
-from simulation.constants import OCCUPIED_ZONE_M
 from simulation.room import Room
 from simulation.room_source import ROOM_SUFFIXES
 from simulation.rooms import find_room, load_room
@@ -122,9 +122,7 @@ def quantities(run_dir: Path) -> dict[str, float | list[float]]:
     supply_c = plan.loads.supplies[0].temperature_c
     centres = plan.grid.centres()[plan.selection.fluid]
     volumes = plan.grid.volumes()[plan.selection.fluid]
-    occupied = (centres[:, 2] >= OCCUPIED_ZONE_M[0]) & (
-        centres[:, 2] <= OCCUPIED_ZONE_M[1]
-    )
+    occupied = occupied_cells(request.room, centres)
     weights = volumes[occupied]
     result: dict[str, float | list[float]] = {
         "occupied_rise_k": float(

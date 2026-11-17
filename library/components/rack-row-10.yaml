@@ -1,0 +1,11 @@
+# Ten 0.6 m server racks in a row, air in at the front (-y, the cold aisle) and out at the back
+# (+y, the hot aisle). Typical values, not measured: 5 kW a rack, all heat into the air behind
+# it (radiant share 0). Each rack's fans move air front to back; their thrust is uncalibrated.
+model: rack-row-10
+obstacles:
+  - {name: Racks, centre: [0, 0, 1.0], size: [6.0, 1.0, 2.0]}
+heat_sources:
+  - {name: IT load, kind: equipment, centre: [0, 0.7, 1.0], size: [6.0, 0.4, 1.8], watts: 50000, radiant_fraction: 0}
+fans:  # one per rack, 900 m³/h each (about 160 m³/h per kW)
+  - pattern: {line: 10, spacing: 0.6, origin: [-2.7, 0.6, 1.0]}
+    item: {name: Rack fan, kind: disc, diameter_m: 0.4, flow_m3_h: 900, direction: [0, 1, 0], power_w: 0}

@@ -1,0 +1,9 @@
+# A block of 24 airport seats in two back-to-back rows of 12 (about 0.6 m per seat). Typical
+# values, not measured; people seated, with phones and laptops charging (10 W each).
+model: seat-block-24
+obstacles:
+  - {name: Seats, centre: [0, 0, 0.225], size: [7.2, 1.4, 0.45]}
+people:
+  - {name: Passengers, centre: [0, 0, 0.6], size: [7.6, 2.4, 1.2], count: 24}
+heat_sources:
+  - {name: Chargers, kind: equipment, centre: [0, 0, 0.5], size: [7.2, 0.2, 0.1], watts: 240}

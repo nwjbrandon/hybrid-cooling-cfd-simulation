@@ -22,6 +22,37 @@ heat_sources:
 fans:
   - pattern: {line: 3, spacing: 6, origin: [3, 5, 2.7]}
     item: {name: Ceiling fan, kind: ceiling, diameter_m: 1.2, flow_m3_h: 6000, power_w: 30}  # thrust uncalibrated
+ducts:  # a typical layout, invented: riser at the west wall, a 0.35 × 0.25 m trunk per row,
+  # 0.25 m flexible drops; fitting K are textbook-typical (tee branch 1, diffuser 1.5)
+  segments:
+    - {from: fan, to: header, length_m: 1, size: [0.5, 0.35]}
+    - {from: header, to: row1, length_m: 3.3, size: [0.35, 0.25], fittings: [{kind: tee_branch, k: 1.0}]}
+    - {from: row1, to: row1-1, length_m: 1.75, size: [0.35, 0.25], fittings: [{kind: tee_straight, k: 0.2}]}
+    - {from: row1-1, to: Diffuser 1-1, length_m: 1.5, diameter_m: 0.25, terminal: true, fittings: [{kind: tee_branch, k: 1.0}, {kind: diffuser, k: 1.5}]}
+    - {from: row1-1, to: row1-2, length_m: 4.5, size: [0.35, 0.25], fittings: [{kind: tee_straight, k: 0.2}]}
+    - {from: row1-2, to: Diffuser 2-1, length_m: 1.5, diameter_m: 0.25, terminal: true, fittings: [{kind: tee_branch, k: 1.0}, {kind: diffuser, k: 1.5}]}
+    - {from: row1-2, to: row1-3, length_m: 4.5, size: [0.35, 0.25], fittings: [{kind: tee_straight, k: 0.2}]}
+    - {from: row1-3, to: Diffuser 3-1, length_m: 1.5, diameter_m: 0.25, terminal: true, fittings: [{kind: tee_branch, k: 1.0}, {kind: diffuser, k: 1.5}]}
+    - {from: row1-3, to: row1-4, length_m: 4.5, size: [0.35, 0.25], fittings: [{kind: tee_straight, k: 0.2}]}
+    - {from: row1-4, to: Diffuser 4-1, length_m: 1.5, diameter_m: 0.25, terminal: true, fittings: [{kind: tee_branch, k: 1.0}, {kind: diffuser, k: 1.5}]}
+    - {from: header, to: row2, length_m: 0.5, size: [0.35, 0.25], fittings: [{kind: tee_branch, k: 1.0}]}
+    - {from: row2, to: row2-1, length_m: 1.75, size: [0.35, 0.25], fittings: [{kind: tee_straight, k: 0.2}]}
+    - {from: row2-1, to: Diffuser 1-2, length_m: 1.5, diameter_m: 0.25, terminal: true, fittings: [{kind: tee_branch, k: 1.0}, {kind: diffuser, k: 1.5}]}
+    - {from: row2-1, to: row2-2, length_m: 4.5, size: [0.35, 0.25], fittings: [{kind: tee_straight, k: 0.2}]}
+    - {from: row2-2, to: Diffuser 2-2, length_m: 1.5, diameter_m: 0.25, terminal: true, fittings: [{kind: tee_branch, k: 1.0}, {kind: diffuser, k: 1.5}]}
+    - {from: row2-2, to: row2-3, length_m: 4.5, size: [0.35, 0.25], fittings: [{kind: tee_straight, k: 0.2}]}
+    - {from: row2-3, to: Diffuser 3-2, length_m: 1.5, diameter_m: 0.25, terminal: true, fittings: [{kind: tee_branch, k: 1.0}, {kind: diffuser, k: 1.5}]}
+    - {from: row2-3, to: row2-4, length_m: 4.5, size: [0.35, 0.25], fittings: [{kind: tee_straight, k: 0.2}]}
+    - {from: row2-4, to: Diffuser 4-2, length_m: 1.5, diameter_m: 0.25, terminal: true, fittings: [{kind: tee_branch, k: 1.0}, {kind: diffuser, k: 1.5}]}
+    - {from: header, to: row3, length_m: 3.3, size: [0.35, 0.25], fittings: [{kind: tee_branch, k: 1.0}]}
+    - {from: row3, to: row3-1, length_m: 1.75, size: [0.35, 0.25], fittings: [{kind: tee_straight, k: 0.2}]}
+    - {from: row3-1, to: Diffuser 1-3, length_m: 1.5, diameter_m: 0.25, terminal: true, fittings: [{kind: tee_branch, k: 1.0}, {kind: diffuser, k: 1.5}]}
+    - {from: row3-1, to: row3-2, length_m: 4.5, size: [0.35, 0.25], fittings: [{kind: tee_straight, k: 0.2}]}
+    - {from: row3-2, to: Diffuser 2-3, length_m: 1.5, diameter_m: 0.25, terminal: true, fittings: [{kind: tee_branch, k: 1.0}, {kind: diffuser, k: 1.5}]}
+    - {from: row3-2, to: row3-3, length_m: 4.5, size: [0.35, 0.25], fittings: [{kind: tee_straight, k: 0.2}]}
+    - {from: row3-3, to: Diffuser 3-3, length_m: 1.5, diameter_m: 0.25, terminal: true, fittings: [{kind: tee_branch, k: 1.0}, {kind: diffuser, k: 1.5}]}
+    - {from: row3-3, to: row3-4, length_m: 4.5, size: [0.35, 0.25], fittings: [{kind: tee_straight, k: 0.2}]}
+    - {from: row3-4, to: Diffuser 4-3, length_m: 1.5, diameter_m: 0.25, terminal: true, fittings: [{kind: tee_branch, k: 1.0}, {kind: diffuser, k: 1.5}]}
 scenarios:
   no-fans: {fans_on: 0}
   reduced-supply: {supply_flow_m3_h: 2800}

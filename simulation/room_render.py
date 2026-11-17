@@ -35,8 +35,18 @@ def render_room(room: Room, path: Path) -> None:
 
 def _top_view(room: Room, axes: plt.Axes) -> None:
     axes.add_patch(Polygon(room.footprint, closed=True, fill=False, linewidth=2))
+    for level in room.levels:
+        for void in level.voids:
+            axes.add_patch(Polygon(void, closed=True, fill=False, linestyle="--"))
+    for obstacle in room.obstacles:
+        if obstacle.polygon:
+            axes.add_patch(
+                Polygon(obstacle.polygon, closed=True, color=COLOURS["obstacles"])
+            )
     for name in ("obstacles", "people", "heat_sources", "supplies", "returns"):
         for item in getattr(room, name):
+            if getattr(item, "polygon", None):
+                continue
             (x0, y0, _), (x1, y1, _) = item.bounds()
             axes.add_patch(
                 Rectangle(
@@ -89,8 +99,23 @@ def _isometric(room: Room, axes: plt.Axes) -> None:
         )
     for x, y in footprint:
         axes.plot([x, x], [y, y], [0, room.height_m], color="black", linewidth=0.5)
+    for solid in room.solids():
+        if solid.polygon:
+            (_, _, z0), (_, _, z1) = solid.bounds()
+            for outline in [solid.outline(), *solid.holes]:
+                for z in (z0, z1):
+                    loop = [*outline, outline[0]]
+                    axes.plot(
+                        [p[0] for p in loop],
+                        [p[1] for p in loop],
+                        [z] * len(loop),
+                        color=COLOURS["obstacles"],
+                        linewidth=0.8,
+                    )
     for name in ("obstacles", "supplies", "returns", "people", "heat_sources"):
         for item in getattr(room, name):
+            if getattr(item, "polygon", None):
+                continue
             _box(axes, item, COLOURS[name], 0.15 if name == "people" else 0.6)
     for fan in room.fans:
         axes.scatter(*fan.centre, color=COLOURS["fans"], s=60)

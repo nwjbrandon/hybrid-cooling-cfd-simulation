@@ -355,3 +355,14 @@ def test_terminal_drill_queues_a_tagged_run(client):
     assert openings["Hall"]["outside_c"]
     missing = client.post("/api/terminals/demo-terminal/spaces/nowhere/drill", json={})
     assert missing.status_code == 404
+
+
+def test_whole_terminal_routes(client):
+    whole = client.get("/api/terminals/demo-terminal/whole").json()
+    assert whole["grid_cells"] > whole["cells"] > 10_000_000
+    assert whole["nodes"] >= 1
+    assert "hpc7g.16xlarge" in whole["describe"]
+    assert whole["partitions"] == 14
+    text = client.get("/api/terminals/demo-terminal/whole.yaml")
+    assert text.status_code == 200
+    assert "id: demo-terminal-whole" in text.text

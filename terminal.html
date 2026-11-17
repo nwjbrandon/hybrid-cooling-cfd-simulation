@@ -130,6 +130,8 @@
       </div>
       <p class="caption">Plan in metres. Solid marks are openings between spaces; dashed ones open to outdoors.</p>
       <div class="legend" id="legend"></div>
+      <h2>Whole terminal in one CFD run</h2>
+      <div id="whole" class="small"><p class="muted">Sizing…</p></div>
       <h2>Flagged spaces</h2>
       <div class="flags" id="flags"></div>
       <p class="muted small">Level A: each space is one well-mixed zone, or occupied and roof zones when it is taller than 6 m, joined at its openings by buoyancy and pressure. A space with a CFD drill-down uses that run's occupied/exhaust split instead (marked ◆).</p>
@@ -200,6 +202,21 @@ async function loadTerminal(id, scenario) {
     schedule();
   }));
   show(layout.network);
+  whole(id, scenario);
+}
+
+async function whole(id, scenario) {
+  const query = scenario ? `?scenario=${encodeURIComponent(scenario)}` : "";
+  try {
+    const w = await json(`/api/terminals/${id}/whole${query}`);
+    const file = `/api/terminals/${id}/whole.yaml${query}`;
+    $("whole").innerHTML = `
+      <p>${w.grid_cells.toLocaleString()} grid cells on the ${w.mesh} mesh, ${w.cells.toLocaleString()} of them air; ${w.partitions} shared walls with their doors as gaps, ${w.openings} doors to outdoors.</p>
+      <p>${w.describe}</p>
+      <p class="muted">${w.cells > 3e6 ? "Over this machine's 3 M-cell budget. " : ""}<a href="${file}">Download it as one room file</a> (runs with <code>simulate</code>), or run it on a cluster made for it and deleted after: <code>deploy/cluster/run-terminal.sh rooms/terminals/${id}.yaml</code> (README). The time assumes the cluster's cores keep this laptop's measured pace.</p>`;
+  } catch (error) {
+    $("whole").innerHTML = `<p class="error">${error.message}</p>`;
+  }
 }
 
 function schedule() {

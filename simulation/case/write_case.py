@@ -43,7 +43,7 @@ from simulation.loads import (
     solve_target,
 )
 from simulation.openings import OpeningGeometry, opening_geometry
-from simulation.room import Placed, Room, Scenario
+from simulation.room import Partition, Placed, Room, Scenario
 
 SOLVER = "buoyantBoussinesqSimpleFoam"
 KELVIN = 273.15
@@ -207,7 +207,7 @@ def write_system(plan: CasePlan, cores: int) -> None:
     )
     foam_file(case / "system/topoSetDict", "dictionary", _face_sets(plan))
     foam_file(case / "system/createPatchDict", "dictionary", _create_patches(plan))
-    if plan.baffles():
+    if plan.baffles() or plan.room.partitions:
         foam_file(
             case / "system/createBafflesDict", "dictionary", _create_baffles(plan)
         )
@@ -592,21 +592,31 @@ def _supply_velocity(
 
 
 def write_control(
-    plan: CasePlan, average_from: int | None = None, end_time: int | None = None
+    plan: CasePlan,
+    average_from: int | None = None,
+    end_time: int | None = None,
+    write_every: int | None = None,
 ) -> None:
     """Write `system/controlDict`; with `average_from`, field averaging starts there.
 
     The solver re-reads it while running (`runTimeModifiable`), which is how a run
-    turns on averaging or is stopped without a restart.
+    turns on averaging or is stopped without a restart. `write_every` writes the
+    fields every so many iterations (a long run's restart files, the last two
+    kept); otherwise only at the end.
     """
     foam_file(
         plan.case_dir / "system/controlDict",
         "dictionary",
-        _control(plan, average_from, end_time),
+        _control(plan, average_from, end_time, write_every),
     )
 
 
-def _control(plan: CasePlan, average_from: int | None, end_time: int | None) -> dict:
+def _control(
+    plan: CasePlan,
+    average_from: int | None,
+    end_time: int | None,
+    write_every: int | None = None,
+) -> dict:
     surface = {
         "type": "surfaceFieldValue",
         "libs": ("fieldFunctionObjects",),
@@ -624,8 +634,8 @@ def _control(plan: CasePlan, average_from: int | None, end_time: int | None) -> 
         "endTime": end_time or plan.max_iterations,
         "deltaT": 1,
         "writeControl": "timeStep",
-        "writeInterval": end_time or plan.max_iterations,
-        "purgeWrite": 1,
+        "writeInterval": write_every or end_time or plan.max_iterations,
+        "purgeWrite": 2 if write_every else 1,
         "writeFormat": "ascii",
         "writePrecision": 7,
         "writeCompression": "off",
@@ -937,7 +947,66 @@ def _face_sets(plan: CasePlan) -> dict:
             )
     for shape in plan.openings:
         actions.extend(_opening_sets(plan, shape, patches))
+    for index, partition in enumerate(plan.room.partitions):
+        actions.extend(_partition_sets(plan, index, partition))
     return {"actions": actions}
+
+
+def _partition_sets(plan: CasePlan, index: int, partition: Partition) -> list[dict]:
+    """Return a partition's face zone: its plane, less its gaps.
+
+    The faces are taken on the grid line nearest the partition's plane, so a
+    plane the grid moved slightly still gets its wall.
+    """
+    across = 1 if partition.along_x() else 0
+    along = 1 - across
+    lines = plan.grid.lines(across)
+    plane = float(lines[np.argmin(np.abs(lines - partition.start[across]))])
+    low = [0.0, 0.0, -TOLERANCE_M]
+    high = [0.0, 0.0, plan.room.height_m + TOLERANCE_M]
+    low[across], high[across] = plane - TOLERANCE_M, plane + TOLERANCE_M
+    ends = sorted((partition.start[along], partition.end[along]))
+    low[along], high[along] = ends[0] - TOLERANCE_M, ends[1] + TOLERANCE_M
+    name = f"baffle_p{index}"
+    normal = [0.0, 0.0, 0.0]
+    normal[across] = 1.0
+    actions = [
+        {
+            "name": name,
+            "type": "faceSet",
+            "action": "new",
+            "source": "boxToFace",
+            "box": f"{_inline(tuple(low))} {_inline(tuple(high))}",
+        }
+    ]
+    for gap in partition.gaps:
+        g_low = [
+            c - z / 2 - TOLERANCE_M for c, z in zip(gap.centre, gap.size, strict=True)
+        ]
+        g_high = [
+            c + z / 2 + TOLERANCE_M for c, z in zip(gap.centre, gap.size, strict=True)
+        ]
+        g_low[across], g_high[across] = low[across], high[across]
+        actions.append(
+            {
+                "name": name,
+                "type": "faceSet",
+                "action": "subtract",
+                "source": "boxToFace",
+                "box": f"{_inline(tuple(g_low))} {_inline(tuple(g_high))}",
+            }
+        )
+    actions.append(
+        {
+            "name": name,
+            "type": "faceZoneSet",
+            "action": "new",
+            "source": "setAndNormalToFaceZone",
+            "faceSet": name,
+            "normal": tuple(normal),
+        }
+    )
+    return actions
 
 
 TOLERANCE_M = 1e-4
@@ -1048,19 +1117,24 @@ def _opening_sets(plan: CasePlan, shape: OpeningGeometry, patches: str) -> list[
 
 
 def _create_baffles(plan: CasePlan) -> dict:
-    """Return `createBafflesDict`: the wall beside each O2 door, both sides."""
+    """Return `createBafflesDict`: walls inside the mesh, both sides.
+
+    The wall beside each O2 door, and each partition (`baffle_p<n>`).
+    """
+    names = [f"baffle_{shape.index}" for shape in plan.baffles()]
+    names += [f"baffle_p{index}" for index in range(len(plan.room.partitions))]
     return {
         "internalFacesOnly": True,
         "baffles": {
-            f"baffle_{shape.index}": {
+            name: {
                 "type": "faceZone",
-                "zoneName": f"baffle_{shape.index}",
+                "zoneName": name,
                 "patches": {
-                    "master": {"name": f"baffle_{shape.index}_out", "type": "wall"},
-                    "slave": {"name": f"baffle_{shape.index}_in", "type": "wall"},
+                    "master": {"name": f"{name}_out", "type": "wall"},
+                    "slave": {"name": f"{name}_in", "type": "wall"},
                 },
             }
-            for shape in plan.baffles()
+            for name in names
         },
     }
 

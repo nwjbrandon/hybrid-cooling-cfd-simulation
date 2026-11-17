@@ -5,7 +5,7 @@ Plan written 2026-11-17. Building on branch `simulation-improvements` (one commi
 
 ## Where we stopped (2026-11-18)
 
-PRs 1 to 14 are committed. Next: PR 15 (terminal level C on a cluster; code and Terraform only, no AWS apply). Still open from earlier PRs:
+PRs 1 to 15 are committed. Next: PR 16 (transient doors O3; calibration and surrogate wait for data). Still open from earlier PRs:
 
 1. The gate-holdroom `boarding` run was stopped at iteration ~2,900 (run folder
    `20261117-060534-f6b61d`, unfinished): re-run it (`simulate gate-holdroom --scenario
@@ -16,6 +16,9 @@ PRs 1 to 14 are committed. Next: PR 15 (terminal level C on a cluster; code and 
    model that passes the throw test.
 4. PR 13: the departure hall on the facility instance (Terraform written, not applied); the
    atrium's unsteadiness and 12 % heat imbalance (To verify).
+6. PR 15: run the demo terminal on a cluster once the region's `hpc7g` is confirmed (needs an
+   AWS apply and spending: the user's call); check the laptop pace holds on Graviton and the
+   host/container Open MPI pairing under `srun`.
 5. PR 14: the O2 buffer and speed-limit changes touch every room with a door: the holdroom
    `boarding` re-run and the validation table re-run (items 1 and 2) cover them. The opening
    heat accounting with large through-flow (To verify).
@@ -263,6 +266,21 @@ Record here any change to the plan made while building (what, why, which part wa
   hall's floor tiles were flagged for putting cold air low, which is their job.
 - 2026-11-17, PR 10: the office floor's 120 duct segments are written by
   `scripts/office_floor_room.py`, not by hand.
+- 2026-11-18, PR 15: **level C joins the spaces into one structured grid**, not graded grids
+  per space joined at openings (part 08): the union footprint, solid over lower spaces, shared
+  walls as baffles (`partitions`) with gaps at paired openings, spaces as `regions`. The whole
+  existing pipeline then runs it. The cost: the serial mesher builds the bounding grid, so the
+  demo's coarse mesh (196 M cells, 274 GB) can't mesh on one node; per-space meshing is left
+  for when a terminal needs it. snappyHexMesh (the plan's fallback) isn't used.
+- 2026-11-18, PR 15: the cluster runs Python on the host and OpenFOAM through Apptainer from
+  the release image, the solver under `srun` (`SIMULATION_TOOL_PREFIX`,
+  `SIMULATION_MPI_LAUNCHER`), rather than the container's own `mpirun` across nodes. Cost uses
+  the on-demand price looked up from the AWS price list at run time; no price is written in
+  the code. Restart files are written every N iterations (from the measured pace, in hundreds)
+  rather than by clock time, so the stage switches at 300 and 500 are still written.
+- 2026-11-18, PR 15: results per space are summary regions shown on the existing run page; no
+  tiles per space and level yet (the facility-mesh slices of an 11.5 M-cell case are the next
+  thing to measure when one runs).
 - 2026-11-18, PR 14: **the two-zone split** is not a fixed share of the height: the occupied
   zone runs up to the highest supply or 2 m over the highest floor (at least 3 m), and a roof
   zone under 1 m deep is merged. At mid-height the reclaim's ceiling diffusers fell in the roof
@@ -423,7 +441,9 @@ Validation data in figures only (PR 7), to digitise into `validation/<case>/meas
   `buoyantBoussinesqSimpleFoam` ("Applying buoyancyTurbSource to: epsilon and k"), checked 2026-11-17
 - [x] `relaxationFactors` as Function1 of iteration in v2512: not used; `fvSolution` is rewritten
   after the ramp instead (`runTimeModifiable`), as the part allowed
-- [ ] `hpc7g` availability in ap-southeast-1
+- [ ] `hpc7g` availability in ap-southeast-1 (now also the cluster's default region, PR 15)
+- [ ] Per-core pace on Graviton (`hpc7g`): the cluster plan assumes the laptop's 5 µs per cell
+  and iteration; and Open MPI in the solver image against the host's under `srun --mpi=pmix`
 - [ ] Measured centreline speed of the actual bladeless fan (hot-wire traverse); the office uses 0.074 N calibrated to the report's 1.08 m/s
 - [ ] Round-jet decay constant B = 5.8 [Hussein94] against the paper (Pope 2000, Table 5.1 also quotes it)
 - [ ] Measured data from a real room for calibration (none yet)
@@ -595,7 +615,16 @@ All 14 decided on 2026-11-17: follow the recommendations.
     load balance, 50 spaces under a second, loader errors, drill rooms, API), lint, page
     (headless: recolouring, sliders, drill button, phone width, dark); OpenFOAM: tests, door
     example re-measured, arrival hall drill-down (two passes, 0.6 K)
-- [ ] PR 15: terminal level C on a cluster
+- [x] PR 15: whole terminal in one CFD case; cluster code and Terraform, not applied (C47, C48)
+  - `simulation/terminal_case.py` (union outline, partitions with gaps, regions, levels,
+    external walls rescaled; plan/write/compare/request), `simulation/cluster.py` (nodes,
+    hours, memory, cost); `partitions` and `regions` in rooms; restart files and `--resume`;
+    speed of cluster hooks; solver image in every summary; `deploy/cluster/` (Terraform,
+    ParallelCluster template, Slurm job, `run-terminal.sh`); the page's whole-terminal panel
+  - Checked: unit tests (union, partitions, demo merge, air cells, plan, restart interval,
+    solver command, budget and node memory, routes), lint, terraform validate/fmt, template
+    renders, page (headless); OpenFOAM: two rooms as one case (within 0.8 K of the network,
+    -2.2 %), killed at 775 and resumed from 700 to the end
 - [ ] PR 16: transient doors; calibration; surrogate
 - [ ] PR 17: aircraft cabin sections; A1–A4
 - [ ] PR 18: aircraft at the gate; pull-down and PCA; A5

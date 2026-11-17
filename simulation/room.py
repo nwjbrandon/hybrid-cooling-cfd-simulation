@@ -480,6 +480,50 @@ class ExternalWall(BaseModel):
     )
 
 
+class Gap(BaseModel):
+    """An opening in a partition: a rectangle on its plane (size 0 across it)."""
+
+    centre: Vec3
+    size: Vec3
+
+
+class Partition(BaseModel):
+    """A thin internal wall, meshed as a baffle, with gaps air passes through.
+
+    It runs along x or y, from the floor to the roof; joining spaces into one
+    case (the whole terminal, part 08) puts one on every shared wall, with a
+    gap at each paired opening.
+    """
+
+    name: str
+    start: Point
+    end: Point
+    gaps: list[Gap] = []
+
+    @model_validator(mode="after")
+    def _check_axis(self) -> Self:
+        if (
+            abs(self.start[0] - self.end[0]) > 1e-9
+            and abs(self.start[1] - self.end[1]) > 1e-9
+        ):
+            raise ValueError(f"partition {self.name} must run along x or y")
+        return self
+
+    def along_x(self) -> bool:
+        """Return whether the partition runs along x (its plane is y = const)."""
+        return abs(self.start[1] - self.end[1]) <= 1e-9
+
+
+class Region(BaseModel):
+    """A named part of the room whose comfort is also reported on its own."""
+
+    name: str
+    polygon: list[Point] = Field(min_length=3)
+    z_m: tuple[float, float] | None = Field(
+        default=None, description="Bottom and top; the whole height if not given"
+    )
+
+
 class Scenario(BaseModel):
     """The what-if knobs applied on top of a room's devices.
 
@@ -556,6 +600,12 @@ class Room(BaseModel):
     systems: list[System] = Field(
         default=[],
         description="Air-handling units, each with its supply temperature and ducts",
+    )
+    partitions: list[Partition] = Field(
+        default=[], description="Thin internal walls with gaps (baffles)"
+    )
+    regions: list[Region] = Field(
+        default=[], description="Named parts reported on their own"
     )
     semi_outdoor: bool = Field(
         default=False,

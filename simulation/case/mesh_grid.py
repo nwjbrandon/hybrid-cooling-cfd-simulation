@@ -288,6 +288,16 @@ def _key_lines(
         # A slab's faces, so a thin slab is at least one cell thick.
         for level in room.levels:
             keys.update((level.z_m - level.thickness_m, level.z_m))
+    for partition in room.partitions:
+        if axis < 2:
+            keys.update((partition.start[axis], partition.end[axis]))
+        for gap in partition.gaps:
+            keys.update(
+                (
+                    gap.centre[axis] - gap.size[axis] / 2,
+                    gap.centre[axis] + gap.size[axis] / 2,
+                )
+            )
     for shape in opening_geometry(room):
         keys.update((shape.low[axis], shape.high[axis]))
         if shape.buffer_low and shape.buffer_high:

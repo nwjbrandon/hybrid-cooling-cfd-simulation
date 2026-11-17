@@ -23,6 +23,7 @@ from simulation.case.snapshots import (
     SNAPSHOTS_DIR,
     VOLUMES_FILE,
 )
+from simulation.cluster import plan_cluster
 from simulation.estimate_room import estimate_room
 from simulation.import_dxf import DxfImportError, import_dxf_text
 from simulation.report import build_report
@@ -60,6 +61,7 @@ from simulation.terminal import (
     terminal_files,
     world,
 )
+from simulation.terminal_case import air_cells, terminal_room
 from simulation.terminal_drill import drill_request, find_drills
 from simulation.terminal_network import Network, occupied_top_m
 
@@ -194,6 +196,42 @@ def terminal_layout(terminal_id: str, scenario: str | None = None) -> dict:
         "connections": connections,
         "network": _network(resolved),
     }
+
+
+@app.get("/api/terminals/{terminal_id}/whole")
+def terminal_whole(
+    terminal_id: str, scenario: str | None = None, mesh: MeshPreset = "facility"
+) -> dict:
+    """Return what the whole terminal as one CFD case takes on the cluster."""
+    room = _whole(terminal_id, scenario)
+    grid = grid_for_room(room, mesh)
+    plan = plan_cluster(air_cells(room, grid), grid.cell_count)
+    return {
+        "mesh": mesh,
+        "grid_cells": grid.cell_count,
+        **plan.as_dict(),
+        "describe": plan.describe(),
+        "partitions": len(room.partitions),
+        "openings": len(room.openings),
+    }
+
+
+@app.get("/api/terminals/{terminal_id}/whole.yaml")
+def terminal_whole_yaml(terminal_id: str, scenario: str | None = None) -> Response:
+    """Return the whole terminal as one room file, to run with `simulate`."""
+    room = _whole(terminal_id, scenario)
+    return Response(
+        room_yaml(room),
+        media_type="text/yaml",
+        headers={"Content-Disposition": f'attachment; filename="{room.id}.yaml"'},
+    )
+
+
+def _whole(terminal_id: str, scenario: str | None) -> Room:
+    try:
+        return terminal_room(_terminal(terminal_id, scenario))
+    except TerminalError as error:
+        raise HTTPException(422, str(error)) from error
 
 
 @app.post("/api/terminals/{terminal_id}/network")

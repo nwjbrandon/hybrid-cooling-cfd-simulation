@@ -7,7 +7,7 @@ import numpy as np
 from numpy.typing import NDArray
 from pythermalcomfort.models import set_tmp
 
-from simulation.case.mesh_grid import grid_payload
+from simulation.case.mesh_grid import grid_payload, inside_polygon
 from simulation.case.room_surfaces import room_surfaces, solar_rise_k
 from simulation.case.slice_layers import SECTION, slice_layers, to_grid
 from simulation.case.solids import occupied_cells
@@ -36,6 +36,7 @@ from simulation.constants import (
 from simulation.humidity import local_rh
 from simulation.openings import buoyancy_exchange_m3_s
 from simulation.radiant_field import mean_radiant_c, radiant_asymmetry
+from simulation.room import Room
 from simulation.room_comfort import room_comfort
 
 SLICE_FIELDS = (
@@ -183,6 +184,11 @@ def summarise(
             "pct_above_target": _pct(occupied_values["temp"] > TARGET_ROOM_C),
         },
         "heights": heights,
+        **(
+            {"regions": _regions(plan.room, centres[occupied], occupied_values)}
+            if plan.room.regions
+            else {}
+        ),
         "stratification": _stratification(
             plan, centres[in_room], fields.air_c[in_room], occupied_values["temp"]
         ),
@@ -217,6 +223,25 @@ def summarise(
 
 ROOF_SPACE_M = 2.0
 """The roof space is the top 2 m under the ceiling, in rooms taller than 6 m."""
+
+
+def _regions(room: Room, centres: NDArray, values: dict[str, NDArray]) -> dict:
+    """Return each region's occupied air, speed and PMV (a terminal's spaces)."""
+    found = {}
+    for region in room.regions:
+        mask = inside_polygon(centres, region.polygon)
+        if region.z_m is not None:
+            mask &= (centres[:, 2] >= region.z_m[0]) & (centres[:, 2] <= region.z_m[1])
+        if not mask.any():
+            continue
+        found[region.name] = {
+            "cells": int(mask.sum()),
+            "air_c": round(float(np.nanmean(values["temp"][mask])), 2),
+            "speed_m_s": round(float(np.nanmean(values["speed"][mask])), 3),
+            "pmv_adjusted": round(float(np.nanmean(values["pmv_adjusted"][mask])), 2),
+            "co2_ppm": round(float(np.nanmean(values["co2"][mask])), 1),
+        }
+    return found
 
 
 def _stratification(

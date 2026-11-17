@@ -48,6 +48,8 @@ LIST_KEYS = {
     "components": "Component",
     "levels": "Level",
     "systems": "System",
+    "partitions": "Partition",
+    "regions": "Region",
 }
 SOURCE_KEYS = {"extends", "vars", "scenario", "scenarios", "matrix", "remove"}
 LIST_OPS = {"add", "remove", "set"}

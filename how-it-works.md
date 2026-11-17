@@ -163,6 +163,39 @@ in at 10⁷ m/s by iteration 13 on one pass and not on another; with it the limi
 of cells in the first few dozen iterations and none after about 60. A run still capped at the
 end is red under **Run quality**.
 
+**Level C, the whole terminal in one run** (`simulation/terminal_case.py`). The spaces join
+into one room: its footprint is the union of theirs, each space's objects move to terminal
+coordinates under their space's name, solid fills the volume over any space lower than the
+tallest, every wall two spaces share is a **partition** (a zero-thickness baffle, as beside an
+O2 door) with a gap at each paired opening narrowed to its open share, and doors to outdoors
+stay openings. External walls keep their glazed and opaque areas although the joined room is
+as tall as the tallest space. Each space is a **region** whose occupied air, speed, PMV and
+CO₂ the summary reports, and `compare` sets them against the network. Rooms with ducts or
+systems, or a space scenario that changes more than the supply temperature and people, are
+refused for now.
+
+Two rooms joined at a door ran this way on the laptop (2 cores, coarse): each room's occupied
+air came within 0.8 K of the network's (22.5 against 21.6 °C, 25.0 against 24.3 °C), with the
+energy balance at -2.2 %. The demo terminal is 42.6 M grid cells on the facility mesh, 11.5 M
+of them air, so it runs on a cluster:
+
+- **Sizing.** One core per 75,000 air cells on `hpc7g.16xlarge` nodes (64 cores, 128 GiB),
+  hours from the laptop's measured 5 µs per cell and iteration (no Graviton run has checked
+  it), serial meshing at the halls' pace and memory. The demo: 3 nodes, about 1 hour. Its
+  coarse mesh (196 M grid cells) needs 274 GB to mesh on one node and is refused: meshing
+  each space and joining them (the plan's per-space grids) is the way past that, not built.
+- **Cost** is node-hours times the on-demand price, which the script looks up in the AWS price
+  list rather than this code assuming one, and it asks before creating anything.
+- **Restart files** every two hours by the measured pace (in hundreds of iterations, so the
+  300 and 500 switches are written too; the last two kept). A job requeued after a node fails
+  carries on from them (`--resume`): killed at iteration 775, the two-room case picked up at 701
+  from its 700 files and finished normally.
+- **Versioned images** (C48): one immutable image per commit in the registry; each run's
+  summary records the image and OpenFOAM version it used.
+- **The cluster** is made for the run with AWS ParallelCluster (Slurm, EFA, a placement group)
+  and deleted after; Python runs on the nodes, every OpenFOAM tool through Apptainer from the
+  run's image, the solver under `srun`. Written and validated, not applied.
+
 ### Ducts, systems, levels and the equipment library
 
 **Ducts.** Without a duct network every diffuser gets its design share of the supply. With one

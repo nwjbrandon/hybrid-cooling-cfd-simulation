@@ -427,6 +427,26 @@ The script stops the instance when the run ends, fails or is interrupted. Check 
 price of the type in your region before a run; results stay in `/opt/simulation/runs` on the
 instance's disk.
 
+### A whole terminal on a cluster
+
+A whole terminal as one CFD run (level C) is tens of millions of cells. **Terminal view** shows
+its size, nodes and hours; `deploy/cluster/` makes a cluster for one run and deletes it after:
+
+```bash
+terraform -chdir=deploy/cluster init && terraform -chdir=deploy/cluster apply   # once
+deploy/cluster/run-terminal.sh rooms/terminals/demo-terminal.yaml
+```
+
+The Terraform keeps only a network, a bucket for runs, an image registry and a node policy
+(storage costs only). `run-terminal.sh` needs the AWS CLI, `pcluster` (AWS ParallelCluster 3),
+Docker with buildx and uv. It prints the plan and the cost at the region's on-demand price and
+asks before creating anything; pushes the commit's solver image (once, never overwritten);
+creates the cluster; runs the job (restart files every two hours, requeued after a node
+failure); copies the results to `runs/RUN_ID`; prints each space against the network; and
+deletes the cluster however it ends. Check that the region offers `hpc7g.16xlarge` first. To run
+the merged case somewhere else, download it from the page (or `python -m
+simulation.terminal_case write TERMINAL --out FILE`) and `simulate` it.
+
 ### Tear down
 
 This deletes the instance, its runs, the repository and its images:

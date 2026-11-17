@@ -7,6 +7,7 @@ compared with the memory the container has, so an oversized run is refused
 with the numbers instead of being killed by the kernel without a word.
 """
 
+import os
 import threading
 from pathlib import Path
 
@@ -104,7 +105,10 @@ def check_memory(cells: int, ranks: int, available: float | None = None) -> floa
             to do instead.
     """
     estimate = estimate_peak_mb(cells, ranks)
-    limit = GUARD_SHARE * (available if available is not None else available_mb())
+    # On a cluster the ranks spread over `SIMULATION_NODES` machines alike.
+    nodes = max(int(os.environ.get("SIMULATION_NODES", "1") or 1), 1)
+    machine = available if available is not None else available_mb()
+    limit = GUARD_SHARE * machine * nodes
     if estimate > limit:
         raise MemoryGuardError(
             f"This run needs about {estimate / 1000:.1f} GB ({cells:,} cells on "

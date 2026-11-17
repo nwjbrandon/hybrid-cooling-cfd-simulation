@@ -29,6 +29,7 @@ from simulation.case.read_fields import (
     read_surface_history,
 )
 from simulation.case.resources import (
+    CORE_SECONDS_PER_CELL_ITERATION,
     MemoryMonitor,
     check_budget,
     check_memory,
@@ -107,10 +108,13 @@ class ToolError(RuntimeError):
         self.killed = killed
 
 
-def run_simulation(run_dir: Path, cores: int) -> None:
+def run_simulation(run_dir: Path, cores: int, resume: bool = False) -> None:
     """Run the request in `run_dir` and record progress in its status.
 
-    Any failure is recorded as the run's error rather than raised.
+    With `resume`, a case already meshed and partly solved (a cluster job
+    requeued after a node failed) carries on from its latest restart files
+    instead of starting again. Any failure is recorded as the run's error
+    rather than raised.
     """
     started = time.monotonic()
     case_dir = run_dir / "case"
@@ -129,25 +133,44 @@ def run_simulation(run_dir: Path, cores: int) -> None:
         cores = cores_for(len(plan.selection.fluid), cores)
         # Refuse a run that won't fit, with the numbers, before meshing it.
         if plan.preset == "facility":
-            check_budget(len(plan.selection.fluid), FACILITY_CELL_BUDGET, cores)
+            check_budget(len(plan.selection.fluid), cell_budget(), cores)
         check_memory(len(plan.selection.fluid), cores)
-        write_system(plan, cores)
-        write_mesh_preview(plan, run_dir)
-        stage("Meshing", progress=0.01)
-        patch_faces = _mesh(plan)
-        write_mesh_preview(plan, run_dir, patch_faces)
-        write_fields(plan, patch_faces)
+        resumed = latest_restart(case_dir) if resume else 0
+        if resumed:
+            patch_faces = patch_sizes(case_dir / "constant/polyMesh/boundary")
+            warm: dict = {}
+        else:
+            write_system(plan, cores)
+            write_mesh_preview(plan, run_dir)
+            stage("Meshing", progress=0.01)
+            patch_faces = _mesh(plan)
+            write_mesh_preview(plan, run_dir, patch_faces)
+            write_fields(plan, patch_faces)
         signature = mesh_signature(
             [plan.grid.lines(a) for a in range(3)], plan.selection.fluid, patch_faces
         )
-        warm = _warm_start(plan, run_dir, request.warm_start_from, signature)
+        if not resumed:
+            warm = _warm_start(plan, run_dir, request.warm_start_from, signature)
         stage("Solving", progress=0.02)
-        outcome = _solve(plan, cores, run_dir, warm=warm.get("used", False))
+        outcome = _solve(
+            plan,
+            cores,
+            run_dir,
+            warm=warm.get("used", False),
+            resume_from=resumed,
+            write_every=restart_every(len(plan.selection.fluid), cores),
+        )
         stage("Scoring comfort", progress=0.97)
         _write_results(
             plan, run_dir, outcome, cores, time.monotonic() - started, monitor
         )
-        _add_to_summary(run_dir, mesh_signature=signature, warm_start=warm or None)
+        _add_to_summary(
+            run_dir,
+            mesh_signature=signature,
+            warm_start=warm or None,
+            resumed_from=resumed or None,
+            solver=solver_identity(),
+        )
         finish_stages(
             run_dir, state="succeeded", stage="Done", progress=1.0, error=None
         )
@@ -171,7 +194,7 @@ def _mesh(plan: CasePlan) -> dict[str, int]:
     _tool(case, "subsetMesh", "fluid", "-patch", "walls", "-overwrite")
     _tool(case, "topoSet")
     _tool(case, "createPatch", "-overwrite")
-    if plan.baffles():
+    if plan.baffles() or plan.room.partitions:
         _tool(case, "createBaffles", "-overwrite")
     sizes = patch_sizes(case / "constant/polyMesh/boundary")
     for patch, shape in zip(plan.opening_patches(), plan.openings, strict=True):
@@ -223,18 +246,70 @@ def _add_to_summary(run_dir: Path, **entries: object) -> None:
     path.write_text(json.dumps(summary, indent=2))
 
 
+def cell_budget() -> int:
+    """Return the facility mesh's cell budget (a cluster job raises it).
+
+    The laptop's 3 M cells unless `SIMULATION_CELL_BUDGET` is set.
+    """
+    configured = os.environ.get("SIMULATION_CELL_BUDGET", "")
+    return int(configured) if configured else FACILITY_CELL_BUDGET
+
+
+def solver_identity() -> dict:
+    """Return the solver image and OpenFOAM version a run used (C48).
+
+    Cluster images are tagged per release (`SOLVER_IMAGE`, set when the image is
+    built), so an old run can be re-run on the image that made it.
+    """
+    return {
+        "image": os.environ.get("SOLVER_IMAGE", "local build"),
+        "openfoam": os.environ.get("WM_PROJECT_VERSION", "v2512"),
+    }
+
+
+def latest_restart(case_dir: Path) -> int:
+    """Return the latest iteration a case has fields for (0 when none)."""
+    times = [
+        int(p.name)
+        for folder in (case_dir, case_dir / "processor0")
+        if folder.is_dir()
+        for p in folder.iterdir()
+        if p.is_dir() and p.name.isdigit()
+    ]
+    built = (case_dir / "constant/polyMesh/boundary").exists()
+    return max(times, default=0) if built else 0
+
+
+def restart_every(cells: int, cores: int) -> int | None:
+    """Return how many iterations apart to write restart files, or None.
+
+    Set `SIMULATION_RESTART_SECONDS` (a cluster job: 7200) to write about that
+    often by the measured pace, in hundreds so the stage switches at 300 and
+    500 are written too.
+    """
+    seconds = float(os.environ.get(RESTART_ENV, "0") or 0)
+    if seconds <= 0:
+        return None
+    per_iteration = cells * CORE_SECONDS_PER_CELL_ITERATION / max(cores, 1)
+    return max(100, int(seconds / per_iteration) // 100 * 100)
+
+
 def _solve(
-    plan: CasePlan, cores: int, run_dir: Path, warm: bool = False
+    plan: CasePlan,
+    cores: int,
+    run_dir: Path,
+    warm: bool = False,
+    resume_from: int = 0,
+    write_every: int | None = None,
 ) -> SolveOutcome:
     case = plan.case_dir
-    if cores > 1:
+    if cores > 1 and not resume_from:
         # A warm case's only time is its start (WARM_START_ITERATION).
         _tool(case, "decomposePar", "-force", *(["-latestTime"] if warm else []))
-        command = ["mpirun", "-np", str(cores), SOLVER, "-case", str(case), "-parallel"]
-    else:
-        command = [SOLVER, "-case", str(case)]
+    command = solver_command(case, cores)
     log_path = case / "log.solver"
-    log_path.write_text("")
+    if not resume_from:
+        log_path.write_text("")
     fixed = plan.selection.fixed_heat_w()
     envelope = plan.selection.envelope
     outcome = SolveOutcome()
@@ -254,11 +329,15 @@ def _solve(
         write_solution(plan, after_ramp=True)
         write_schemes(plan, second_order_turbulence=True)
     for stage, stop in enumerate(stages):
-        if stage == 1:
+        if stop is not None and stop <= resume_from:
+            continue  # done before the job was requeued
+        if stage >= 1:
             write_solution(plan, after_ramp=True)
-        elif stage == 2:
+        if stage == 2:
             write_schemes(plan, second_order_turbulence=True)
-        write_control(plan, average_from=None, end_time=stop or end_time)
+        write_control(
+            plan, average_from=None, end_time=stop or end_time, write_every=write_every
+        )
         with log_path.open("a") as log:
             process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
             while process.poll() is None:
@@ -302,7 +381,12 @@ def _solve(
                 elif check.decision == "average":
                     outcome.average_from = iteration
                     end_time = max(end_time, iteration + AVERAGE_ITERATIONS + 10)
-                    write_control(plan, average_from=iteration, end_time=end_time)
+                    write_control(
+                        plan,
+                        average_from=iteration,
+                        end_time=end_time,
+                        write_every=write_every,
+                    )
         if process.returncode != 0:
             break
     for row in probes.read():
@@ -466,6 +550,28 @@ def patch_sizes(boundary: Path) -> dict[str, int]:
     return {name: int(count) for name, count in found}
 
 
+RESTART_ENV = "SIMULATION_RESTART_SECONDS"
+TOOL_PREFIX_ENV = "SIMULATION_TOOL_PREFIX"
+"""Runs every OpenFOAM tool through this, e.g. `apptainer exec solver.sif
+/openfoam/run` on a cluster whose Python runs outside the solver image."""
+LAUNCHER_ENV = "SIMULATION_MPI_LAUNCHER"
+"""Starts the parallel solver instead of `mpirun -np N`, e.g. `srun --mpi=pmix`
+inside a Slurm job, which knows its nodes and ranks."""
+
+
+def _prefix() -> list[str]:
+    return os.environ.get(TOOL_PREFIX_ENV, "").split()
+
+
+def solver_command(case: Path, cores: int) -> list[str]:
+    """Return the command that runs the solver: `mpirun`, or the cluster's launcher."""
+    if cores <= 1:
+        return [*_prefix(), SOLVER, "-case", str(case)]
+    launcher = os.environ.get(LAUNCHER_ENV, "").split()
+    launcher = launcher or ["mpirun", "-np", str(cores)]
+    return [*launcher, *_prefix(), SOLVER, "-case", str(case), "-parallel"]
+
+
 _LIMITED = re.compile(rb"limitVelocity Limited (\d+) ")
 
 
@@ -497,7 +603,7 @@ def _tool(case: Path, name: str, *args: str) -> None:
     log_path = case / f"log.{name}"
     with log_path.open("w") as log:
         result = subprocess.run(
-            [name, "-case", str(case), *args],
+            [*_prefix(), name, "-case", str(case), *args],
             stdout=log,
             stderr=subprocess.STDOUT,
             check=False,
@@ -520,8 +626,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run_dir", type=Path)
     parser.add_argument("--cores", type=int, default=os.cpu_count() or 1)
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="Carry on from the latest restart files, if the case has any",
+    )
     args = parser.parse_args()
-    run_simulation(args.run_dir.resolve(), args.cores)
+    run_simulation(args.run_dir.resolve(), args.cores, resume=args.resume)
 
 
 if __name__ == "__main__":

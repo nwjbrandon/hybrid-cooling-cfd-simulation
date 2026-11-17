@@ -123,3 +123,61 @@ def test_limited_cells_reads_the_last_iteration(tmp_path):
     assert limited_cells(log) == 0
     log.write_text("limitVelocity limitVelocity Limited 7 (0%) of cells\n")
     assert limited_cells(log) == 7
+
+
+def test_solver_command_follows_the_cluster_settings(tmp_path, monkeypatch):
+    from simulation.case.run_simulation import solver_command
+
+    monkeypatch.delenv("SIMULATION_MPI_LAUNCHER", raising=False)
+    monkeypatch.delenv("SIMULATION_TOOL_PREFIX", raising=False)
+    assert solver_command(tmp_path, 4)[:3] == ["mpirun", "-np", "4"]
+    monkeypatch.setenv("SIMULATION_MPI_LAUNCHER", "srun --mpi=pmix")
+    monkeypatch.setenv("SIMULATION_TOOL_PREFIX", "apptainer exec s.sif /openfoam/run")
+    command = solver_command(tmp_path, 128)
+    assert command[:6] == [
+        "srun",
+        "--mpi=pmix",
+        "apptainer",
+        "exec",
+        "s.sif",
+        "/openfoam/run",
+    ]
+    assert command[-1] == "-parallel"
+
+
+def test_restart_files_every_two_hours_in_hundreds(monkeypatch):
+    from simulation.case.run_simulation import restart_every
+
+    monkeypatch.delenv("SIMULATION_RESTART_SECONDS", raising=False)
+    assert restart_every(1_000_000, 64) is None
+    monkeypatch.setenv("SIMULATION_RESTART_SECONDS", "7200")
+    # 11.5 M cells on 192 cores: 0.3 s an iteration, so about 24,000 apart.
+    every = restart_every(11_500_000, 192)
+    assert every % 100 == 0
+    assert 23_000 < every < 25_000
+    monkeypatch.setenv("SIMULATION_RESTART_SECONDS", "1")
+    assert restart_every(10_000, 1) == 100
+
+
+def test_latest_restart_needs_a_built_mesh(tmp_path):
+    from simulation.case.run_simulation import latest_restart
+
+    (tmp_path / "processor0/700").mkdir(parents=True)
+    assert latest_restart(tmp_path) == 0
+    (tmp_path / "constant/polyMesh").mkdir(parents=True)
+    (tmp_path / "constant/polyMesh/boundary").write_text("")
+    assert latest_restart(tmp_path) == 700
+
+
+def test_cell_budget_and_node_memory(monkeypatch):
+    from simulation.case.resources import MemoryGuardError, check_memory
+    from simulation.case.run_simulation import cell_budget
+
+    monkeypatch.delenv("SIMULATION_CELL_BUDGET", raising=False)
+    assert cell_budget() == 3_000_000
+    monkeypatch.setenv("SIMULATION_CELL_BUDGET", "50000000")
+    assert cell_budget() == 50_000_000
+    with pytest.raises(MemoryGuardError):  # about 141 GB on one 128 GB node
+        check_memory(30_000_000, 192, available=128_000)
+    monkeypatch.setenv("SIMULATION_NODES", "3")
+    assert check_memory(30_000_000, 192, available=128_000) > 0

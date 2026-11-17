@@ -32,5 +32,10 @@ RUN printf '#!/bin/sh\nexec /openfoam/run /app/.venv/bin/python -m simulation.ca
       > /usr/local/bin/simulate \
     && chmod +x /usr/local/bin/simulate
 
+# The image's release tag, recorded in every run's summary (C48); set by
+# deploy/cluster/run-terminal.sh, which pushes one immutable image per commit.
+ARG SOLVER_IMAGE="local build"
+ENV SOLVER_IMAGE=${SOLVER_IMAGE}
+
 EXPOSE 8090
 CMD ["/app/.venv/bin/uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8090"]

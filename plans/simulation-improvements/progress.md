@@ -5,7 +5,7 @@ Plan written 2026-11-17. Building on branch `simulation-improvements` (one commi
 
 ## Where we stopped (2026-11-17)
 
-PRs 1 to 10 are committed. Next: PR 11 (DXF import and editor). Still open from earlier PRs:
+PRs 1 to 11 are committed. Next: PR 12 (performance; scaling). Still open from earlier PRs:
 
 1. The gate-holdroom `boarding` run was stopped at iteration ~2,900 (run folder
    `20261117-060534-f6b61d`, unfinished): re-run it (`simulate gate-holdroom --scenario
@@ -210,6 +210,10 @@ Record here any change to the plan made while building (what, why, which part wa
   the tool.
 - 2026-11-17, PR 9: the sweep page is a table per sweep (inputs, occupied mean, PMV, SET, pass,
   link to each run), not a plot.
+- 2026-11-17, PR 11: the "sample DXF plan" is our own, drawn with ezdxf by a script, not
+  downloaded: a public plan would need checking for licence and layer names, and the import's
+  layer names can be changed with `--layer`. Door and obstacle heights aren't in a 2D plan, so
+  they are options (2.1 and 1.1 m); a plan's loads are left for the user to add.
 - 2026-11-17, PR 10: levels are slabs (walkable polygon obstacles with the voids as holes),
   and a raked floor is a `walkable` obstacle, so one rule gives the occupied zone everywhere:
   0.1 to 1.8 m above the highest floor under each cell. Polygon obstacles take `polygon` and
@@ -471,7 +475,15 @@ All 14 decided on 2026-11-17: follow the recommendations.
     slabs, per-unit duct table, office floor result maps, no console errors
   - Fixed on the way: Level 7's fans crashed on iteration 1 (start velocity), floor tiles
     flagged as dumping
-- [ ] PR 11: DXF import and editor
+- [x] PR 11: DXF import (C41); the editor was PR 1c
+  - `simulation/import_dxf.py` (ezdxf): footprint, columns, obstacles, doors, voids, diffusers
+    and returns by layer, library models from block names, `NAME`/`FLOW` attributes, a device
+    list CSV, units from `$INSUNITS`; writes commented YAML for review. CLI, `POST
+    /api/rooms/import-dxf`, and **Load room file…** takes `.dxf`. Sample plan
+    `rooms/plans/sample-office.dxf` (written by `scripts/make_sample_plan.py`, invented)
+  - Checked: unit tests (sample plan becomes the expected room, device list, metres, custom
+    layers, voids, errors, the endpoint), lint, page (headless): the sample plan loads and
+    opens in Edit room
 - [ ] PR 12: performance; scaling
 - [ ] PR 13: airport rooms; V10
 - [ ] PR 14: terminal levels A and B

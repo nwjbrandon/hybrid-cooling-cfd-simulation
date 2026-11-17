@@ -168,9 +168,9 @@
     <label class="muted" for="scenarioPick">Scenario</label>
     <select id="scenarioPick" aria-label="Scenario"></select>
     <button class="btn" id="editBtn" title="Edit the room file, with a live 3D preview">Edit room</button>
-    <button class="btn" id="uploadBtn" title="Load a room from a YAML or JSON file">Load room file…</button>
+    <button class="btn" id="uploadBtn" title="Load a room from a YAML or JSON file, or import a DXF plan">Load room file…</button>
     <button class="btn" id="downloadBtn" title="Save this room as YAML">Download room</button>
-    <input type="file" id="uploadInput" accept=".yaml,.yml,.json,application/json,text/yaml" hidden>
+    <input type="file" id="uploadInput" accept=".yaml,.yml,.json,.dxf,application/json,text/yaml" hidden>
   </header>
   <div class="banner" id="banner"></div>
 
@@ -468,12 +468,25 @@ $("uploadInput").addEventListener("change", async (event) => {
   if (!file) return;
   try {
     const isJson = file.name.toLowerCase().endsWith(".json");
+    let text = await file.text();
+    let fileName = file.name;
+    let note = "";
+    // A DXF plan becomes room YAML on the server (part 07); review it in Edit room.
+    if (file.name.toLowerCase().endsWith(".dxf")) {
+      const answer = window.prompt("Ceiling height of this plan, in metres:", "3");
+      if (answer === null) return;
+      const name = file.name.replace(/\.dxf$/i, "").replace(/[-_]+/g, " ");
+      const imported = await api(`/api/rooms/import-dxf?height_m=${encodeURIComponent(answer)}&name=${encodeURIComponent(name)}`, { method: "POST", body: text });
+      text = imported.text;
+      fileName = file.name.replace(/\.dxf$/i, ".yaml");
+      note = "Imported from a plan. Add people, heat sources and external walls in Edit room, and check the diffusers' flows, before running.";
+    }
     const checked = await api("/api/rooms/check", {
       method: "POST",
       headers: { "Content-Type": isJson ? "application/json" : "text/yaml" },
-      body: await file.text(),
+      body: text,
     });
-    state.rooms.push({ room: checked.room, scenario: checked.scenario, scenarios: checked.scenarios, source: await file.text(), file: file.name, uploaded: true });
+    state.rooms.push({ room: checked.room, scenario: checked.scenario, scenarios: checked.scenarios, source: text, file: fileName, uploaded: true });
     const option = document.createElement("option");
     option.value = String(state.rooms.length - 1);
     option.textContent = `${checked.room.name} (uploaded)`;
@@ -481,7 +494,8 @@ $("uploadInput").addEventListener("change", async (event) => {
     $("roomPick").value = option.value;
     clearViewed();
     pickEntry(state.rooms[state.rooms.length - 1]);
-    banner(checked.warnings.length ? `Loaded with warnings:\n${checked.warnings.map((w) => w.message).join("\n")}` : "");
+    const warned = checked.warnings.length ? `Loaded with warnings:\n${checked.warnings.map((w) => w.message).join("\n")}` : "";
+    banner([note, warned].filter(Boolean).join("\n"));
   } catch (error) {
     banner(`That room file isn't valid:\n${error.message}`);
   }

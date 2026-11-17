@@ -290,3 +290,20 @@ def test_volume_routes_serve_gzip_binary(client, office, tmp_path):
     assert (
         client.get(f"/api/runs/{status['id']}/snapshots/99/volume").status_code == 404
     )
+
+
+def test_import_dxf_plan(client):
+    from pathlib import Path
+
+    plan = Path(main.__file__).parent / "rooms" / "plans" / "sample-office.dxf"
+    response = client.post(
+        "/api/rooms/import-dxf",
+        params={"height_m": 3, "name": "Plan office"},
+        content=plan.read_bytes(),
+    )
+    assert response.status_code == 200
+    text = response.json()["text"]
+    assert "id: plan-office" in text
+    assert client.post("/api/rooms/check", content=text).status_code == 200
+    bad = client.post("/api/rooms/import-dxf", params={"height_m": 3}, content=b"nope")
+    assert bad.status_code == 422

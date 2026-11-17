@@ -192,6 +192,27 @@ completion and errors as you type. After changing the `Room` model, regenerate t
 YAML anchors, aliases and tags, are refused, because uploads aren't trusted. A file that doesn't
 validate is rejected with the line of each problem.
 
+### From a floor plan (DXF)
+
+A big room is quicker to start from its drawing. **Load room file…** also takes a `.dxf` plan:
+it asks for the ceiling height and opens the room for review. From the command line:
+
+```bash
+uv run python -m simulation.import_dxf rooms/plans/sample-office.dxf --height 3 \
+  --id sample-office --devices devices.csv -o rooms/sample-office.yaml
+```
+
+What is read, by layer: `ROOM` (one closed outline: the footprint), `COLUMNS` (closed outlines
+or circles: full-height obstacles), `OBSTACLES` (`--obstacle-height`, 1.1 m), `DOORS` (lines on
+a wall), `SUPPLIES` and `RETURNS` (block inserts, points or circles, at the ceiling) and `VOIDS`
+(holes in a `--level` slab). Rename layers with `--layer columns=S-COLS`. A supply block named
+after a library diffuser (`titus-tms-600`) uses it, and block attributes `NAME` and `FLOW`
+(m³/h) name it and set its flow. A device list CSV (`name,kind,x,y,z,model,flow_m3_h`) adds
+devices or replaces the drawing's by name. Units come from the drawing (millimetres when it
+doesn't say), and the plan is moved so its lowest corner is at (0, 0). A plan has no loads:
+add people, heat sources and external walls before running. `scripts/make_sample_plan.py`
+writes the sample plan.
+
 ### Building rooms quickly
 
 A room file can start from a template and change only what differs, place repeated objects with

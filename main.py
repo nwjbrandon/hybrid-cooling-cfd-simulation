@@ -23,6 +23,7 @@ from simulation.case.snapshots import (
     VOLUMES_FILE,
 )
 from simulation.estimate_room import estimate_room
+from simulation.import_dxf import DxfImportError, import_dxf_text
 from simulation.report import build_report
 from simulation.room import Room, Scenario
 from simulation.room_checks import check_room as check_room_layout
@@ -251,6 +252,36 @@ async def _text_body(request: Request) -> str:
     if len(body) > MAX_BYTES:
         raise HTTPException(413, "Room files are limited to 1 MB")
     return body.decode("utf-8", errors="replace")
+
+
+MAX_DXF_BYTES = 20_000_000
+
+
+@app.post("/api/rooms/import-dxf", openapi_extra=TEXT_BODY)
+async def import_plan(
+    request: Request, height_m: float, name: str = "Imported plan"
+) -> dict:
+    """Turn an uploaded DXF plan into room-file YAML for review (part 07).
+
+    Answers 422 with the reason when the drawing can't become a room.
+    """
+    body = await request.body()
+    if len(body) > MAX_DXF_BYTES:
+        raise HTTPException(413, "Plans are limited to 20 MB")
+    if not 1.5 < height_m <= 20:
+        raise HTTPException(422, "height_m must be over 1.5 and at most 20")
+    room_id = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "imported-plan"
+    try:
+        text = import_dxf_text(
+            body.decode("utf-8", errors="replace"),
+            "the uploaded plan",
+            room_id=room_id,
+            name=name,
+            height_m=height_m,
+        )
+    except DxfImportError as error:
+        raise HTTPException(422, str(error)) from error
+    return {"text": text}
 
 
 @app.get("/api/rooms/{room_id}.yaml")

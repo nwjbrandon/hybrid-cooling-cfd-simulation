@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Room cooling CFD and thermal comfort demo"
 requires-python = ">=3.14"
 dependencies = [
+    "ezdxf>=1.4.5",
     "fastapi>=0.162.5",
     "matplotlib>=3.11.2",
     "numpy>=2.5.4",

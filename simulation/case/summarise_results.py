@@ -163,7 +163,7 @@ def summarise(
                 heights[layer.key]["above_occupied_zone"] = True
 
     occupied_values = comfort(occupied)
-    removed = heat_removed_w(exhaust_c, plan.loads.supplies)
+    removed = heat_removed_w(exhaust_c, plan.loads.supplies, plan.loads.air.rho_cp)
     removed += sum(o["heat_w"] for o in fields.openings or [])
     envelope = envelope_gain_w(plan, fields.air_c)
     added = plan.selection.fixed_heat_w() + sum(envelope.values())
@@ -187,6 +187,21 @@ def summarise(
         **(
             {"regions": _regions(plan.room, centres[occupied], occupied_values)}
             if plan.room.regions
+            else {}
+        ),
+        **(
+            {
+                "cabin": {
+                    "pressure_kpa": plan.scenario.cabin_pressure_kpa,
+                    "density_kg_m3": round(plan.loads.air.density_kg_m3, 3),
+                    # PMV was derived at sea level; corrected in flight later [Pang14].
+                    "pmv_label": "sea-level PMV"
+                    if plan.scenario.cabin_pressure_kpa
+                    else "PMV",
+                    "seats": _seats(plan.room, centres[occupied], occupied_values),
+                }
+            }
+            if plan.room.kind == "cabin"
             else {}
         ),
         "stratification": _stratification(
@@ -242,6 +257,53 @@ def _regions(room: Room, centres: NDArray, values: dict[str, NDArray]) -> dict:
             "co2_ppm": round(float(np.nanmean(values["co2"][mask])), 1),
         }
     return found
+
+
+HEAD_BAND_M = (0.25, 0.15)
+"""Below and above the top of a seated passenger's box: the breathing zone."""
+ANKLE_BAND_M = (0.05, 0.25)
+
+
+def _seats(room: Room, centres: NDArray, values: dict[str, NDArray]) -> list[dict]:
+    """Return each seated group's air at head and ankle, CO2, age and draught.
+
+    Ventilation in cabins is specified per person, so it is reported per seat
+    (part 14); the head-ankle difference is ASHRAE 161's vertical check.
+    """
+    seats = []
+    for group in room.people:
+        (x0, y0, z0), (x1, y1, z1) = group.bounds()
+        plan = (
+            (centres[:, 0] >= x0)
+            & (centres[:, 0] <= x1)
+            & (centres[:, 1] >= y0)
+            & (centres[:, 1] <= y1)
+        )
+        head = plan & (centres[:, 2] >= z1 - HEAD_BAND_M[0])
+        head &= centres[:, 2] <= z1 + HEAD_BAND_M[1]
+        ankle = plan & (centres[:, 2] >= z0 + ANKLE_BAND_M[0])
+        ankle &= centres[:, 2] <= z0 + ANKLE_BAND_M[1]
+        if not head.any() or not ankle.any():
+            continue
+
+        def mean(name: str, mask: NDArray) -> float:
+            return round(float(np.nanmean(values[name][mask])), 2)
+
+        seats.append(
+            {
+                "name": group.name,
+                "head_c": mean("temp", head),
+                "ankle_c": mean("temp", ankle),
+                "head_ankle_k": round(mean("temp", head) - mean("temp", ankle), 2),
+                "operative_c": mean("t_op", head),
+                "co2_ppm": mean("co2", head),
+                "age_s": mean("age", head),
+                "speed_max_m_s": round(
+                    float(np.nanmax(values["speed"][plan & head])), 3
+                ),
+            }
+        )
+    return seats
 
 
 def _stratification(

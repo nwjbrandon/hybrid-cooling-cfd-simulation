@@ -97,6 +97,14 @@ def _on_surface(room: Room, item: Placed) -> bool:
         for i in range(len(points))
     ):
         return True
+    section = room.section or []
+    # A cabin's lining, bins and crown are its walls (part 14).
+    if any(
+        _distance_to_edge((y, z), section[i], section[(i + 1) % len(section)])
+        <= SURFACE_TOLERANCE_M
+        for i in range(len(section))
+    ):
+        return True
     # An obstacle's or slab's face counts too: under-seat supply on a tier, a
     # grille in a counter, a diffuser under a level.
     return any(_on_obstacle(item.centre, o.bounds()) for o in room.solids())
@@ -128,9 +136,10 @@ def _distance_to_edge(
 
 def _crowded_diffusers(room: Room) -> list[Warning]:
     warnings = []
-    supplies = room.supplies
-    for i, first in enumerate(supplies):
-        for second in supplies[i + 1 :]:
+    # Gaspers are personal outlets of under 1 L/s: their jets don't merge to matter.
+    supplies = [(i, s) for i, s in enumerate(room.supplies) if not s.gasper]
+    for k, (i, first) in enumerate(supplies):
+        for _, second in supplies[k + 1 :]:
             gap = _gap(first, second)
             if gap < MIN_DIFFUSER_GAP_M:
                 warnings.append(

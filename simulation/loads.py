@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field
 
+from simulation.air_properties import SEA_LEVEL, AirProperties, air_at
 from simulation.constants import AIR_CP_J_KG_K, AIR_DENSITY_KG_M3
 from simulation.room import Room, Scenario, Vec3
 
@@ -126,6 +127,8 @@ class Loads:
     openings: list[OpeningLoad] = field(default_factory=list)
     ducts: dict | None = None
     """The duct network's result, when the room has one (`duct_flows`)."""
+    air: AirProperties = SEA_LEVEL
+    """The air's density, heat capacity, viscosity and expansion (cabins differ)."""
 
     def supply_flow_m3_s(self) -> float:
         """Return the total supply flow."""
@@ -153,10 +156,11 @@ def resolve_loads(room: Room, scenario: Scenario) -> Loads:
     """
     if scenario.target_room_c is not None:
         scenario = solve_target(room, scenario)
-    room = room.with_door_states(scenario.door_states)
-    supply_scale = _scale(
-        scenario.supply_flow_m3_h, [s.flow_m3_h for s in room.supplies]
-    )
+    room = room.for_scenario(scenario)
+    # Gaspers keep their own design flow; the scenario's flow is the main supply.
+    main = [s.flow_m3_h for s in room.supplies if not s.gasper]
+    main_scale = iter(_scale(scenario.supply_flow_m3_h, main))
+    supply_scale = [1.0 if s.gasper else next(main_scale) for s in room.supplies]
     ducts = None
     if room.duct_networks():
         # The network, not design shares, splits the fan's air (part 04).
@@ -306,7 +310,12 @@ def resolve_loads(room: Room, scenario: Scenario) -> Loads:
         rh_pct=scenario.rh_pct,
         met=scenario.met,
         clo=scenario.clo,
+        air=air_at(scenario.cabin_pressure_kpa, CABIN_REFERENCE_C),
     )
+
+
+CABIN_REFERENCE_C = 22.0
+"""Cabin air properties are taken at 22 °C: 5 K either way moves the density 1.7 %."""
 
 
 def _fan_power(fan, scenario: Scenario) -> float:

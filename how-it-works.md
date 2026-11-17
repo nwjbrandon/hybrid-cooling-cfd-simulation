@@ -269,6 +269,51 @@ psychrometric one from Stull's formula, which reads it a little low in still air
 temperature comes from the ISO 7726 relation between air, radiant temperature and air speed for
 a 150 mm globe.
 
+### Aircraft cabins
+
+A cabin is a room with `kind: cabin` and a `section`: the cross-section in y and z (floor,
+sidewall lining, overhead bins, crown) that cuts the cells along the fuselage (x), as the
+footprint cuts them in plan. With `periodic: true` the two ends along x are a cyclic pair, so
+a few rows stand for a long cabin, as the labs test 4 to 10-row sections [ZhangZ09, Lange22].
+The section's corners are grid lines, so slot diffusers and returns sit on its faces; a device
+faces whichever side of the lining is air. Cells one layer high in the staircased lining are
+made solid: their vertical velocity solved to exactly zero and OpenFOAM's buoyancy source
+divides by it.
+
+Templates (`rooms/templates/cabin-narrow-body.yaml`, `-wide-body.yaml`, written by
+`scripts/cabin_templates.py`): 4 rows at 0.79 m pitch, 3-3 in 3.6 m or 3-3-3 in 5.8 m (widths
+the plan recalled, not checked against the makers' planning documents), slot diffusers on the
+bins at 10 L/s a passenger, returns low on both sidewalls, a 0.66 L/s gasper under the bins
+over the window and middle seats (on with `gaspers_on`), a seated 75 W passenger in every seat.
+
+**Air at altitude.** With `cabin_pressure_kpa` the air's density follows the ideal gas law, its
+viscosity Sutherland's law and its expansion 1/T, taken at 22 °C: 0.885 kg/m³ at 75 kPa, the
+cabin pressure at 2,440 m [NRC02]. The heat sources, the envelope, the energy check and the
+instant estimate all use it, so the same watts warm cabin air 35 % more: 0.25 kg/min of outside
+air is 4.7 L/s at altitude and 3.5 L/s at sea level.
+
+**Results per seat**: air at head and ankle and their difference, operative temperature, CO₂,
+age of air and the fastest air at the head, with ASHRAE 161's limits as checks (operative 18.3
+to 23.9 °C, at most 26.7 °C in flight; head to ankle under 2.8 K; seated air under 0.36 m/s, as
+quoted by [NASEM26]). In-flight PMV is labelled "sea-level PMV" until a pressure correction
+[Pang14] is in.
+
+The narrow-body section in cruise (coarse, 4,500 cells) settled with the energy balance at
++1.0 % at cabin density, and the slot jets drive two counter-rotating vortices, one each side
+(mean x-vorticity -1.2 and +0.9 1/s). The cabin is too warm, 26.9 to 28.7 °C operative at the
+seats: 10 L/s a passenger at 0.885 kg/m³ lifts the air 8.4 K above the 18 °C supply, where the
+same flow at sea level would lift it 6.2 K. The head-to-ankle difference is under 0.8 K, but
+the air at every head is over 0.36 m/s on this coarse mesh: the slot jets are resolved
+by few cells, so check draught on a finer one.
+
+**Validation (A1 to A4) waits.** The MD-82 [Liu12a, Liu13], Purdue [ZhangZ09], DLR [Lange22]
+and Tianjin [ZhangTJ20] papers print their measured profiles only in figures, without the
+measuring points' coordinates, and the MD-82's cross-section only as a laser scan. What they
+state in text: MD-82 first class 3.28 × 2.91 × 2.04 m, 565 m³/h at 20 °C; 72 % of 1,625 points
+under 0.1 m/s when empty; occupied with 75 W manikins, 4 to 5 K head to ankle; RNG put 75 % of
+each manikin's heat into convection. Purdue: 4 rows, 0.23 m³/s at 19.3 °C, 83 W heated boxes.
+Those are the checks to run once the figures are digitised.
+
 ## The instant estimate
 
 ### Heat balance

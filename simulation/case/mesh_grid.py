@@ -288,6 +288,9 @@ def _key_lines(
         # A slab's faces, so a thin slab is at least one cell thick.
         for level in room.levels:
             keys.update((level.z_m - level.thickness_m, level.z_m))
+    if room.section is not None and axis > 0:
+        # The cabin lining's corners, so its faces lie on grid lines (part 14).
+        keys.update(p[axis - 1] for p in room.section)
     for partition in room.partitions:
         if axis < 2:
             keys.update((partition.start[axis], partition.end[axis]))

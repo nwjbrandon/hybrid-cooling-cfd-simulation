@@ -113,14 +113,22 @@ def inward_normal(centre: Vec3, size: Vec3, room: Room) -> tuple[int, Vec3]:
     """Return the face's normal axis and the unit normal pointing into the room."""
     axis = int(np.argmin(size))
     normal = [0.0, 0.0, 0.0]
-    if axis == 2:
+    if axis == 2 and room.section is None:
         normal[2] = -1.0 if centre[2] > room.height_m / 2 else 1.0
     else:
         probe = list(centre)
         probe[axis] += 0.05
-        inside = bool(inside_polygon(np.array([probe]), room.footprint)[0])
-        normal[axis] = 1.0 if inside else -1.0
+        normal[axis] = 1.0 if _in_air(probe, room) else -1.0
     return axis, tuple(normal)  # type: ignore[return-value]
+
+
+def _in_air(point: list[float], room: Room) -> bool:
+    """Return whether a point is in the room: its footprint, and a cabin's section."""
+    inside = bool(inside_polygon(np.array([point]), room.footprint)[0])
+    if inside and room.section is not None:
+        across = np.array([[point[1], point[2], point[0]]])
+        inside = bool(inside_polygon(across, room.section)[0])
+    return inside
 
 
 def _first_layer(

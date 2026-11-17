@@ -373,6 +373,7 @@ def _solve(
                     plan.loads.supplies,
                     heat_added_w(fixed, gains),
                     opening_w=_opening_heat_w(plan, history),
+                    rho_cp=plan.loads.air.rho_cp,
                 )
                 outcome.convergence = check
                 if check.decision == "settled":
@@ -447,7 +448,11 @@ def _write_results(
     )
     exhaust = exhaust_c(history, window)
     fields = replace(
-        fields, openings=opening_flows(case, plan.openings, exhaust, window) or None
+        fields,
+        openings=opening_flows(
+            case, plan.openings, exhaust, window, plan.loads.air.rho_cp
+        )
+        or None,
     )
     slices, summary = summarise(plan, fields, exhaust)
     write_final_volume(plan, fields, run_dir / FINAL_VOLUME_FILE)
@@ -460,6 +465,7 @@ def _write_results(
         summary["energy"]["added_w"],
         energy_window=window,
         opening_w=sum(o["heat_w"] for o in fields.openings or []),
+        rho_cp=plan.loads.air.rho_cp,
     )
     swing = outcome.convergence or final
     summary |= {
@@ -510,7 +516,12 @@ def _opening_heat_w(plan: CasePlan, history: np.ndarray) -> float:
     """Return the heat carried out through openings lately (0 without any)."""
     if not plan.openings or not len(history):
         return 0.0
-    flows = opening_flows(plan.case_dir, plan.openings, exhaust_c(history))
+    flows = opening_flows(
+        plan.case_dir,
+        plan.openings,
+        exhaust_c(history),
+        rho_cp=plan.loads.air.rho_cp,
+    )
     return sum(o["heat_w"] for o in flows)
 
 

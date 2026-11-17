@@ -89,6 +89,11 @@ class Supply(Placed):
     system: str | None = Field(
         default=None, description="The air-handling unit (systems) it belongs to"
     )
+    gasper: bool = Field(
+        default=False,
+        description="A personal air outlet over a seat: on only when the scenario "
+        "says `gaspers_on`",
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -565,6 +570,16 @@ class Scenario(BaseModel):
         description="Solve the supply temperature for this occupied mean (holding "
         "the flow); the CFD reports what it actually got",
     )
+    gaspers_on: bool = Field(
+        default=False, description="Cabins: the personal air outlets are open"
+    )
+    cabin_pressure_kpa: float | None = Field(
+        default=None,
+        ge=50,
+        le=110,
+        description="Aircraft cabin pressure: air density, viscosity and expansion "
+        "follow it (75 kPa at 2,440 m); empty for a building at sea level",
+    )
     door_states: dict[str, Literal["open", "closed"]] = Field(
         default_factory=dict,
         description="Open or close the room's doors and openings by name",
@@ -600,6 +615,21 @@ class Room(BaseModel):
     systems: list[System] = Field(
         default=[],
         description="Air-handling units, each with its supply temperature and ducts",
+    )
+    kind: Literal["room", "cabin"] = Field(
+        default="room",
+        description="A cabin is a cross-section (`section`, in y-z) along x",
+    )
+    section: list[Point] | None = Field(
+        default=None,
+        min_length=3,
+        description="Cabin cross-section, (y, z) points: the lining, crown and "
+        "floor; cells outside it are solid",
+    )
+    periodic: bool = Field(
+        default=False,
+        description="The ends along x repeat (cyclic): a section of identical seat "
+        "rows from a longer cabin",
     )
     partitions: list[Partition] = Field(
         default=[], description="Thin internal walls with gaps (baffles)"
@@ -647,7 +677,35 @@ class Room(BaseModel):
                     f"{level.name} must sit above the floor with 2 m of air above it"
                 )
         self._check_systems()
+        self._check_cabin()
         return self
+
+    def _check_cabin(self) -> None:
+        if self.kind == "cabin" and self.section is None:
+            raise ValueError("a cabin needs its cross-section (`section`)")
+        if self.section is not None:
+            ys = [p[0] for p in self.section]
+            zs = [p[1] for p in self.section]
+            if min(zs) < -1e-6 or max(zs) > self.height_m + 1e-6:
+                raise ValueError("the section must lie within the room's height")
+            fy = [p[1] for p in self.footprint]
+            if min(ys) < min(fy) - 1e-6 or max(ys) > max(fy) + 1e-6:
+                raise ValueError("the section must lie within the footprint's width")
+        if self.periodic:
+            xs = sorted({round(p[0], 6) for p in self.footprint})
+            if len(self.footprint) != 4 or len(xs) != 2:
+                raise ValueError(
+                    "a periodic room's footprint must be a rectangle along x"
+                )
+            for opening in self.openings:
+                if min(abs(opening.centre[0] - x) for x in xs) < 1e-6:
+                    raise ValueError(
+                        f"{opening.name} is on a periodic end: the ends repeat"
+                    )
+
+    def section_contains(self, y: float, z: float) -> bool:
+        """Return whether a point of the cross-section is in the cabin's air."""
+        return self.section is None or on_or_inside(y, z, self.section)
 
     def _check_systems(self) -> None:
         names = [s.name for s in self.systems]
@@ -725,6 +783,15 @@ class Room(BaseModel):
                 return edge
         return None
 
+    def for_scenario(self, scenario: Scenario) -> Self:
+        """Return the room as a scenario runs it: doors set, gaspers on or off."""
+        room = self.with_door_states(scenario.door_states)
+        if scenario.gaspers_on or not any(s.gasper for s in room.supplies):
+            return room
+        return room.model_copy(
+            update={"supplies": [s for s in room.supplies if not s.gasper]}
+        )
+
     def with_door_states(self, states: dict[str, str]) -> Self:
         """Return the room with its openings set open or closed by a scenario."""
         if not states:
@@ -753,7 +820,7 @@ class Room(BaseModel):
     def default_scenario(self) -> Scenario:
         """Return the scenario that leaves every device as the room defines it."""
         return Scenario(
-            supply_flow_m3_h=sum(s.flow_m3_h for s in self.supplies),
+            supply_flow_m3_h=sum(s.flow_m3_h for s in self.supplies if not s.gasper),
             supply_c=self.supply_temperature_c(self.supplies[0]),
             fans_on=len(self.fans),
             fan_flow_m3_h=self.fans[0].flow_m3_h if self.fans else 0.0,

@@ -1,0 +1,6 @@
+# yaml-language-server: $schema=room.schema.json
+# A narrow-body cabin section (part 14): the template's four rows, in cruise or at the gate.
+# Widths are the plan's recalled values, not checked against the makers' documents.
+extends: templates/cabin-narrow-body.yaml
+id: cabin-narrow-body
+name: Narrow-body cabin section

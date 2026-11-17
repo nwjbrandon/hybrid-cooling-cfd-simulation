@@ -25,10 +25,7 @@ from simulation.case.select_cells import CellSelection, opening_area_m2, select_
 from simulation.case.slice_layers import layer_cells
 from simulation.case.volume_points import VolumeSampling, volume_sampling
 from simulation.constants import (
-    AIR_CP_J_KG_K,
     AIR_DENSITY_KG_M3,
-    AIR_EXPANSION_1_K,
-    AIR_KINEMATIC_VISCOSITY_M2_S,
     AIR_PRANDTL,
     GRAVITY_M_S2,
     TURBULENT_PRANDTL,
@@ -48,6 +45,8 @@ from simulation.room import Partition, Placed, Room, Scenario
 SOLVER = "buoyantBoussinesqSimpleFoam"
 KELVIN = 273.15
 WALL_PATCHES = ("floor", "ceiling", "walls")
+CYCLIC_PATCHES = ("end_low", "end_high")
+"""A periodic section's ends along x: air leaving one comes in at the other."""
 OUTLET_PATCH = "outlet"
 """The single return patch of format-1 runs; new runs have `return_<i>` patches."""
 TURBULENCE_MODELS = {"rng": "RNGkEpsilon", "realizable": "realizableKE"}
@@ -56,7 +55,12 @@ MONITOR_GRID = 3
 AVERAGE_ITERATIONS = 1500
 NEVER = 1e9
 STILL_AIR = "uniform (1e-06 1e-06 0)"
-"""The starting velocity: still air, but never exactly vertical."""
+"""The starting velocity: still air, but never exactly vertical.
+
+OpenFOAM's `buoyancyTurbSource` (epsilon) takes tanh(|u / v|), horizontal over
+vertical speed, with no guard on v (its source, master branch, read in PR 17);
+the solve gives every cell a vertical speed before the source is used, except
+a cabin's one-layer crevices, which `select_cells` makes solid."""
 # Relaxation while the heat sources ramp up, then after [ChenSrebric02].
 RELAX_RAMP = {"p_rgh": 0.3, "U": 0.3, "T": 0.5, "turbulence": 0.7}
 RELAX_AFTER = {"p_rgh": 0.7, "U": 0.5, "T": 0.7, "turbulence": 0.7}
@@ -95,6 +99,10 @@ class CasePlan:
     def snapshot_every(self) -> int:
         """Return how many iterations apart the probes record the flow."""
         return max(50, self.max_iterations // 40)
+
+    def cyclic_patches(self) -> list[str]:
+        """Return the two repeating ends of a periodic cabin section, or none."""
+        return list(CYCLIC_PATCHES) if self.room.periodic else []
 
     def supply_patches(self) -> list[str]:
         """Return the supply patch names, one per diffuser."""
@@ -172,7 +180,7 @@ def plan_case(
     turbulence: str = "rng",
 ) -> CasePlan:
     """Resolve the loads, size the grid and pick the cells for a case."""
-    room = room.with_door_states(scenario.door_states)
+    room = room.for_scenario(scenario)
     if scenario.target_room_c is not None:
         scenario = solve_target(room, scenario)
     loads = resolve_loads(room, scenario)
@@ -316,6 +324,8 @@ def write_fields(plan: CasePlan, patch_faces: dict[str, int]) -> None:
         opening=None,
     ):
         boundary = {f'"{walls}"': wall}
+        for patch in plan.cyclic_patches():
+            boundary[patch] = {"type": "cyclic"}
         for shape in plan.openings:
             boundary[shape.patch] = (
                 out
@@ -949,6 +959,27 @@ def _face_sets(plan: CasePlan) -> dict:
         actions.extend(_opening_sets(plan, shape, patches))
     for index, partition in enumerate(plan.room.partitions):
         actions.extend(_partition_sets(plan, index, partition))
+    if plan.room.periodic:
+        (x0, y0, z0), (x1, y1, z1) = plan.grid.origin, plan.grid.corner()
+        for name, x in zip(CYCLIC_PATCHES, (x0, x1), strict=True):
+            low = (x - TOLERANCE_M, y0 - TOLERANCE_M, z0 - TOLERANCE_M)
+            high = (x + TOLERANCE_M, y1 + TOLERANCE_M, z1 + TOLERANCE_M)
+            actions += [
+                {
+                    "name": name,
+                    "type": "faceSet",
+                    "action": "new",
+                    "source": "patchToFace",
+                    "patches": patches,
+                },
+                {
+                    "name": name,
+                    "type": "faceSet",
+                    "action": "subset",
+                    "source": "boxToFace",
+                    "box": f"{_inline(low)} {_inline(high)}",
+                },
+            ]
     return {"actions": actions}
 
 
@@ -1146,16 +1177,39 @@ def _create_patches(plan: CasePlan) -> dict:
         *plan.body_patches(),
         *plan.opening_patches(),
     ]
+    cyclic = []
+    if plan.room.periodic:
+        length = plan.grid.corner()[0] - plan.grid.origin[0]
+        for name, other, sign in (
+            (CYCLIC_PATCHES[0], CYCLIC_PATCHES[1], 1),
+            (CYCLIC_PATCHES[1], CYCLIC_PATCHES[0], -1),
+        ):
+            cyclic.append(
+                {
+                    "name": name,
+                    "patchInfo": {
+                        "type": "cyclic",
+                        "neighbourPatch": other,
+                        "transform": "translational",
+                        "separationVector": (round(sign * length, 9), 0, 0),
+                    },
+                    "constructFrom": "set",
+                    "set": name,
+                }
+            )
     return {
         "pointSync": False,
         "patches": [
-            {
-                "name": name,
-                "patchInfo": {"type": "patch"},
-                "constructFrom": "set",
-                "set": name,
-            }
-            for name in names
+            *[
+                {
+                    "name": name,
+                    "patchInfo": {"type": "patch"},
+                    "constructFrom": "set",
+                    "set": name,
+                }
+                for name in names
+            ],
+            *cyclic,
         ],
     }
 
@@ -1163,8 +1217,8 @@ def _create_patches(plan: CasePlan) -> dict:
 def _transport(plan: CasePlan) -> dict:
     return {
         "transportModel": "Newtonian",
-        "nu": AIR_KINEMATIC_VISCOSITY_M2_S,
-        "beta": AIR_EXPANSION_1_K,
+        "nu": float(f"{plan.loads.air.nu_m2_s:.6g}"),
+        "beta": float(f"{plan.loads.air.beta_1_k:.6g}"),
         "TRef": round(plan.zone.room_c + KELVIN, 3),
         "Pr": AIR_PRANDTL,
         "Prt": TURBULENT_PRANDTL,
@@ -1199,7 +1253,7 @@ def _sources(plan: CasePlan) -> dict:
             "rho": "rhok",
         },
     }
-    rho_cp = AIR_DENSITY_KG_M3 * AIR_CP_J_KG_K
+    rho_cp = plan.loads.air.rho_cp
     for zone in plan.selection.envelope:
         # Q = U A (T_out - T): explicit U A T_out, implicit -U A, over rho cp.
         explicit = zone.ua_w_k * (zone.outdoor_c + KELVIN) / rho_cp
@@ -1217,7 +1271,7 @@ def _sources(plan: CasePlan) -> dict:
             },
         }
     for zone in [*plan.selection.heat, *plan.selection.surfaces]:
-        kelvin_m3_s = zone.watts / (AIR_DENSITY_KG_M3 * AIR_CP_J_KG_K)
+        kelvin_m3_s = zone.watts / plan.loads.air.rho_cp
         ramp = f"table ((0 0) ({HEAT_RAMP_ITERATIONS} {kelvin_m3_s:.8g}))"
         sources[zone.name] = {
             "type": "scalarSemiImplicitSource",

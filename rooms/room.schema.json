@@ -2379,6 +2379,12 @@
           "default": null,
           "description": "The air-handling unit (systems) it belongs to",
           "title": "System"
+        },
+        "gasper": {
+          "default": false,
+          "description": "A personal air outlet over a seat: on only when the scenario says `gaspers_on`",
+          "title": "Gasper",
+          "type": "boolean"
         }
       },
       "required": [
@@ -6123,6 +6129,65 @@
         }
       ]
     },
+    "kind": {
+      "default": "room",
+      "description": "A cabin is a cross-section (`section`, in y-z) along x",
+      "enum": [
+        "room",
+        "cabin"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "section": {
+      "anyOf": [
+        {
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                  }
+                ]
+              },
+              {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                  }
+                ]
+              }
+            ],
+            "type": "array"
+          },
+          "minItems": 3,
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Cabin cross-section, (y, z) points: the lining, crown and floor; cells outside it are solid",
+      "title": "Section"
+    },
+    "periodic": {
+      "default": false,
+      "description": "The ends along x repeat (cyclic): a section of identical seat rows from a longer cabin",
+      "title": "Periodic",
+      "type": "boolean"
+    },
     "partitions": {
       "anyOf": [
         {
@@ -7727,6 +7792,35 @@
           "description": "Solve the supply temperature for this occupied mean (holding the flow); the CFD reports what it actually got",
           "title": "Target Room C"
         },
+        "gaspers_on": {
+          "default": false,
+          "description": "Cabins: the personal air outlets are open",
+          "title": "Gaspers On",
+          "type": "boolean"
+        },
+        "cabin_pressure_kpa": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "maximum": 110,
+                  "minimum": 50,
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Aircraft cabin pressure: air density, viscosity and expansion follow it (75 kPa at 2,440 m); empty for a building at sea level",
+          "title": "Cabin Pressure Kpa"
+        },
         "door_states": {
           "additionalProperties": {
             "enum": [
@@ -8005,6 +8099,35 @@
             "default": null,
             "description": "Solve the supply temperature for this occupied mean (holding the flow); the CFD reports what it actually got",
             "title": "Target Room C"
+          },
+          "gaspers_on": {
+            "default": false,
+            "description": "Cabins: the personal air outlets are open",
+            "title": "Gaspers On",
+            "type": "boolean"
+          },
+          "cabin_pressure_kpa": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "maximum": 110,
+                    "minimum": 50,
+                    "type": "number"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Aircraft cabin pressure: air density, viscosity and expansion follow it (75 kPa at 2,440 m); empty for a building at sea level",
+            "title": "Cabin Pressure Kpa"
           },
           "door_states": {
             "additionalProperties": {

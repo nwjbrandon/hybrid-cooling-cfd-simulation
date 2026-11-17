@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from simulation.constants import AIR_CP_J_KG_K, AIR_DENSITY_KG_M3, TARGET_ROOM_C
+from simulation.constants import TARGET_ROOM_C
 from simulation.loads import Loads
 from simulation.openings import buoyancy_exchange_m3_s
 
@@ -38,7 +38,8 @@ def zone_energy_balance(loads: Loads) -> ZoneEstimate:
         ValueError: There is no supply air and no envelope to lose heat through.
     """
     flow = loads.supply_flow_m3_s()
-    removal = AIR_DENSITY_KG_M3 * AIR_CP_J_KG_K * flow
+    rho_cp = loads.air.rho_cp
+    removal = rho_cp * flow
     supply_c = (
         sum(s.flow_m3_s * s.temperature_c for s in loads.supplies) / flow
         if flow > 0
@@ -59,8 +60,8 @@ def zone_energy_balance(loads: Loads) -> ZoneEstimate:
     for _ in range(INFILTRATION_ITERATIONS if loads.openings else 0):
         flows = _exchanges(loads, room_c)
         exchange = sum(q for q, _ in flows)
-        infiltration = AIR_DENSITY_KG_M3 * AIR_CP_J_KG_K * exchange
-        brought = AIR_DENSITY_KG_M3 * AIR_CP_J_KG_K * sum(q * t for q, t in flows)
+        infiltration = rho_cp * exchange
+        brought = rho_cp * sum(q * t for q, t in flows)
         updated = (
             removal * supply_c
             + conductance * loads.outdoor_c
@@ -103,5 +104,6 @@ def _exchanges(loads: Loads, room_c: float) -> list[tuple[float, float]]:
 
 def _door_gain_w(loads: Loads, room_c: float) -> float:
     """Return the heat the doors' exchange brings in at a room temperature."""
-    rho_cp = AIR_DENSITY_KG_M3 * AIR_CP_J_KG_K
-    return rho_cp * sum(q * (t - room_c) for q, t in _exchanges(loads, room_c))
+    return loads.air.rho_cp * sum(
+        q * (t - room_c) for q, t in _exchanges(loads, room_c)
+    )

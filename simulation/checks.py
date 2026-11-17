@@ -37,7 +37,7 @@ RANK = {"green": 0, "amber": 1, "red": 2}
 class Check:
     """One traffic light: what it is about, its colour and why."""
 
-    kind: Literal["zone", "diffuser", "fan", "opening", "run"]
+    kind: Literal["zone", "diffuser", "fan", "opening", "cabin", "run"]
     name: str
     status: Status
     reason: str
@@ -56,7 +56,61 @@ def run_checks(summary: dict) -> list[Check]:
     checks += [_fan(f, fans_controlled) for f in devices.get("fans", [])]
     spare = (summary.get("estimate") or {}).get("spare_w")
     checks += [_opening(o, spare) for o in summary.get("openings", [])]
+    if summary.get("cabin", {}).get("seats"):
+        checks += _cabin(summary["cabin"]["seats"])
     checks.append(_run(summary))
+    return checks
+
+
+CABIN_TARGET_C = (18.3, 23.9)
+CABIN_MAX_C = 26.7
+CABIN_VERTICAL_K = 2.8
+CABIN_SPEED_M_S = 0.36
+"""ASHRAE 161-2023's cabin limits, as quoted by [NASEM26] (part 14): the target
+operative range, the in-flight maximum, head to ankle within a seat, and the
+seated air speed."""
+
+
+def _cabin(seats: list[dict]) -> list[Check]:
+    """Return the cabin checks over every seat."""
+    operative = [s["operative_c"] for s in seats]
+    low, high = min(operative), max(operative)
+    if CABIN_TARGET_C[0] <= low and high <= CABIN_TARGET_C[1]:
+        status: Status = "green"
+    elif high <= CABIN_MAX_C:
+        status = "amber"
+    else:
+        status = "red"
+    range_text = f"seats {low:.1f} to {high:.1f} °C operative"
+    checks = [
+        Check(
+            "cabin",
+            "Cabin temperature",
+            status,
+            f"{range_text}; target {CABIN_TARGET_C[0]:g}-{CABIN_TARGET_C[1]:g} °C, "
+            f"at most {CABIN_MAX_C:g} °C in flight (ASHRAE 161)",
+        )
+    ]
+    steep = [s for s in seats if s["head_ankle_k"] > CABIN_VERTICAL_K]
+    worst = max(s["head_ankle_k"] for s in seats)
+    checks.append(
+        Check(
+            "cabin",
+            "Head to ankle",
+            "red" if steep else "green",
+            f"{len(steep)} of {len(seats)} seats over {CABIN_VERTICAL_K:g} K "
+            f"(largest {worst:.1f} K)",
+        )
+    )
+    fast = [s for s in seats if s["speed_max_m_s"] > CABIN_SPEED_M_S]
+    checks.append(
+        Check(
+            "cabin",
+            "Air speed at the head",
+            "amber" if fast else "green",
+            f"{len(fast)} of {len(seats)} seats over {CABIN_SPEED_M_S:g} m/s seated",
+        )
+    )
     return checks
 
 

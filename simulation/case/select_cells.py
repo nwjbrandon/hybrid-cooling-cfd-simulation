@@ -86,6 +86,49 @@ class CellSelection:
         return sum(z.watts for z in self.heat) + sum(s.watts for s in self.surfaces)
 
 
+def crevices(fluid: NDArray[np.bool_], grid: MeshGrid) -> NDArray[np.bool_]:
+    """Return a cabin's air cells with solid both above and below them.
+
+    Where the staircased lining leaves a cell one layer high, air can't move
+    vertically, the vertical velocity solves to exactly zero, and OpenFOAM's
+    buoyancyTurbSource divides by it (a floating-point exception, PR 17). Such
+    cells are made solid, again until none are left.
+    """
+    nx, ny, nz = grid.counts
+    dense = fluid.reshape(nz, ny, nx).copy()
+    removed = np.zeros_like(dense)
+    while True:
+        above = np.zeros_like(dense)
+        below = np.zeros_like(dense)
+        above[:-1] = dense[1:]
+        below[1:] = dense[:-1]
+        shut = dense & ~above & ~below
+        if not shut.any():
+            return removed.ravel()
+        dense &= ~shut
+        removed |= shut
+
+
+def main_air(fluid: NDArray[np.bool_], grid: MeshGrid) -> NDArray[np.bool_]:
+    """Return the air cells joined to the largest body of air, face to face.
+
+    A curved lining or a crowd of obstacles can leave pockets of air cells shut
+    in by solid on every side: no air reaches them, their velocity solves to
+    exactly zero, and the buoyancy source divides by it (a floating-point
+    exception on iteration 1 in a cabin section, PR 17). They are made solid.
+    """
+    from scipy import ndimage
+
+    nx, ny, nz = grid.counts
+    dense = fluid.reshape(nz, ny, nx)
+    labels, count = ndimage.label(dense)
+    if count <= 1:
+        return fluid
+    sizes = np.bincount(labels.ravel())
+    sizes[0] = 0
+    return (labels == int(np.argmax(sizes))).ravel()
+
+
 def select_cells(room: Room, loads: Loads, grid: MeshGrid) -> CellSelection:
     """Return the air cells and a zone per heat source, fan and external wall.
 
@@ -94,6 +137,10 @@ def select_cells(room: Room, loads: Loads, grid: MeshGrid) -> CellSelection:
     """
     centres = grid.centres()
     inside = inside_polygon(centres, room.footprint)
+    if room.section is not None:
+        # A cabin: the cross-section in y-z, the same along the fuselage (part 14).
+        across = np.column_stack([centres[:, 1], centres[:, 2], centres[:, 0]])
+        inside &= inside_polygon(across, room.section)
     outside = np.zeros(len(centres), dtype=bool)
     for shape in opening_geometry(room):
         if shape.buffer_low and shape.buffer_high:
@@ -110,6 +157,9 @@ def select_cells(room: Room, loads: Loads, grid: MeshGrid) -> CellSelection:
     fluid &= ~crowd.solids
     if not fluid.any():
         raise ValueError("The room has no air cells: check the footprint")
+    if room.section is not None:
+        fluid &= ~crevices(fluid, grid)
+    fluid &= main_air(fluid, grid)
 
     # Each source's convective share heats the air around it; its radiant share
     # goes to the room's surfaces (`surfaces`), and walls respond to the air

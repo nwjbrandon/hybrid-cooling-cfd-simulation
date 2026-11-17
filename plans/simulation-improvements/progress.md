@@ -5,7 +5,7 @@ Plan written 2026-11-17. Building on branch `simulation-improvements` (one commi
 
 ## Where we stopped (2026-11-18)
 
-PRs 1 to 16 are committed. Next: PR 17 (aircraft cabin sections; A1-A4). Still open from earlier PRs:
+PRs 1 to 17 are committed. Next: PR 18 (aircraft at the gate: pull-down, PCA sizing, gate snapshots, aircraft-bridge-holdroom; A5). Still open from earlier PRs:
 
 1. The gate-holdroom `boarding` run was stopped at iteration ~2,900 (run folder
    `20261117-060534-f6b61d`, unfinished): re-run it (`simulate gate-holdroom --scenario
@@ -266,6 +266,25 @@ Record here any change to the plan made while building (what, why, which part wa
   hall's floor tiles were flagged for putting cold air low, which is their job.
 - 2026-11-17, PR 10: the office floor's 120 duct segments are written by
   `scripts/office_floor_room.py`, not by hand.
+- 2026-11-18, PR 17: **correction to the PR 10 entry**: OpenFOAM's `buoyancyTurbSource` (ε)
+  computes tanh(|u/v|), horizontal speed over the vertical component, and guards only u (its
+  source, master branch). A cabin section crashed on iteration 1 because 11 cells one layer
+  high in the staircased lining had a vertical velocity of exactly zero. Such cells are now
+  solid in cabins, and stray pockets of air are dropped in every room. (Giving the still-air
+  start a vertical component too was tried and dropped: it shifted the smoke test's oscillating
+  plume enough to fail its 0.1 % mass check, and the cabin doesn't need it.)
+- 2026-11-18, PR 17: a cabin is a `kind: cabin` room whose `section` (y-z) cuts the cells, on
+  today's grid along x, rather than a new axis in the mesher (part 14); `periodic` makes the
+  x ends a cyclic pair. Air properties follow `cabin_pressure_kpa` (taken at 22 °C) in the
+  case, the estimate and the energy checks; ducts, fans and the terminal network stay at sea
+  level.
+- 2026-11-18, PR 17: **A1-A4 aren't built.** The MD-82, Purdue, DLR and Tianjin papers print
+  their measured profiles only in figures, without the points' coordinates, and the MD-82's
+  cross-section only as a laser scan (no coordinates). Numbers they do state in text are
+  recorded in how-it-works for when the figures are digitised.
+- 2026-11-18, PR 17: supply is given as m³/h on the slots, not kg/min per passenger; the air
+  properties show what a volume flow carries at altitude. Gaspers keep their own flow on top
+  of the scenario's supply. In-flight PMV is labelled "sea-level PMV".
 - 2026-11-18, PR 16: **O3 doors switch the mesh, not a porous zone.** Part 05 says a cellZone
   switched blocked/open by porosity. Tried in turn: a momentum sink following a time table
   (drove the door cells to the 30 m/s limit with either sign), a velocity constraint and a
@@ -650,7 +669,14 @@ All 14 decided on 2026-11-17: follow the recommendations.
   - Checked: unit tests (segments, row history, sensors, synthetic calibration, surrogate on
     synthetic fields, preview), lint; OpenFOAM: door cycles on the test box, calibration of the
     meeting room against a CFD stand-in, nine-run surrogate sweep scored by leave-one-out
-- [ ] PR 17: aircraft cabin sections; A1–A4
+- [x] PR 17: aircraft cabin sections (C86-C93; A1-A4 wait for digitised figures)
+  - `kind: cabin`, `section`, `periodic` (cyclic ends), `simulation/air_properties.py` and
+    `cabin_pressure_kpa` through loads, case and energy checks; gaspers; per-seat results and
+    ASHRAE 161 checks; cabin templates and `rooms/cabin-narrow-body.yaml`; crevice and stray
+    pocket removal; devices face the lining's air side
+  - Checked: unit tests (air properties, cabin rules, section cells, crevices, cyclic patches,
+    thinner air, gaspers, cabin checks), lint; OpenFOAM: narrow-body section in cruise
+    (+1.0 %, two vortices), all OpenFOAM tests
 - [ ] PR 18: aircraft at the gate; pull-down and PCA; A5
 - [ ] PR 19: buses and train cars; doors at stops; B2–B6
 - [ ] PR 20: cars; solar ray cast; equivalent temperature; B1

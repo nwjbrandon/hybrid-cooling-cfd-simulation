@@ -23,7 +23,7 @@ from dataclasses import asdict, dataclass
 import numpy as np
 from numpy.typing import NDArray
 
-from simulation.constants import AIR_CP_J_KG_K, AIR_DENSITY_KG_M3
+from simulation.air_properties import SEA_LEVEL
 from simulation.loads import SupplyLoad
 
 KELVIN = 273.15
@@ -103,22 +103,25 @@ def exhaust_c(history: NDArray[np.float64], window: int = WINDOW_ITERATIONS) -> 
     return float(recent[:, 1].mean()) - KELVIN
 
 
-def heat_removed_w(exhaust: float, supplies: list[SupplyLoad]) -> float:
+def heat_removed_w(
+    exhaust: float, supplies: list[SupplyLoad], rho_cp: float = SEA_LEVEL.rho_cp
+) -> float:
     """Return the heat the supply air carries out as it warms to the exhaust."""
-    return sum(
-        AIR_DENSITY_KG_M3 * AIR_CP_J_KG_K * s.flow_m3_s * (exhaust - s.temperature_c)
-        for s in supplies
-    )
+    return sum(rho_cp * s.flow_m3_s * (exhaust - s.temperature_c) for s in supplies)
 
 
 def energy_error_pct(
-    exhaust: float, supplies: list[SupplyLoad], added_w: float, opening_w: float = 0.0
+    exhaust: float,
+    supplies: list[SupplyLoad],
+    added_w: float,
+    opening_w: float = 0.0,
+    rho_cp: float = SEA_LEVEL.rho_cp,
 ) -> float:
     """Return how far the heat removed is from the heat added, as a percentage.
 
     `opening_w` is the heat carried out through doors and open sides.
     """
-    removed = heat_removed_w(exhaust, supplies) + opening_w
+    removed = heat_removed_w(exhaust, supplies, rho_cp) + opening_w
     return 100 * (removed - added_w) / added_w if added_w else 0.0
 
 
@@ -146,6 +149,7 @@ def assess(
     added_w: float,
     energy_window: int = WINDOW_ITERATIONS,
     opening_w: float = 0.0,
+    rho_cp: float = SEA_LEVEL.rho_cp,
 ) -> Convergence:
     """Return the run's convergence and whether to stop, average or carry on.
 
@@ -156,7 +160,7 @@ def assess(
         return Convergence(0, None, None, False, 0.0, 0.0, False, "continue")
     iteration = int(history[-1, 0])
     energy = energy_error_pct(
-        exhaust_c(history, energy_window), supplies, added_w, opening_w
+        exhaust_c(history, energy_window), supplies, added_w, opening_w, rho_cp
     )
     mass = mass_error_pct(supply_flow, return_flow)
     swing_k, swing_pct, steady = _monitor_swing(history, monitors, WINDOW_ITERATIONS)
@@ -263,7 +267,11 @@ def heat_added_w(
 
 
 def opening_flows(
-    case_dir, openings: list, exhaust: float, window: int = WINDOW_ITERATIONS
+    case_dir,
+    openings: list,
+    exhaust: float,
+    window: int = WINDOW_ITERATIONS,
+    rho_cp: float = SEA_LEVEL.rho_cp,
 ) -> list[dict]:
     """Return each opening's flows and the heat it carries out, averaged recently.
 
@@ -294,11 +302,7 @@ def opening_flows(
         if all(len(r) for r in door.values()):
             for op, r in door.items():
                 mean[f"door_{op}"] = float(r[r[:, 0] > r[-1, 0] - window, 1].mean())
-        heat = (
-            AIR_DENSITY_KG_M3
-            * AIR_CP_J_KG_K
-            * (mean["weightedSum"] - (exhaust + KELVIN) * mean["sum"])
-        )
+        heat = rho_cp * (mean["weightedSum"] - (exhaust + KELVIN) * mean["sum"])
         flows.append(
             {
                 "name": shape.opening.name,

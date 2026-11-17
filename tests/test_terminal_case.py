@@ -60,10 +60,10 @@ def test_demo_terminal_merges(tmp_path):
     terminal = load_terminal(DEMO)
     room = terminal_room(terminal)
     assert room.height_m == 25  # the atrium
-    assert len(room.regions) == 12
-    assert len(room.partitions) == 14
+    assert len(room.regions) == 14
+    assert len(room.partitions) == 16
     gaps = sum(len(p.gaps) for p in room.partitions)
-    assert gaps == 11  # every paired connection
+    assert gaps == 13  # every paired connection
     assert {o.name for o in room.openings} == {
         "departure-hall: Entrance 1",
         "departure-hall: Entrance 2",

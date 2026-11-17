@@ -1,0 +1,29 @@
+# yaml-language-server: $schema=../../room.schema.json
+# Invented for the demo terminal (part 14, C96): a 20 m glazed jet bridge from gate 1 to the
+# aircraft, with the boarding queue in it and a small air-conditioning unit. Typical values,
+# not measured.
+id: demo-bridge
+name: Jet bridge
+description: >-
+  A 1.8 × 20 × 2.5 m glazed jet bridge from the gate's aerobridge door to the aircraft's
+  boarding door, with the boarding queue. Invented for the demo terminal.
+footprint: [[0, 0], [1.8, 0], [1.8, 20], [0, 20]]
+height_m: 2.5
+supplies:
+  - pattern: {line: 4, spacing: 5, origin: [0.9, 2.5, 2.5], direction: [0, 1, 0]}
+    item: {name: Bridge diffuser, size: [0.4, 0.4, 0], flow_m3_h: 300, temperature_c: 16}
+returns:
+  - {name: Bridge return, centre: [0.9, 10, 2.5], size: [0.4, 0.4, 0]}
+people:
+  - {name: Boarding queue, centre: [0.9, 10, 0.85], size: [1.4, 18, 1.7], count: 25}
+heat_sources:
+  - {name: Lights, kind: lights, subtype: led, centre: [0.9, 10, 2.4], size: [1.6, 19, 0.1], watts: 400}
+external_walls:
+  - {edge: 1, window_fraction: 0.6, window_u_value: 2.8, solar_w: 1500}
+  - {edge: 3, window_fraction: 0.6, window_u_value: 2.8, solar_w: 1500}
+openings:
+  - {name: Gate, kind: door_sliding, centre: [0.9, 0, 1.2], size: [1.8, 0, 2.4], connects_to: gate-1, outside_c: 24}
+  - {name: Aircraft, kind: door_hinged, centre: [0.9, 20, 0.95], size: [0.9, 0, 1.9], connects_to: aircraft, outside_c: 24}
+outdoor_c: 33
+met: 1.4
+clo: 0.6

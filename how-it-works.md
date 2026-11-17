@@ -314,6 +314,35 @@ under 0.1 m/s when empty; occupied with 75 W manikins, 4 to 5 K head to ankle; R
 each manikin's heat into convection. Purdue: 4 rows, 0.23 m³/s at 19.3 °C, 83 W heated boxes.
 Those are the checks to run once the figures are digitised.
 
+### Aircraft at the gate
+
+**Pull-down** (`simulation/cabin_pulldown.py`): one cabin row as lumped nodes after Zaparoli
+and de Andrade [Zaparoli03] (cabin air, seat, upper and lower fuselage wall, floor, under-floor
+air, the wall joints), with their masses, heat capacities, U-values and areas. Two inputs the
+paper doesn't print are assumed: the crown's solar absorptivity (1.0) and the flow, its stated
+minimum of 0.012 kg/s a passenger. With them the paper's cool-down (50 °C soak, crown 60 °C,
+40 °C outside, 1,200 W/m² sun, 15 °C supply) brings the cabin air below 25 °C at 1,690 s and
+24.6 °C at 2,000 s; the paper reports it below 25 °C after 2,000 s, with the floor still
+cooling at 4,000 s, as here (A5). `pca_needed` finds the warmest supply that reaches a target
+in time: 17.5 °C reaches 26.7 °C in 30 minutes for that empty row.
+
+**Gate snapshots** (C95): at chosen minutes the model's heat from the hot lining and floor
+(scaled per seat) becomes the cabin's lining and floor heat sources, and the CFD runs steady
+with the PCA's supply, so the Boussinesq solver never sees the 27 K swing at once. On the
+narrow-body section the CFD's exhaust came within 0.25 K of the model's cabin air:
+
+| Minute | Model's cabin air | CFD exhaust | CFD occupied zone | Energy balance |
+| --- | --- | --- | --- | --- |
+| 5 | 28.2 °C | 28.4 °C | 27.1 °C | +0.2 % |
+| 30 | 24.8 °C | 25.0 °C | 24.1 °C | +0.1 % |
+
+The occupied zone runs cooler than the mix: the heat comes off the crown.
+
+**The aircraft in the terminal** (C96): in the demo terminal gate 1 is boarding a narrow-body
+through a 20 m jet bridge, each a space joined at its doors. With PCA at 15 °C and 150
+passengers aboard the cabin sits at 31 °C, short of capacity by 9 kW; with the PCA unit not
+cooling (`pca-warm`) it reaches 39 °C and the bridge warms by 1.7 K.
+
 ## The instant estimate
 
 ### Heat balance

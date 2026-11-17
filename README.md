@@ -186,6 +186,20 @@ with the dataset and date. Once a room has a surrogate, the instant estimate als
 occupied temperature, with its error on runs it hadn't seen; outside the range of its runs it
 says to run CFD instead.
 
+## An aircraft at the gate
+
+```bash
+# A heat-soaked cabin cooled by PCA: the cabin against time, the PCA supply needed,
+# and the surfaces' heat at chosen minutes
+uv run python -m simulation.cabin_pulldown --outside-c 40 --soak-c 50 --supply-c 15
+# The same minutes as steady CFD of the narrow-body cabin section
+docker compose exec simulation /openfoam/run /app/.venv/bin/python -m \
+  simulation.cabin_pulldown --snapshots 5,30 --cfd cabin-narrow-body --cores 4
+```
+
+`rooms/cabin-narrow-body.yaml` is a four-row cabin section (`cruise` sets 75 kPa cabin air);
+the demo terminal has an aircraft boarding at gate 1 through its jet bridge.
+
 ## A whole terminal
 
 A terminal file (`rooms/terminals/demo-terminal.yaml`) places room files side by side and pairs

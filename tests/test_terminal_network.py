@@ -260,7 +260,7 @@ def test_fifty_spaces_solve_in_under_a_second(tmp_path):
 def test_demo_terminal_solves_and_flags_spaces():
     result = solve_network(load_terminal(Path("rooms/terminals/demo-terminal.yaml")))
     assert result.converged
-    assert len(result.spaces) == 12
+    assert len(result.spaces) == 14
     hall = result.space("departure-hall")
     assert hall.roof_c is not None
     assert hall.roof_c > hall.room_c
@@ -298,3 +298,17 @@ def test_fans_raise_the_envelope_conductance():
     room = find_room("gate-holdroom")
     assert _surface_factor(room, fans=False) == 1.0
     assert 1.0 < _surface_factor(room, fans=True) < 1.2
+
+
+def test_aircraft_bridge_and_holdroom_join_up():
+    """Part 14, C96: the aircraft at gate 1 through its jet bridge."""
+    path = Path("rooms/terminals/demo-terminal.yaml")
+    cooled = solve_network(load_terminal(path))
+    warm = solve_network(load_terminal(path, "pca-warm"))
+    assert warm.space("aircraft").room_c > cooled.space("aircraft").room_c + 5
+    assert warm.space("bridge").room_c > cooled.space("bridge").room_c
+    names = {link.name: link for link in cooled.links}
+    for name in ("gate-1.Aerobridge door", "bridge.Aircraft"):
+        link = names[name]
+        assert link.a_to_b_m3_s > 0
+        assert link.b_to_a_m3_s > 0

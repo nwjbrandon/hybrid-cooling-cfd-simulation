@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=../../room.schema.json
+# Gate 1 in the demo terminal while boarding (part 14, C96): the gate with its aerobridge door
+# open onto the jet bridge.
+extends: gate.yaml
+id: demo-gate-boarding
+name: Gate holdroom, boarding
+openings:
+  - {name: Aerobridge door, kind: door_sliding, centre: [18.5, 15, 1.2], size: [1.8, 0, 2.4], state: open, connects_to: bridge, outside_c: 24}
+  - {name: Pier door, kind: open_side, centre: [8, 0, 1.5], size: [4, 0, 3], connects_to: pier, outside_c: 24}

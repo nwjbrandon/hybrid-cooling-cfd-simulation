@@ -19,13 +19,14 @@ DEMO = Path("rooms/terminals/demo-terminal.yaml")
 
 def test_demo_terminal_loads_with_systems_and_scenarios():
     terminal = load_terminal(DEMO)
-    assert len(terminal.rooms) == 12
+    assert len(terminal.rooms) == 14
     # The airside unit sets the gates' and pier's supply; unpaired outdoor
     # openings that are open (the concourse's east end) join as they are.
     assert terminal.scenarios["gate-1"].supply_c == 15
     names = {link.name for link in terminal.links}
     assert "concourse.East end" in names
-    assert "gate-1.Aerobridge door" not in names  # closed in its room file
+    assert "gate-2.Aerobridge door" not in names  # closed in its room file
+    assert "gate-1.Aerobridge door" in names  # gate 1 is boarding
     night = load_terminal(DEMO, "quiet-night")
     assert night.outdoor_c == 27
     assert night.scenarios["pier"].people == pytest.approx(
@@ -166,7 +167,7 @@ def test_network_command_prints_every_space(capsys):
     assert main(["network", str(DEMO), "--scenario", "quiet-night", "--json"]) == 0
     data = json.loads(capsys.readouterr().out)
     assert data["outdoor_c"] == 27
-    assert len(data["spaces"]) == 12
+    assert len(data["spaces"]) == 14
 
 
 def test_run_request_keeps_the_terminal_tag(tmp_path):

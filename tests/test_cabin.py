@@ -44,7 +44,7 @@ def test_cabin_rules():
     with pytest.raises(ValueError, match="needs its cross-section"):
         Room.model_validate({**data, "section": None})
     with pytest.raises(ValueError, match="within the room's height"):
-        Room.model_validate({**data, "height_m": 2.0})
+        Room.model_validate({**data, "height_m": 2.1})
     door = {"name": "End", "centre": [0, 1.8, 1], "size": [0, 0.8, 1.9]}
     with pytest.raises(ValueError, match="on a periodic end"):
         Room.model_validate({**data, "openings": [door]})

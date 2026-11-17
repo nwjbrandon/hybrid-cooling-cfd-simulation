@@ -313,7 +313,7 @@ def test_terminal_routes(client):
     listed = client.get("/api/terminals").json()
     assert [t["id"] for t in listed] == ["demo-terminal"]
     layout = client.get("/api/terminals/demo-terminal").json()
-    assert len(layout["spaces"]) == 12
+    assert len(layout["spaces"]) == 14
     assert layout["network"]["converged"]
     hall = next(s for s in layout["spaces"] if s["id"] == "departure-hall")
     assert hall["occupied_top_m"] == 5
@@ -362,7 +362,7 @@ def test_whole_terminal_routes(client):
     assert whole["grid_cells"] > whole["cells"] > 10_000_000
     assert whole["nodes"] >= 1
     assert "hpc7g.16xlarge" in whole["describe"]
-    assert whole["partitions"] == 14
+    assert whole["partitions"] == 16
     text = client.get("/api/terminals/demo-terminal/whole.yaml")
     assert text.status_code == 200
     assert "id: demo-terminal-whole" in text.text

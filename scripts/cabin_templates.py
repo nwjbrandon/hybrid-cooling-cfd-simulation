@@ -172,6 +172,25 @@ def cabin_text(
                 people.append(f"  - {person}")
     lines += ["people:  # one seated passenger in every seat", *people]
     lines += [
+        "heat_sources:  # a hot lining and floor at the gate (0 W: set by a snapshot)",
+        "  - "
+        + inline(
+            name="Crown lining",
+            kind="equipment",
+            centre=[length / 2, width / 2, 2.05],
+            size=[length, round(width - 2 * bin_depth - 0.2, 3), 0.1],
+            watts=0,
+        ),
+        "  - "
+        + inline(
+            name="Floor",
+            kind="equipment",
+            centre=[length / 2, width / 2, 0.05],
+            size=[length, round(width - 0.8, 3), 0.1],
+            watts=0,
+        ),
+    ]
+    lines += [
         "outdoor_c: 30",
         "rh_pct: 40",
         "met: 1.0",

@@ -1,0 +1,28 @@
+# yaml-language-server: $schema=../../room.schema.json
+# Invented for the demo terminal (part 14, C96): a narrow-body at gate 1 while boarding, as one
+# well-mixed space in the network (its cabin CFD is rooms/cabin-narrow-body.yaml). PCA through
+# the bridge at the pull-down model's 0.012 kg/s a passenger, 15 °C; the hot fuselage's heat
+# into the cabin is the pull-down's surface heat after 30 minutes at 40 °C outside (118 W a
+# seat, simulation/cabin_pulldown.py). Typical values, not measured.
+id: demo-aircraft
+name: Aircraft at the gate
+description: >-
+  A 150-seat narrow-body cabin (30 × 3.6 m) at gate 1, cooled by pre-conditioned air from the
+  ground, its boarding door open to the jet bridge. Invented for the demo terminal.
+footprint: [[0, 0], [30, 0], [30, 3.6], [0, 3.6]]
+height_m: 2.2
+supplies:
+  - pattern: {line: 10, spacing: 3, origin: [1.5, 1.8, 2.2], direction: [1, 0, 0]}
+    item: {name: PCA outlet, size: [0.6, 0.3, 0], flow_m3_h: 540, temperature_c: 15}
+returns:
+  - {name: Return left, centre: [15, 0.3, 2.2], size: [28, 0.2, 0]}
+people:
+  - {name: Passengers, centre: [15, 1.8, 0.65], size: [28, 3.2, 1.3], count: 150, posture: seated}
+heat_sources:
+  - {name: Cabin lights, kind: lights, subtype: led, centre: [15, 1.8, 2.1], size: [28, 2, 0.1], watts: 1200}
+  - {name: Hot fuselage, kind: equipment, subtype: no_fan, centre: [15, 1.8, 2.05], size: [28, 3, 0.1], watts: 17700}
+openings:
+  - {name: Boarding door, kind: door_hinged, centre: [18.5, 0, 0.95], size: [0.9, 0, 1.9], connects_to: bridge, outside_c: 24}
+outdoor_c: 40
+met: 1.0
+clo: 0.6

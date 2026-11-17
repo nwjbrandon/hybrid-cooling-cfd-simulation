@@ -5,7 +5,7 @@ Plan written 2026-11-17. Building on branch `simulation-improvements` (one commi
 
 ## Where we stopped (2026-11-18)
 
-PRs 1 to 17 are committed. Next: PR 18 (aircraft at the gate: pull-down, PCA sizing, gate snapshots, aircraft-bridge-holdroom; A5). Still open from earlier PRs:
+PRs 1 to 18 are committed. Next: PR 19 (bus and train cars: sections, doors at stops, routes; B2-B6). Still open from earlier PRs:
 
 1. The gate-holdroom `boarding` run was stopped at iteration ~2,900 (run folder
    `20261117-060534-f6b61d`, unfinished): re-run it (`simulate gate-holdroom --scenario
@@ -266,6 +266,17 @@ Record here any change to the plan made while building (what, why, which part wa
   hall's floor tiles were flagged for putting cold air low, which is their job.
 - 2026-11-17, PR 10: the office floor's 120 duct segments are written by
   `scripts/office_floor_room.py`, not by hand.
+- 2026-11-18, PR 18: the pull-down model takes two inputs Zaparoli and de Andrade don't print:
+  the crown's solar absorptivity (1.0) and the flow (their stated minimum, 0.012 kg/s a
+  passenger). With them it reproduces the paper's statements (below 25 °C after 2,000 s;
+  floor still cooling at 4,000 s); the paper gives no curve values to compare more closely.
+- 2026-11-18, PR 18: gate snapshots pass the pull-down's surface heat to the cabin CFD as
+  heat sources on the lining and floor (split equally), not as wall temperatures: the room
+  model has no wall temperature. The perfect-gas transient (`buoyantPimpleFoam`) option isn't
+  built. The PCA unit is a terminal system and room supply, not a library item: no vendor
+  figures were used.
+- 2026-11-18, PR 18: gate 1 of the demo terminal is now boarding (its own variant, aerobridge
+  door open) with a jet bridge and an aircraft as spaces; the other gates keep the door shut.
 - 2026-11-18, PR 17: **correction to the PR 10 entry**: OpenFOAM's `buoyancyTurbSource` (ε)
   computes tanh(|u/v|), horizontal speed over the vertical component, and guards only u (its
   source, master branch). A cabin section crashed on iteration 1 because 11 cells one layer
@@ -677,6 +688,12 @@ All 14 decided on 2026-11-17: follow the recommendations.
   - Checked: unit tests (air properties, cabin rules, section cells, crevices, cyclic patches,
     thinner air, gaspers, cabin checks), lint; OpenFOAM: narrow-body section in cruise
     (+1.0 %, two vortices), all OpenFOAM tests
-- [ ] PR 18: aircraft at the gate; pull-down and PCA; A5
+- [x] PR 18: aircraft at the gate: pull-down, PCA sizing, gate snapshots, aircraft in the terminal (C94-C96; A5)
+  - `simulation/cabin_pulldown.py` (lumped model, `pca_needed`, snapshots, `--cfd`); lining
+    and floor heat sources in the cabin templates; jet bridge, aircraft and boarding gate in
+    the demo terminal with a `pca` system and `pca-warm` scenario
+  - Checked: unit tests (the paper's cool-down, energy conserved, PCA sizing, snapshot
+    scenarios, aircraft-bridge-gate network), lint; OpenFOAM: snapshots at 5 and 30 minutes
+    (exhaust within 0.25 K of the model)
 - [ ] PR 19: buses and train cars; doors at stops; B2–B6
 - [ ] PR 20: cars; solar ray cast; equivalent temperature; B1

@@ -190,6 +190,12 @@ def write_system(plan: CasePlan, cores: int) -> None:
                 "RASModel": TURBULENCE_MODELS[plan.turbulence],
                 "turbulence": True,
                 "printCoeffs": True,
+                # Floors for k and epsilon. Under a stable layer of cold supply air
+                # the buoyancy term drives epsilon to zero faster than k, and
+                # nu_t = C_mu k^2 / epsilon runs away (the L-shaped lounge diverged
+                # at iteration 45). 1e-7 m²/s³ is below still room air's epsilon.
+                "kMin": 1e-8,
+                "epsilonMin": 1e-7,
             },
         },
     )

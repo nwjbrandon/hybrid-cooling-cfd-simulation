@@ -182,3 +182,10 @@ def test_wall_grille_at_the_ceiling_takes_no_ceiling_faces(tmp_path, box_room):
     assert high[0] < first_ceiling_face_x  # across the wall: under half a cell
     assert low[2] <= 2.3
     assert high[2] >= 2.5
+
+
+def test_turbulence_has_floors_for_k_and_epsilon(plan):
+    write_system(plan, cores=2)
+    text = (plan.case_dir / "constant/turbulenceProperties").read_text()
+    assert "epsilonMin 1e-07;" in text
+    assert "kMin 1e-08;" in text

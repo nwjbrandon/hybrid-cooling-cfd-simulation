@@ -24,5 +24,8 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["openfoam: needs OpenFOAM on PATH; run inside the container"]
-addopts = "-m 'not openfoam'"
+markers = [
+    "openfoam: needs OpenFOAM on PATH; run inside the container",
+    "validation: runs a validation case against measurements; slow, in the container",
+]
+addopts = "-m 'not openfoam and not validation'"

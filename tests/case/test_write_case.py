@@ -37,6 +37,7 @@ def test_system_files(plan):
     solution = (case / "system/fvSolution").read_text()
     assert "consistent on;" in solution
     assert "p_rgh 0.3;" in solution  # low during the heat ramp
+    assert "maxIter 50;" in solution
     assert "type buoyancyTurbSource;" in options
     assert "rho rhok;" in options
     assert "type yPlus;" in control
@@ -160,3 +161,24 @@ def test_supply_faces_carry_no_turbulent_heat_diffusion(plan):
     alphat = (plan.case_dir / "0/alphat").read_text()
     supply = alphat[alphat.index("supply_0") :]
     assert "type fixedValue;" in supply[: supply.index("}")]
+
+
+def test_wall_grille_at_the_ceiling_takes_no_ceiling_faces(tmp_path, box_room):
+    """Validation V2 found a wall slot also taking the ceiling row beside it."""
+    from simulation.case.write_case import _face_box
+    from simulation.room import Supply
+
+    slot = Supply(
+        name="Slot",
+        kind="grille",
+        centre=(0, 1.0, 2.4),
+        size=(0, 1.0, 0.2),
+        flow_m3_h=100,
+        temperature_c=15,
+    )
+    plan = plan_case(tmp_path / "case", box_room, box_room.default_scenario(), "coarse")
+    low, high = _face_box(slot, plan.grid)
+    first_ceiling_face_x = plan.grid.lines(0)[1] / 2
+    assert high[0] < first_ceiling_face_x  # across the wall: under half a cell
+    assert low[2] <= 2.3
+    assert high[2] >= 2.5

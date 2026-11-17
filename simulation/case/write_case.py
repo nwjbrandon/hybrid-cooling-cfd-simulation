@@ -665,6 +665,9 @@ def _solution(after_ramp: bool) -> dict:
                 "smoother": "symGaussSeidel",
                 "tolerance": 1e-9,
                 "relTol": 0.01,
+                # An isothermal room's T residual is already tiny and can't fall a
+                # hundredfold: without a cap, each iteration took 1,000 sweeps.
+                "maxIter": 50,
             },
         },
         "SIMPLE": {
@@ -901,13 +904,21 @@ def _ramp(value: float) -> str:
 
 
 def _face_box(item: Placed, grid: MeshGrid) -> tuple[tuple, tuple]:
+    """Return the box whose face centres make an item's patch.
+
+    Across the wall the box is grown by a quarter cell only: half a cell would
+    reach the first row of faces on a ceiling or floor beside it, which would
+    then blow (or draw) at right angles to the grille.
+    """
     low, high = (list(b) for b in item.bounds())
+    normal = int(np.argmin([hi - lo for lo, hi in zip(low, high, strict=True)]))
     for axis in range(3):
         spacing = grid.local_size(axis, (low[axis] + high[axis]) / 2)
         if high[axis] - low[axis] < spacing:
             middle = (low[axis] + high[axis]) / 2
-            low[axis] = middle - 0.51 * spacing
-            high[axis] = middle + 0.51 * spacing
+            grow = 0.25 if axis == normal else 0.51
+            low[axis] = middle - grow * spacing
+            high[axis] = middle + grow * spacing
     return tuple(low), tuple(high)
 
 

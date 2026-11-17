@@ -1,0 +1,15 @@
+# IEA Annex 20 2D test case [Nielsen90], run as the W/H = 1 model whose symmetry
+# plane was measured. Geometry and inlet from the specification:
+# H = 3 m, L = 9 m, slot h = 0.168 m under the ceiling, outlet t = 0.48 m at the
+# floor of the opposite wall; u0 = 0.455 m/s (Re = 5000, nu = 15.3e-6 m²/s).
+# Flow = u0 x h x W = 0.455 x 0.168 x 3 = 0.2293 m³/s = 825.5 m³/h. Isothermal.
+id: v2-annex20
+name: Validation V2, IEA Annex 20 2D
+footprint: [[0, 0], [9, 0], [9, 3], [0, 3]]
+height_m: 3
+supplies:
+  # The inlet is specified at the opening itself, so its free area is the whole face.
+  - {name: Slot, kind: grille, centre: [0, 1.5, 2.916], size: [0, 3, 0.168], flow_m3_h: 825.5, temperature_c: 20, effective_area_m2: 0.504}
+returns:
+  - {name: Outlet, centre: [9, 1.5, 0.24], size: [0, 3, 0.48]}
+rh_pct: 50

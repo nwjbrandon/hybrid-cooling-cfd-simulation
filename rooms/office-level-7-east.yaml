@@ -21,7 +21,7 @@ heat_sources:
       item: {name: PCs, kind: equipment, size: [2, 1.4, 0.2], watts: 360}
 fans:
   - pattern: {line: 3, spacing: 6, origin: [3, 5, 2.7]}
-    item: {name: Ceiling fan, diameter_m: 1.2, flow_m3_h: 6000, power_w: 30}
+    item: {name: Ceiling fan, kind: ceiling, diameter_m: 1.2, flow_m3_h: 6000, power_w: 30}  # thrust uncalibrated
 scenarios:
   no-fans: {fans_on: 0}
   reduced-supply: {supply_flow_m3_h: 2800}

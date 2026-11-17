@@ -382,8 +382,10 @@ def fan_zones(
         if body is not None:
             zones.extend(_jet_zone(index, fan, body, axis, grid, centres, fluid))
             continue
-        radius = max(fan.diameter_m / 2, 0.6 * local)
-        thickness = max(FAN_DISC_THICKNESS_M, 1.01 * local)
+        # At least 1.5 cells in radius and 2 cells deep: a small fan's thrust on one
+        # to four coarse cells diverges (part 04, stability).
+        radius = max(fan.diameter_m / 2, 1.5 * local)
+        thickness = max(FAN_DISC_THICKNESS_M, 2.01 * local)
         disc = (
             inside_disc(centres, fan.centre, fan.direction, radius, thickness) & fluid
         )

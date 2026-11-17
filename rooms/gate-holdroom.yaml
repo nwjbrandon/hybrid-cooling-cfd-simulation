@@ -47,21 +47,25 @@ returns:
     size: [0, 3, 1]
 fans:
   - name: HVLS fan 1
+    kind: hvls  # thrust uncalibrated (from flow and disc) until a measured speed is known
     centre: [7.5, 4.5, 4]
     diameter_m: 3
     flow_m3_h: 30000
     power_w: 750
   - name: HVLS fan 2
+    kind: hvls  # thrust uncalibrated (from flow and disc) until a measured speed is known
     centre: [22.5, 4.5, 4]
     diameter_m: 3
     flow_m3_h: 30000
     power_w: 750
   - name: HVLS fan 3
+    kind: hvls  # thrust uncalibrated (from flow and disc) until a measured speed is known
     centre: [7.5, 10.5, 4]
     diameter_m: 3
     flow_m3_h: 30000
     power_w: 750
   - name: HVLS fan 4
+    kind: hvls  # thrust uncalibrated (from flow and disc) until a measured speed is known
     centre: [22.5, 10.5, 4]
     diameter_m: 3
     flow_m3_h: 30000

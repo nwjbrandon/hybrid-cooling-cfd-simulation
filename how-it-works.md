@@ -360,6 +360,37 @@ where the medium mesh's smaller fan discs blow faster (3.4 m/s against 2.6 m/s a
 A sealed 2 × 2 × 2.5 m box with 500 W and 180 m³/h of 15 °C air must exhaust at
 `15 + 500 / (1.2 × 1006 × 0.05) = 23.3 °C`. That is the OpenFOAM test in `tests/case/`.
 
+### Benchmarks with measured data
+
+`python -m simulation.validation CASE --mesh MESH --turbulence MODEL` runs a benchmark room and
+compares its final 3D result with the measurements along each measured line (trilinear
+interpolation between cell centres). Results, with a plot per run, are in `validation/results/`.
+The `validation` pytest marker runs them; ordinary `pytest` skips them.
+
+**V2, IEA Annex 20 2D** [Nielsen90]: an isothermal wall jet from a 0.168 m slot under the ceiling
+of a 9 × 3 × 3 m room, laser-Doppler velocities on four lines (Aalborg University's data). Our
+working bar is 0.1 u0 RMS on every line, until the published RANS errors in [Zhang07] are read off
+its figures. Measured on 2026-11-17:
+
+| Mesh | Air cells | Model | x = H | x = 2H | jet, h/2 below ceiling | floor, h/2 above it | Worst |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Medium | 32,340 | RNG k-ε | 0.109 | 0.046 | 0.180 | 0.086 | 0.180 |
+| Medium | 32,340 | realizable k-ε | 0.105 | 0.070 | 0.163 | 0.114 | 0.163 |
+| Fine | 134,300 | RNG k-ε | 0.104 | 0.060 | 0.066 | 0.101 | 0.104 |
+| Fine | 134,300 | realizable k-ε | 0.131 | 0.062 | 0.074 | 0.125 | 0.131 |
+
+RMS errors in u/u0. On the fine mesh the jet's decay along the ceiling and the profile at 2H
+match the measurements closely; both k-ε models under-predict the return flow along the floor
+(the known weakness of k-ε here), which keeps the worst line just over the bar. On the fine mesh
+RNG is closer on every line, so it stays the default (C58); on the medium mesh realizable is a
+little closer along the jet. V3–V5, V7 and V12 still have to be digitised before the choice rests
+on more than one case. The medium mesh puts only two cells across the slot, and the jet decays too
+fast there.
+
+V2 found a fault that affected every room: a wall grille flush with the ceiling also took the
+first row of ceiling faces as part of its patch, so part of its air blew straight down. Before
+the fix, the fine mesh's worst error was 0.28 and the jet fell to 0.2 u0 a metre from the slot.
+
 ### Against the consultant's study
 
 The office room reproduces the study this demo is based on: one 2,780 m³/h diffuser at 15 °C,

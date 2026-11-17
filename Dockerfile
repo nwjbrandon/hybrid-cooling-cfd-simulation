@@ -4,8 +4,11 @@ FROM opencfd/openfoam-run:2512
 COPY --from=ghcr.io/astral-sh/uv:0.11.6 /uv /usr/local/bin/uv
 
 # The container runs as root, which Open MPI refuses unless told otherwise.
+# Idle MPI ranks yield the CPU, so runs side by side (a validation set next to a
+# page run) don't starve each other's set-up while ranks spin.
 ENV OMPI_ALLOW_RUN_AS_ROOT=1 \
     OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1 \
+    OMPI_MCA_mpi_yield_when_idle=1 \
     UV_PYTHON_INSTALL_DIR=/opt/python \
     UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
@@ -18,6 +21,7 @@ RUN uv sync --frozen --no-dev --no-install-project
 
 COPY simulation ./simulation
 COPY rooms ./rooms
+COPY validation ./validation
 COPY main.py index.html ./
 
 # `simulate ROOM` runs the command-line simulation with OpenFOAM's environment,

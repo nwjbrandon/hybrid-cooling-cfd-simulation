@@ -34,7 +34,7 @@ def test_library_is_yaml_and_skips_the_schema():
 # Deliberate changes since the JSON files, by change number.
 CHANGED_SINCE_JSON = {"office-level-6": {"clo": 0.7}}  # C36: Singapore office attire
 # C17: the office's fans became calibrated bladeless fans (kind and speeds added).
-FAN_MODEL_ADDED = {"office-level-6"}
+FAN_MODEL_ADDED = {"office-level-6", "l-shaped-lounge", "gate-holdroom"}
 
 
 @pytest.mark.parametrize("old", sorted(OLD_JSON.glob("*.json")), ids=lambda p: p.stem)
@@ -46,7 +46,7 @@ def test_each_yaml_room_equals_its_old_json(old):
         assert [f.model_dump(include=set(fields)) for f in room.fans] == [
             f.model_dump(include=set(fields)) for f in expected.fans
         ]
-        assert all(f.kind == "bladeless" and f.speeds for f in room.fans)
+        assert all(f.kind in ("bladeless", "hvls") for f in room.fans)
         room = room.model_copy(update={"fans": expected.fans})
     assert room == expected
 

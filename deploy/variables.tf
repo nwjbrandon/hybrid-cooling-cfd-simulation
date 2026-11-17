@@ -21,3 +21,20 @@ variable "volume_gb" {
   type        = number
   default     = 50
 }
+
+variable "facility_instance_type" {
+  description = <<-EOT
+    A second, bigger Graviton instance for facility runs (a departure hall needs about
+    8 GB and hours on 8 cores), created stopped and started only for a run by
+    run-facility.sh. Empty: none. c7g.16xlarge (64 vCPU, 128 GB) is in most regions;
+    hpc7g.16xlarge only in some, so check the region first.
+  EOT
+  type        = string
+  default     = ""
+}
+
+variable "facility_volume_gb" {
+  description = "Root volume of the facility instance: a hall's case is several GB."
+  type        = number
+  default     = 200
+}

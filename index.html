@@ -219,6 +219,7 @@
           <button data-mesh="coarse" aria-pressed="true">Coarse</button>
           <button data-mesh="medium" aria-pressed="false">Medium</button>
           <button data-mesh="fine" aria-pressed="false">Fine</button>
+          <button data-mesh="facility" aria-pressed="false" title="Halls and terminals: 50 cm where people are, 2 m in the roof space">Facility</button>
         </div>
         <span class="muted small" id="meshNote"></span>
         <button class="btn primary" id="runBtn">Run CFD</button>
@@ -310,6 +311,12 @@ import { MarchingCubes } from "three/addons/objects/MarchingCubes.js";
 
 const CELL = { coarse: 0.25, medium: 0.15, fine: 0.1 };
 const HEIGHTS = [0.6, 1.2, 1.8, 2.5];
+/* Tall spaces also get 5 m, mid-height and under the roof (simulation/constants.py). */
+function heightsFor(H) {
+  const set = new Set(HEIGHTS.filter((h) => h < H));
+  if (H > 6) [5, Math.floor(H + 0.5) / 2, H - 1].forEach((h) => set.add(h));
+  return [...set].sort((a, b) => a - b);
+}
 const FIELDS = {
   temp: { label: "Temperature", unit: "°C", lo: 15, hi: 30, stops: ["#2c7bb6", "#abd9e9", "#ffffbf", "#fdae61", "#d7191c"] },
   speed: { label: "Air speed", unit: "m/s", lo: 0, hi: 2, stops: ["#f7fbff", "#9ecae1", "#4292c6", "#08519c", "#08306b"] },
@@ -564,7 +571,7 @@ function gridFor(room, size) {
   return ext.reduce((n, e) => n * Math.max(2, Math.ceil(e / size - 1e-9)), 1);
 }
 /* Graded presets: cell sizes at devices, in the occupied zone and elsewhere (mesh_grid.py). */
-const PRESET_SIZES = { coarse: "15/25/35 cm", medium: "10/20/30 cm", fine: "6/12/20 cm" };
+const PRESET_SIZES = { coarse: "15/25/35 cm", medium: "10/20/30 cm", fine: "6/12/20 cm", facility: "25/50/200 cm" };
 function updateMeshNote() {
   const viewedCells = state.viewed && state.meshPreview && state.runStatus?.mesh === state.mesh ? state.meshPreview.grid.cells : null;
   const known = viewedCells ?? (state.entry && state.entry.room === state.room && state.entry.cells ? state.entry.cells[state.mesh] : null);
@@ -781,7 +788,7 @@ function clearViewed() {
 
 function buildHeights() {
   const room = state.viewedRoom || state.room;
-  const heights = HEIGHTS.filter((h) => h < room.height_m);
+  const heights = heightsFor(room.height_m);
   if (!heights.includes(state.height)) state.height = heights[1] ?? heights[0];
   $("heightSeg").innerHTML = heights.map((h) => `<button data-h="${h}" aria-pressed="${h === state.height}">${h} m</button>`).join("");
 }
@@ -2122,8 +2129,8 @@ function add3dLayers(g, room) {
   const planes = clipPlanes(room);
   const added = [];
   if (state.layers.slices) {
-    for (const h of [0.6, 1.2, 1.8, 2.5]) {
-      if (h === state.height || h >= room.height_m) continue;
+    for (const h of heightsFor(room.height_m)) {
+      if (h === state.height) continue;
       const layer = layerFor(false, h);
       if (!layer) continue;
       const e = layer.extent;

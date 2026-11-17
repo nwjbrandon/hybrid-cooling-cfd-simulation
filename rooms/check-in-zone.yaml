@@ -1,0 +1,40 @@
+# yaml-language-server: $schema=room.schema.json
+# Invented for the demo from typical layouts (part 07): sizes, loads and flows are typical
+# values, not measured. Displacement supply from the island bases (low-velocity panels on the
+# counters' faces, 19 °C) with returns high in the 12 m roof; queues as crowds at about
+# 1.4 m² a passenger [IATA-ADRM range 1.0-1.8]. Loads about 110 kW sensible.
+id: check-in-zone
+name: Airport check-in zone
+description: >-
+  A 60 × 30 × 12 m check-in zone with four islands and their queues, cooled by displacement
+  panels in the island bases and extracted high under the roof. Invented for the demo; run
+  it on the facility mesh.
+footprint: [[0, 0], [60, 0], [60, 30], [0, 30]]
+height_m: 12
+components:
+  - {model: check-in-island, name: Island A, at: [16, 11]}
+  - {model: check-in-island, name: Island B, at: [44, 11]}
+  - {model: check-in-island, name: Island C, at: [16, 23]}
+  - {model: check-in-island, name: Island D, at: [44, 23]}
+supplies:  # displacement panels on both long faces of each counter
+  - {name: Panel A front, kind: displacement, centre: [16, 10.5, 0.5], size: [10, 0, 0.8], flow_m3_h: 6000, temperature_c: 19}
+  - {name: Panel A back, kind: displacement, centre: [16, 11.5, 0.5], size: [10, 0, 0.8], flow_m3_h: 6000, temperature_c: 19}
+  - {name: Panel B front, kind: displacement, centre: [44, 10.5, 0.5], size: [10, 0, 0.8], flow_m3_h: 6000, temperature_c: 19}
+  - {name: Panel B back, kind: displacement, centre: [44, 11.5, 0.5], size: [10, 0, 0.8], flow_m3_h: 6000, temperature_c: 19}
+  - {name: Panel C front, kind: displacement, centre: [16, 22.5, 0.5], size: [10, 0, 0.8], flow_m3_h: 6000, temperature_c: 19}
+  - {name: Panel C back, kind: displacement, centre: [16, 23.5, 0.5], size: [10, 0, 0.8], flow_m3_h: 6000, temperature_c: 19}
+  - {name: Panel D front, kind: displacement, centre: [44, 22.5, 0.5], size: [10, 0, 0.8], flow_m3_h: 6000, temperature_c: 19}
+  - {name: Panel D back, kind: displacement, centre: [44, 23.5, 0.5], size: [10, 0, 0.8], flow_m3_h: 6000, temperature_c: 19}
+returns:
+  - {name: Roof extract west, centre: [15, 15, 12], size: [4, 4, 0]}
+  - {name: Roof extract east, centre: [45, 15, 12], size: [4, 4, 0]}
+people:
+  - {name: Concourse crowd, centre: [30, 3, 0.85], size: [58, 5, 1.7], count: 0, model: crowd, posture: standing, density_per_m2: 0.4}
+heat_sources:
+  - {name: Lights, kind: lights, subtype: led, centre: [30, 15, 11], size: [58, 28, 0.2], watts: 14400}  # 8 W/m²
+  - {name: Roof gain, kind: equipment, subtype: no_fan, centre: [30, 15, 11.8], size: [60, 30, 0.2], watts: 13500}
+external_walls:
+  - {edge: 0, window_fraction: 0.8, solar_w: 12000}
+outdoor_c: 33
+clo: 0.6
+met: 1.4

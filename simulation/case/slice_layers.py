@@ -6,7 +6,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from simulation.case.mesh_grid import MeshGrid
-from simulation.constants import SLICE_HEIGHTS_M
+from simulation.constants import slice_heights
 from simulation.room import Room
 
 PLAN_AXIS = 2
@@ -59,8 +59,7 @@ def slice_layers(grid: MeshGrid, room: Room) -> list[SliceLayer]:
             nx=nx,
             rows=ny,
         )
-        for height in SLICE_HEIGHTS_M
-        if height < room.height_m
+        for height in slice_heights(room.height_m)
     ]
     section_y = room.supplies[0].centre[1]
     row = _cell_at(grid, 1, section_y)

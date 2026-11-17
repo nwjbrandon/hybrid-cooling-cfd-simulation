@@ -45,6 +45,45 @@ W/K from its opaque and glazed areas:
 G = (A_wall - A_glass) × U_wall + A_glass × U_glass
 ```
 
+### Halls and terminals
+
+The library has five large spaces, all invented from typical published layouts with their
+basis in the files: a departure hall (150 × 60 × 18 m, stratified cooling by long-throw
+nozzles 5 m up), a check-in zone (displacement from the island bases), a baggage reclaim
+hall (carousels and HVLS fans), a train concourse open at both ends (semi-outdoor, so UTCI
+and WBGT) and a four-floor mall atrium round a central void. They run on the `facility`
+mesh: 50 cm cells where people are and up to 2 m in the roof space, with a budget of
+3 M cells (published terminal studies used about 3.1 M [Liu09]); a run over it is refused
+with its estimated memory and hours. Devices get 25 cm, not 10: on a structured grid every
+nozzle position refines a band across the whole hall.
+
+A room taller than 6 m also gets slices at 5 m, mid-height and 1 m under the roof, and every
+summary has `stratification`: the mean air temperature in 0.5 m bands (1 m in tall rooms)
+and, for tall rooms, the roof space (top 2 m) against the occupied zone, which is what
+stratified cooling is judged on.
+
+The departure hall needs 1.7 M cells and about 8 GB on 8 ranks, over the laptop's limit, so
+it is refused here and runs on the facility instance (`deploy/run-facility.sh`, README).
+
+Two of the halls ran on the laptop (8 ranks):
+
+| Room | Cells | Solve | Peak memory | Energy balance | Occupied zone | Roof space |
+| --- | --- | --- | --- | --- | --- | --- |
+| Check-in zone | 332,000 | 42 min, 6,000 iterations | 1.9 GB | +1.1 % | 22.4 °C | 24.1 °C |
+| Mall atrium | 599,000 | 55 min, 4,000 iterations | 2.5 GB | +12.3 % | 23.1 °C | 27.4 °C |
+
+The check-in zone stratifies as displacement should (22.5 °C at 0.5 m rising steadily to
+24.3 °C at 11.5 m) and 92 % of the occupied cells are within PMV ±0.5, but it reached the
+6,000-iteration limit without passing the settling test, though nothing was trending; the
+panels at the island bases show draught up to 43 % close to them. The atrium did not settle
+either: its monitors swung 0.16 K (15 %) and the result is the average over the last 1,500
+iterations, with a 12 % energy imbalance, so its numbers are indicative only. The warm air
+does collect under the roof (27.4 °C against 23.1 °C in the occupied zone, 4.3 K), and the
+ground-floor diffusers dump. Its profile is by height above the ground, so in a building with
+floors each band mixes a floor's occupied air with the void beside it (the drop at 6.5 m is
+the first floor's cooled zone). The memory guard estimated 2.6 GB and 3.6 GB for the two
+runs against the measured 1.9 GB and 2.5 GB, so on 8 ranks it errs on the safe side.
+
 ### Ducts, systems, levels and the equipment library
 
 **Ducts.** Without a duct network every diffuser gets its design share of the supply. With one
@@ -266,6 +305,7 @@ where the flow needs them [Srebric and Chen 2002]:
 | Coarse | 15 cm | 25 cm | 35 cm |
 | Medium | 10 cm | 20 cm | 30 cm |
 | Fine | 6 cm | 12 cm | 20 cm |
+| Facility (halls) | 25 cm | 50 cm | 2 m |
 
 Along each axis, the target size is limited to grow by 1.2 per cell, and lines are placed so each
 cell is as big as the target where it sits; lines fall exactly on the room's walls. A refined band
@@ -530,6 +570,12 @@ RNG is closer on every line, so it stays the default (C58); on the medium mesh r
 little closer along the jet. V3–V5, V7 and V12 still have to be digitised before the choice rests
 on more than one case. The medium mesh puts only two cells across the slot, and the jet decays too
 fast there.
+
+V10 (the Chengdu terminal [Liu09]) isn't built: the paper gives the hall's height and length,
+the 130 nozzles' height and angle, winter surface temperatures and one measured profile (19.5 °C
+at 0.5 m to 24.5 °C at 10 m), but not the hall's width, the supply flow or temperature, or the
+loads, and its table of measurements is an image. A benchmark built on invented inputs would
+test nothing, so it waits for a terminal dataset with its boundary conditions.
 
 V2 found a fault that affected every room: a wall grille flush with the ceiling also took the
 first row of ceiling faces as part of its patch, so part of its air blew straight down. Before

@@ -7,13 +7,14 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from pathlib import Path
+from typing import get_args
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel, Field
 
 from simulation import rooms as rooms_module
-from simulation.case.mesh_grid import grid_for_room
+from simulation.case.mesh_grid import MeshPreset, grid_for_room
 from simulation.case.mesh_preview import MESH_FILE
 from simulation.case.snapshots import (
     FINAL_VOLUME_FILE,
@@ -242,7 +243,7 @@ def _resolved_body(resolved: ResolvedRoom) -> dict:
         ],
         "cells": {
             preset: grid_for_room(room, preset).cell_count
-            for preset in ("coarse", "medium", "fine")
+            for preset in get_args(MeshPreset)
         },
     }
 
@@ -268,8 +269,8 @@ async def import_plan(
     body = await request.body()
     if len(body) > MAX_DXF_BYTES:
         raise HTTPException(413, "Plans are limited to 20 MB")
-    if not 1.5 < height_m <= 20:
-        raise HTTPException(422, "height_m must be over 1.5 and at most 20")
+    if not 1.5 < height_m <= 40:
+        raise HTTPException(422, "height_m must be over 1.5 and at most 40")
     room_id = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "imported-plan"
     try:
         text = import_dxf_text(

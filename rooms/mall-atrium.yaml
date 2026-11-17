@@ -1,0 +1,37 @@
+# yaml-language-server: $schema=room.schema.json
+# Invented for the demo from typical layouts (part 07): sizes, loads and flows are typical
+# values, not measured. Four floors round a 16 × 16 m void under a glazed roof: each floor's
+# shops are cooled by diffusers under the slab above, and the warm air rises through the void
+# to roof extracts (stack effect). Roof glazing gain about 60 kW.
+id: mall-atrium
+name: Shopping-mall atrium
+description: >-
+  A 40 × 40 × 25 m atrium with four floors round a central void under a glazed roof. Diffusers
+  under each slab cool the shop fronts; warm air rises through the void to the roof. Shows
+  levels and voids. Invented for the demo; run it on the facility mesh.
+footprint: [[0, 0], [40, 0], [40, 40], [0, 40]]
+height_m: 25
+levels:
+  - {name: Level 2, z_m: 6, voids: [[[12, 12], [28, 12], [28, 28], [12, 28]]]}
+  - {name: Level 3, z_m: 11, voids: [[[12, 12], [28, 12], [28, 28], [12, 28]]]}
+  - {name: Level 4, z_m: 16, voids: [[[12, 12], [28, 12], [28, 28], [12, 28]]]}
+supplies:  # under each slab (and the ceiling of level 4 at 21 m), round the void
+  - pattern: {grid: [2, 2], spacing: [32, 32], origin: [4, 4, 5.7]}
+    item: {name: Ground diffuser, kind: ceiling_4way, size: [0.6, 0.6, 0], flow_m3_h: 2500, temperature_c: 14}
+  - pattern: {grid: [2, 2], spacing: [32, 32], origin: [4, 4, 10.7]}
+    item: {name: Level 2 diffuser, kind: ceiling_4way, size: [0.6, 0.6, 0], flow_m3_h: 2500, temperature_c: 14}
+  - pattern: {grid: [2, 2], spacing: [32, 32], origin: [4, 4, 15.7]}
+    item: {name: Level 3 diffuser, kind: ceiling_4way, size: [0.6, 0.6, 0], flow_m3_h: 2500, temperature_c: 14}
+returns:
+  - {name: Roof extract, centre: [20, 20, 25], size: [4, 4, 0]}
+people:
+  - {name: Ground shoppers, centre: [20, 20, 0.85], size: [38, 38, 1.7], count: 0, model: crowd, posture: standing, density_per_m2: 0.2}
+  - {name: Level 2 shoppers, centre: [6, 20, 6.85], size: [10, 38, 1.7], count: 0, model: crowd, posture: standing, density_per_m2: 0.2}
+  - {name: Level 3 shoppers, centre: [6, 20, 11.85], size: [10, 38, 1.7], count: 0, model: crowd, posture: standing, density_per_m2: 0.2}
+  - {name: Level 4 shoppers, centre: [6, 20, 16.85], size: [10, 38, 1.7], count: 0, model: crowd, posture: standing, density_per_m2: 0.2}
+heat_sources:
+  - {name: Shop lights ground, kind: lights, subtype: led, centre: [20, 20, 5.5], size: [38, 38, 0.2], watts: 15000}
+  - {name: Roof glazing gain, kind: equipment, subtype: no_fan, centre: [20, 20, 24.8], size: [40, 40, 0.2], watts: 60000}
+outdoor_c: 33
+clo: 0.6
+met: 1.4

@@ -5,7 +5,7 @@ Plan written 2026-11-17. Building on branch `simulation-improvements` (one commi
 
 ## Where we stopped (2026-11-17)
 
-PRs 1 to 12 are committed. Next: PR 13 (airport rooms, `facility` preset; code and Terraform only, no AWS apply). Still open from earlier PRs:
+PRs 1 to 13 are committed. Next: PR 14 (terminal levels A and B). Still open from earlier PRs:
 
 1. The gate-holdroom `boarding` run was stopped at iteration ~2,900 (run folder
    `20261117-060534-f6b61d`, unfinished): re-run it (`simulate gate-holdroom --scenario
@@ -14,6 +14,8 @@ PRs 1 to 12 are committed. Next: PR 13 (airport rooms, `facility` preset; code a
    committed code and update how-it-works; the minimum-supply finder on the office in CFD.
 3. The two PR 10 items under To verify: the data hall's heat balance, and a ceiling-diffuser
    model that passes the throw test.
+4. PR 13: the departure hall on the facility instance (Terraform written, not applied); the
+   atrium's unsteadiness and 12 % heat imbalance (To verify).
 
 ## Plan changes
 
@@ -258,6 +260,21 @@ Record here any change to the plan made while building (what, why, which part wa
   hall's floor tiles were flagged for putting cold air low, which is their job.
 - 2026-11-17, PR 10: the office floor's 120 duct segments are written by
   `scripts/office_floor_room.py`, not by hand.
+- 2026-11-18, PR 13: the `facility` preset gives devices 25 cm cells, not 10: on a structured
+  grid each nozzle position refines a band across the whole hall, and 10 cm put the departure
+  hall far over budget. Budget 3 M cells; a run over it is refused with memory and hours.
+- 2026-11-18, PR 13: no viewer tiling: at 50 cm the halls' slices are small enough to load
+  whole (chunked selection was not needed either).
+- 2026-11-18, PR 13: **V10 (Chengdu terminal [Liu09]) is not built**: the paper lacks the hall
+  width, supply flow and temperature and the loads, and its measured table is an image. An
+  invented benchmark would test nothing; it waits for a terminal dataset (how-it-works).
+- 2026-11-18, PR 13: room height cap raised from 20 m to 40 m (the atrium is 25 m).
+- 2026-11-18, PR 13: the departure hall (1.67 M cells, about 8 GB on 8 ranks) is refused on
+  the laptop; `deploy/` gains an optional facility instance (`facility_instance_type`, off by
+  default, kept stopped) and `deploy/run-facility.sh`. Validated with `terraform validate`,
+  not applied.
+- 2026-11-18, PR 13: the room's grid is cached (by its JSON and preset): listing rooms with a
+  cell count per preset took 4.8 s with the halls, 2.3 s cached.
 - 2026-11-17, PR 7: the smoke test holds an averaged run's exhaust to 3 % of the rise, the same
   check as its 3 % heat balance (the 1 % of the exhaust's °C value was stricter than the energy
   limit it duplicates, and failed when averaging started late in the plume's swing).
@@ -353,6 +370,8 @@ Validation data in figures only (PR 7), to digitise into `validation/<case>/meas
   the instantaneous error 0 to +21 % and never negative (more heat leaves than goes in). Try
   the medium mesh and check the free return's backflow before trusting data hall results
 - [ ] A ceiling-diffuser model that passes the throw test (PR 10)
+- [ ] Mall atrium (facility): monitors swing 0.16 K (15 %), averaged heat balance +12.3 %; the
+  check-in zone hit 6,000 iterations unsettled (+1.1 %, not trending) (PR 13)
 - [ ] `externalWallHeatFluxTemperature` with `kappaMethod lookup` in `buoyantBoussinesqSimpleFoam` (spike)
 - [x] `buoyancyTurbSource` works with `RNGkEpsilon` in v2512: `selectionMode all; rho rhok;` in
   `buoyantBoussinesqSimpleFoam` ("Applying buoyancyTurbSource to: epsilon and k"), checked 2026-11-17
@@ -512,7 +531,14 @@ All 14 decided on 2026-11-17: follow the recommendations.
   - Checked: unit tests (guard, OOM message, monitor, warm seeding and signature, queue core
     sharing), lint; OpenFOAM: office at 1/2/4/8 ranks, cold against warm `peak` (1.3x,
     0.06 K), data hall memory per cell
-- [ ] PR 13: airport rooms; V10
+- [x] PR 13: airport rooms, `facility` preset, stratification; V10 not built (no inputs)
+  - Five halls (departure hall, check-in zone, baggage reclaim, train concourse, mall atrium),
+    `facility` preset with a cell budget and estimate of memory and hours, tall-room slices,
+    `stratification` in the summary, Facility mesh button, Terraform facility instance and
+    `deploy/run-facility.sh` (not applied)
+  - Checked: unit tests (budget refusal, departure hall memory, stratification, tall slices),
+    lint, terraform validate/fmt; OpenFOAM: check-in zone (332k cells, +1.1 %, 1.7 K roof over
+    occupied) and atrium (599k, +12.3 %, unsteady, 4.3 K) on 8 ranks
 - [ ] PR 14: terminal levels A and B
 - [ ] PR 15: terminal level C on a cluster
 - [ ] PR 16: transient doors; calibration; surrogate

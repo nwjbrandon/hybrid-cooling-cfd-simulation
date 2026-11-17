@@ -60,7 +60,12 @@ STILL_AIR = "uniform (1e-06 1e-06 0)"
 # Relaxation while the heat sources ramp up, then after [ChenSrebric02].
 RELAX_RAMP = {"p_rgh": 0.3, "U": 0.3, "T": 0.5, "turbulence": 0.7}
 RELAX_AFTER = {"p_rgh": 0.7, "U": 0.5, "T": 0.7, "turbulence": 0.7}
-MAX_ITERATIONS: dict[str, int] = {"coarse": 5000, "medium": 6000, "fine": 8000}
+MAX_ITERATIONS: dict[str, int] = {
+    "coarse": 5000,
+    "medium": 6000,
+    "fine": 8000,
+    "facility": 6000,
+}
 # A ceiling diffuser's outward speed against its downward speed: about 20° below
 # the ceiling, so the air spreads along it before it falls.
 RADIAL_TO_AXIAL = 2.5

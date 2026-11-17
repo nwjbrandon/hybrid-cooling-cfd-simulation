@@ -123,3 +123,40 @@ def test_only_supplies_above_the_occupied_zone_dump():
         s["name"]: s["dumping"] for s in _devices(plan, centres, values)["supplies"]
     }
     assert result == {"Ceiling": True, "Tile": False}
+
+
+def test_stratification_profile_and_roof_space(tmp_path, box_room):
+    # 20 °C plus 1 K per metre: each band's mean is 20 plus its middle height.
+    plan = plan_case(tmp_path, box_room, box_room.default_scenario(), "coarse")
+    centres = plan.grid.centres()[plan.selection.fluid]
+    fields = SolvedFields(
+        air_c=20 + centres[:, 2], velocity=np.tile([0.1, 0, 0], (len(centres), 1))
+    )
+    _, summary = summarise(plan, fields, exhaust_c=22.0)
+    profile = summary["stratification"]["profile"]
+    assert profile[0][0] == 0.25
+    assert all(abs(t - (20 + z)) < 0.1 for z, t in profile)
+    assert "roof_space_c" not in summary["stratification"]  # a 2.5 m room
+
+    hall = box_room.model_copy(update={"height_m": 8.0})
+    hall = hall.model_copy(
+        update={
+            "supplies": [
+                s.model_copy(update={"centre": (1, 1.5, 8.0)}) for s in hall.supplies
+            ],
+            "returns": [
+                r.model_copy(update={"centre": (3.5, 1.5, 8.0)}) for r in hall.returns
+            ],
+        }
+    )
+    plan = plan_case(tmp_path / "hall", hall, hall.default_scenario(), "coarse")
+    centres = plan.grid.centres()[plan.selection.fluid]
+    fields = SolvedFields(
+        air_c=20 + centres[:, 2], velocity=np.tile([0.1, 0, 0], (len(centres), 1))
+    )
+    slices, summary = summarise(plan, fields, exhaust_c=22.0)
+    strat = summary["stratification"]
+    assert strat["band_m"] == 1.0
+    assert strat["roof_space_c"] == pytest.approx(27.0, abs=0.15)  # 6 to 8 m
+    assert strat["difference_k"] > 5
+    assert {"5", "4", "7"} <= set(slices["plan"])  # tall-room slices

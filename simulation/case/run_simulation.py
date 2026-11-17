@@ -18,6 +18,7 @@ import numpy as np
 
 from simulation.case.air_quality import SCALARS
 from simulation.case.foam_format import write_atomically
+from simulation.case.mesh_grid import FACILITY_CELL_BUDGET
 from simulation.case.mesh_preview import write_mesh_preview
 from simulation.case.read_fields import (
     latest_time_dir,
@@ -29,6 +30,7 @@ from simulation.case.read_fields import (
 )
 from simulation.case.resources import (
     MemoryMonitor,
+    check_budget,
     check_memory,
     killed_for_memory,
     out_of_memory_message,
@@ -126,6 +128,8 @@ def run_simulation(run_dir: Path, cores: int) -> None:
         )
         cores = cores_for(len(plan.selection.fluid), cores)
         # Refuse a run that won't fit, with the numbers, before meshing it.
+        if plan.preset == "facility":
+            check_budget(len(plan.selection.fluid), FACILITY_CELL_BUDGET, cores)
         check_memory(len(plan.selection.fluid), cores)
         write_system(plan, cores)
         write_mesh_preview(plan, run_dir)

@@ -1,0 +1,35 @@
+# yaml-language-server: $schema=room.schema.json
+# Invented for the demo from typical layouts (part 07): sizes, loads and flows are typical
+# values, not measured. A naturally ventilated concourse open at both ends (open sides as
+# pressure boundaries at outdoor conditions), with spot cooling from nozzles over the
+# platform edge and ceiling fans; semi-outdoor, so the summary gives UTCI and WBGT.
+id: train-concourse
+name: Train station concourse
+description: >-
+  A 120 × 20 × 8 m concourse open at both ends, with spot-cooling nozzles and ceiling fans
+  over the waiting areas; semi-outdoor, so heat stress is reported as UTCI and WBGT.
+  Invented for the demo; run it on the facility mesh.
+footprint: [[0, 0], [120, 0], [120, 20], [0, 20]]
+height_m: 8
+semi_outdoor: true
+openings:
+  - {name: West end, kind: open_side, centre: [0, 10, 3], size: [0, 20, 6], state: open, model: O1}
+  - {name: East end, kind: open_side, centre: [120, 10, 3], size: [0, 20, 6], state: open, model: O1}
+supplies:  # spot cooling over the waiting areas, 4 m up on the north wall
+  - pattern: {line: 6, spacing: 20, origin: [10, 20, 4], direction: [1, 0, 0]}
+    item: {name: Spot nozzle, kind: nozzle, size: [0.4, 0, 0.4], flow_m3_h: 2500, temperature_c: 16, throw_m: 12, discharge_angle_deg: 20}
+returns:
+  - pattern: {line: 3, spacing: 40, origin: [20, 0, 7], direction: [1, 0, 0]}
+    item: {name: Exhaust, size: [3, 0, 1]}
+fans:
+  - pattern: {line: 6, spacing: 20, origin: [10, 10, 6.5], direction: [1, 0, 0]}
+    item: {name: Ceiling fan, kind: ceiling, diameter_m: 2.4, flow_m3_h: 25000, power_w: 300}
+people:
+  - {name: Waiting passengers, centre: [60, 13, 0.85], size: [116, 10, 1.7], count: 0, model: crowd, posture: standing, density_per_m2: 0.3}
+heat_sources:
+  - {name: Lights, kind: lights, subtype: led, centre: [60, 10, 7.6], size: [118, 18, 0.2], watts: 12000}
+  - {name: Roof gain, kind: equipment, subtype: no_fan, centre: [60, 10, 7.9], size: [120, 20, 0.2], watts: 18000}
+outdoor_c: 32
+rh_pct: 70
+clo: 0.5
+met: 1.4

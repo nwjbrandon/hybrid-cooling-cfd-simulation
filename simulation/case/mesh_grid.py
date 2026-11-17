@@ -14,6 +14,7 @@ the topology, and every label below, is unchanged.
 
 import itertools
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Literal
 
 import numpy as np
@@ -22,7 +23,7 @@ from numpy.typing import NDArray
 from simulation.openings import opening_geometry
 from simulation.room import Room, Vec3
 
-MeshPreset = Literal["coarse", "medium", "fine"]
+MeshPreset = Literal["coarse", "medium", "fine", "facility"]
 
 # Kept for the first plan's uniform presets and older runs.
 CELL_SIZE_M: dict[str, float] = {"coarse": 0.25, "medium": 0.15, "fine": 0.1}
@@ -46,7 +47,13 @@ PRESET_TARGETS: dict[str, RegionTargets] = {
     "coarse": RegionTargets(0.15, 0.25, 0.35),
     "medium": RegionTargets(0.10, 0.20, 0.30),
     "fine": RegionTargets(0.06, 0.12, 0.20),
+    # Halls and terminals (part 07): coarse in the roof space, 50 cm where people
+    # are. Devices get 25 cm, not part 02's 10 cm: rows of nozzles at many
+    # positions would refine bands across the whole hall (progress.md).
+    "facility": RegionTargets(0.25, 0.50, 2.0),
 }
+FACILITY_CELL_BUDGET = 3_000_000
+"""Published terminal studies used about 3 M cells [Liu09]."""
 OCCUPIED_TOP_M = 2.0
 GROWTH = 1.2
 DEVICE_MARGIN_CELLS = 2
@@ -173,7 +180,17 @@ def grid_payload(grid: MeshGrid) -> dict:
 
 
 def grid_for_room(room: Room, preset: MeshPreset) -> MeshGrid:
-    """Return the graded grid over the room's bounding box for a preset."""
+    """Return the graded grid over the room's bounding box for a preset.
+
+    Cached by the room's content: the page asks for every preset of every room,
+    and a hall's grid takes about 0.1 s to build.
+    """
+    return _grid_for(room.model_dump_json(), preset)
+
+
+@lru_cache(maxsize=128)
+def _grid_for(room_json: str, preset: MeshPreset) -> MeshGrid:
+    room = Room.model_validate_json(room_json)
     targets = PRESET_TARGETS[preset]
     xs = [p[0] for p in room.footprint]
     ys = [p[1] for p in room.footprint]

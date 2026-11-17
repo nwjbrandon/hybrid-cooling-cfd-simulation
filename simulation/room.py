@@ -516,7 +516,9 @@ class Room(BaseModel):
     name: str
     description: str = ""
     footprint: list[Point] = Field(min_length=3)
-    height_m: float = Field(gt=1.5, le=20)
+    height_m: float = Field(
+        gt=1.5, le=40, description="Floor to roof; halls and atria up to 40 m"
+    )
     supplies: list[Supply] = Field(min_length=1)
     returns: list[Return] = Field(min_length=1)
     fans: list[Fan] = []

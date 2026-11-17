@@ -30,6 +30,7 @@ from simulation.comfort_metrics import (
 )
 from simulation.constants import (
     OCCUPIED_ZONE_M,
+    TALL_ROOM_M,
     TARGET_ROOM_C,
 )
 from simulation.humidity import local_rh
@@ -182,6 +183,9 @@ def summarise(
             "pct_above_target": _pct(occupied_values["temp"] > TARGET_ROOM_C),
         },
         "heights": heights,
+        "stratification": _stratification(
+            plan, centres[in_room], fields.air_c[in_room], occupied_values["temp"]
+        ),
         **(
             {"openings": _openings(plan, fields, centres, in_room)}
             if fields.openings
@@ -209,6 +213,52 @@ def summarise(
         },
     }
     return slices, summary
+
+
+ROOF_SPACE_M = 2.0
+"""The roof space is the top 2 m under the ceiling, in rooms taller than 6 m."""
+
+
+def _stratification(
+    plan: CasePlan,
+    centres: NDArray[np.float64],
+    air_c: NDArray[np.float64],
+    occupied_c: NDArray[np.float64],
+) -> dict:
+    """Return the mean air temperature by height, and for tall rooms the roof space.
+
+    Stratified cooling is judged on the occupied zone against the warm air left
+    under the roof (part 07), so a tall room reports both. Volume-weighted
+    means over 0.5 m bands (1 m in a room taller than 6 m).
+    """
+    height = plan.room.height_m
+    tall = height > TALL_ROOM_M
+    band = 1.0 if tall else 0.5
+    edges = np.arange(0.0, height + band, band)
+    labels = plan.selection.fluid[
+        ~np.isin(plan.selection.fluid, plan.selection.outside)
+    ]
+    volumes = plan.grid.volumes()[labels]
+    which = np.clip(np.digitize(centres[:, 2], edges) - 1, 0, len(edges) - 2)
+    profile = []
+    for k in range(len(edges) - 1):
+        rows = which == k
+        if rows.any():
+            mean = float(np.average(air_c[rows], weights=volumes[rows]))
+            profile.append(
+                [round(float((edges[k] + edges[k + 1]) / 2), 2), round(mean, 2)]
+            )
+    result: dict = {"profile": profile, "band_m": band}
+    if tall:
+        roof = centres[:, 2] >= height - ROOF_SPACE_M
+        roof_c = float(np.average(air_c[roof], weights=volumes[roof]))
+        occupied = float(np.mean(occupied_c)) if len(occupied_c) else float("nan")
+        result |= {
+            "roof_space_c": round(roof_c, 2),
+            "occupied_c": round(occupied, 2),
+            "difference_k": round(roof_c - occupied, 2),
+        }
+    return result
 
 
 def _air_quality(plan: CasePlan, fields: SolvedFields, values: dict) -> dict | None:

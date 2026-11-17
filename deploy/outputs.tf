@@ -12,3 +12,8 @@ output "region" {
   description = "Region of the instance and repository."
   value       = var.region
 }
+
+output "facility_instance_id" {
+  description = "The facility instance (stopped between runs), if one was asked for."
+  value       = one(aws_instance.facility[*].id)
+}

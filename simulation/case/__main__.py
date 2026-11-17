@@ -9,7 +9,9 @@ import argparse
 import json
 import os
 from pathlib import Path
+from typing import get_args
 
+from simulation.case.mesh_grid import MeshPreset
 from simulation.case.run_simulation import run_simulation
 from simulation.room_source import resolve_file
 from simulation.rooms import ROOM_SUFFIXES, ROOMS_DIR, find_resolved
@@ -26,9 +28,7 @@ def main() -> None:
     """Create a run for the room, run it here, and print where it ended up."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("room", help="Room id or path to a room YAML or JSON file")
-    parser.add_argument(
-        "--mesh", choices=["coarse", "medium", "fine"], default="coarse"
-    )
+    parser.add_argument("--mesh", choices=get_args(MeshPreset), default="coarse")
     parser.add_argument("--cores", type=int, default=_default_cores())
     parser.add_argument("--scenario", help="A named scenario in the room file")
     parser.add_argument(

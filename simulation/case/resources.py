@@ -125,3 +125,30 @@ def out_of_memory_message(stage: str, peak_mb: float) -> str:
         f"Ran out of memory while {stage.lower()} (peak {peak_mb / 1000:.1f} GB "
         f"of {available_mb() / 1000:.1f} GB). Use a coarser mesh or a bigger machine."
     )
+
+
+CORE_SECONDS_PER_CELL_ITERATION = 5e-6
+"""Measured on the laptop: the office 4.7 µs, the data hall 5.0 µs (PR 12)."""
+TYPICAL_ITERATIONS = 4000
+
+
+def estimate_hours(cells: int, ranks: int) -> float:
+    """Return a run's rough solve time in hours, from measured pace."""
+    seconds = cells * TYPICAL_ITERATIONS * CORE_SECONDS_PER_CELL_ITERATION / ranks
+    return seconds / 3600
+
+
+def check_budget(cells: int, budget: int, ranks: int) -> None:
+    """Refuse a facility run over its cell budget, with what it would take.
+
+    Raises:
+        MemoryGuardError: Over budget.
+    """
+    if cells <= budget:
+        return
+    raise MemoryGuardError(
+        f"This room needs {cells:,} cells on the facility mesh, over the "
+        f"{budget:,}-cell budget: about {estimate_peak_mb(cells, ranks) / 1000:.0f} GB "
+        f"and {estimate_hours(cells, ranks):.1f} hours on {ranks} ranks. Simplify "
+        "the room (fewer distinct device positions), or split it into spaces."
+    )

@@ -1,0 +1,37 @@
+# yaml-language-server: $schema=room.schema.json
+# Invented for the demo from typical layouts (part 07): sizes, loads and flows are typical
+# values, not measured. Four carousels (motors and drives about 4 kW each, as heat), ceiling
+# diffusers at 8 m and four HVLS fans over the waiting areas (thrust uncalibrated). Loads
+# about 120 kW sensible.
+id: baggage-reclaim
+name: Airport baggage reclaim hall
+description: >-
+  An 80 × 40 × 8 m baggage reclaim hall with four carousels and passengers waiting round them,
+  ceiling diffusers and four HVLS fans. Invented for the demo; run it on the facility mesh.
+footprint: [[0, 0], [80, 0], [80, 40], [0, 40]]
+height_m: 8
+obstacles:  # carousels: 25 m long, 4 m wide, 0.6 m high
+  - pattern: {line: 4, spacing: 18, origin: [13, 20, 0.3], direction: [1, 0, 0]}
+    item: {name: Carousel, size: [4, 25, 0.6]}
+heat_sources:
+  - pattern: {line: 4, spacing: 18, origin: [13, 20, 0.3], direction: [1, 0, 0]}
+    item: {name: Carousel drive, kind: equipment, size: [3, 24, 0.4], watts: 4000}
+  - {name: Lights, kind: lights, subtype: led, centre: [40, 20, 7.6], size: [78, 38, 0.2], watts: 25600}  # 8 W/m²
+  - {name: Roof gain, kind: equipment, subtype: no_fan, centre: [40, 20, 7.9], size: [80, 40, 0.2], watts: 24000}
+people:
+  - pattern: {line: 4, spacing: 18, origin: [13, 20, 0.85], direction: [1, 0, 0]}
+    item: {name: Waiting, size: [10, 29, 1.7], count: 0, model: crowd, posture: standing, density_per_m2: 0.5}
+supplies:  # 4 × 8 grid of 4-way diffusers at 1,000 m³/h
+  - pattern: {grid: [8, 4], spacing: [10, 10], origin: [5, 5, 8]}
+    item: {name: Diffuser, kind: ceiling_4way, size: [0.6, 0.6, 0], flow_m3_h: 1000, temperature_c: 14}
+returns:
+  - {name: Return west, centre: [0, 20, 1], size: [0, 6, 1.2]}
+  - {name: Return east, centre: [80, 20, 1], size: [0, 6, 1.2]}
+fans:  # one over each carousel's waiting area
+  - pattern: {line: 4, spacing: 18, origin: [13, 20, 6.5], direction: [1, 0, 0]}
+    item: {name: HVLS fan, kind: hvls, diameter_m: 5, flow_m3_h: 150000, power_w: 1100}
+external_walls:
+  - {edge: 0, window_fraction: 0.3, solar_w: 6000}
+outdoor_c: 33
+clo: 0.6
+met: 1.4

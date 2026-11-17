@@ -175,7 +175,7 @@ def _people_in_obstacles(room: Room) -> list[Warning]:
 
 def _over_budget(room: Room) -> list[Warning]:
     warnings = []
-    for preset in ("coarse", "medium", "fine"):
+    for preset in ("coarse", "medium", "fine", "facility"):
         cells = grid_for_room(room, preset).cell_count
         if cells > CELL_BUDGET:
             warnings.append(

@@ -2165,7 +2165,7 @@
       "anyOf": [
         {
           "exclusiveMinimum": 1.5,
-          "maximum": 20,
+          "maximum": 40,
           "type": "number"
         },
         {
@@ -2173,7 +2173,8 @@
           "pattern": "^\\s*\\$\\{.*\\}\\s*$"
         }
       ],
-      "title": "Height M"
+      "title": "Height M",
+      "description": "Floor to roof; halls and atria up to 40 m"
     },
     "supplies": {
       "anyOf": [

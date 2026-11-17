@@ -387,6 +387,21 @@ aws ec2 start-instances --instance-ids "$INSTANCE_ID"
 
 The app restarts with the instance. Open the port forward again after a start.
 
+### Facility runs on a bigger instance
+
+A departure hall on the `facility` mesh needs about 1.7 M cells and 8 GB, more than a laptop
+or the demo instance gives a run. Set `facility_instance_type` (for example `c7g.16xlarge`, 64
+vCPU and 128 GB; `hpc7g.16xlarge` exists only in some regions) and apply: Terraform creates a
+second instance and leaves it stopped, so it costs only its 200 GB disk until a run. Then:
+
+```bash
+deploy/run-facility.sh departure-hall            # starts it, runs the room, stops it
+```
+
+The script stops the instance when the run ends, fails or is interrupted. Check the hourly
+price of the type in your region before a run; results stay in `/opt/simulation/runs` on the
+instance's disk.
+
 ### Tear down
 
 This deletes the instance, its runs, the repository and its images:

@@ -6,6 +6,7 @@ import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import asdict
+from functools import lru_cache
 from pathlib import Path
 from typing import get_args
 
@@ -51,6 +52,7 @@ from simulation.runs import (
     run_folder,
     runs_dir_or_default,
 )
+from simulation.surrogate import Surrogate, preview, surrogate_path
 from simulation.terminal import (
     ResolvedTerminal,
     TerminalError,
@@ -516,11 +518,27 @@ def _problems(error: RoomFileError) -> list[dict]:
 
 @app.post("/api/estimate")
 def estimate(request: EstimateRequest) -> dict:
-    """Return the instant well-mixed estimate."""
+    """Return the instant well-mixed estimate, and the surrogate's if there is one."""
     try:
-        return asdict(estimate_room(request.room, request.scenario))
+        result = asdict(estimate_room(request.room, request.scenario))
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
+    for mesh in get_args(MeshPreset):
+        path = surrogate_path(request.room.id, mesh)
+        if path.exists():
+            result["surrogate"] = preview(_surrogate(path), request.scenario)
+            break
+    return result
+
+
+@lru_cache(maxsize=8)
+def _surrogate_at(path: Path, modified: float) -> Surrogate:
+    del modified  # part of the cache key: a rebuilt file is read again
+    return Surrogate.load(path)
+
+
+def _surrogate(path: Path) -> Surrogate:
+    return _surrogate_at(path, path.stat().st_mtime)
 
 
 @app.get("/api/runs")

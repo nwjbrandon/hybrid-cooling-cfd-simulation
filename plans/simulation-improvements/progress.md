@@ -5,7 +5,7 @@ Plan written 2026-11-17. Building on branch `simulation-improvements` (one commi
 
 ## Where we stopped (2026-11-18)
 
-PRs 1 to 15 are committed. Next: PR 16 (transient doors O3; calibration and surrogate wait for data). Still open from earlier PRs:
+PRs 1 to 16 are committed. Next: PR 17 (aircraft cabin sections; A1-A4). Still open from earlier PRs:
 
 1. The gate-holdroom `boarding` run was stopped at iteration ~2,900 (run folder
    `20261117-060534-f6b61d`, unfinished): re-run it (`simulate gate-holdroom --scenario
@@ -266,6 +266,20 @@ Record here any change to the plan made while building (what, why, which part wa
   hall's floor tiles were flagged for putting cold air low, which is their job.
 - 2026-11-17, PR 10: the office floor's 120 duct segments are written by
   `scripts/office_floor_room.py`, not by hand.
+- 2026-11-18, PR 16: **O3 doors switch the mesh, not a porous zone.** Part 05 says a cellZone
+  switched blocked/open by porosity. Tried in turn: a momentum sink following a time table
+  (drove the door cells to the 30 m/s limit with either sign), a velocity constraint and a
+  Darcy zone of 1e9 1/m² with `timeStart`/`duration` (both left the door passing what an open
+  door does). The run now alternates two meshes with the same cells, door open and door faces
+  as a baffle wall, carrying the cell values across at each switch. The exchange is measured
+  row by row up the door plane: summing |flux| face by face counted face-to-face noise as flow.
+- 2026-11-18, PR 16: calibration's optimiser uses CFD by finite differences (one run per input
+  per step), not the surrogate the plan names: no room has enough runs for a surrogate yet, and
+  the code takes any simulator, so a surrogate can stand in later. Checked on synthetic sensors
+  and on a CFD run standing in for the room, as no measured data exists.
+- 2026-11-18, PR 16: the surrogate is POD with RBF interpolation (the plan's first step),
+  checked on a nine-run sweep of the meeting room; the neural operator and BEAR-CFD benchmark
+  wait for a few hundred runs. Its preview shows in the instant estimate, not as slices.
 - 2026-11-18, PR 15: **level C joins the spaces into one structured grid**, not graded grids
   per space joined at openings (part 08): the union footprint, solid over lower spaces, shared
   walls as baffles (`partitions`) with gaps at paired openings, spaces as `regions`. The whole
@@ -431,6 +445,10 @@ Validation data in figures only (PR 7), to digitise into `validation/<case>/meas
   the instantaneous error 0 to +21 % and never negative (more heat leaves than goes in). Try
   the medium mesh and check the free return's backflow before trusting data hall results
 - [ ] A ceiling-diffuser model that passes the throw test (PR 10)
+- [ ] O3 door cycles: CFD lets in about the steady open-door rate times the open time (1.2 to
+  1.4 m³ per 8 s), 2.1 to 2.4 times the per-cycle formula for a sliding door (0.57 m³, with our
+  40 % sliding reduction); which is nearer a real door needs measurements (PR 16)
+- [ ] Calibration against a real room's loggers (no data yet; the code is ready, PR 16)
 - [ ] Drill-down with large through-flow: the arrival hall's second pass closed its energy
   balance to -23 % (first pass +8 %) with 13 m³/s passing through; check how opening heat is
   counted when an opening's net flow isn't zero (PR 14)
@@ -625,7 +643,13 @@ All 14 decided on 2026-11-17: follow the recommendations.
     solver command, budget and node memory, routes), lint, terraform validate/fmt, template
     renders, page (headless); OpenFOAM: two rooms as one case (within 0.8 K of the network,
     -2.2 %), killed at 775 and resumed from 700 to the end
-- [ ] PR 16: transient doors; calibration; surrogate
+- [x] PR 16: transient doors (O3), calibration and POD surrogate (rest of C27, C54, C55; C74 waits for data)
+  - `simulation/case/transient_doors.py` (two meshes, door rows, per-cycle formula),
+    `simulation/calibration.py` (sensor CSV, comparison, Gauss-Newton with CFD, scenario
+    line), `simulation/surrogate.py` (POD, RBF, leave-one-out, preview in the estimate)
+  - Checked: unit tests (segments, row history, sensors, synthetic calibration, surrogate on
+    synthetic fields, preview), lint; OpenFOAM: door cycles on the test box, calibration of the
+    meeting room against a CFD stand-in, nine-run surrogate sweep scored by leave-one-out
 - [ ] PR 17: aircraft cabin sections; A1–A4
 - [ ] PR 18: aircraft at the gate; pull-down and PCA; A5
 - [ ] PR 19: buses and train cars; doors at stops; B2–B6

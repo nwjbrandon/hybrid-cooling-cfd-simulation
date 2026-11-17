@@ -546,7 +546,16 @@ function renderEstimate(e) {
     <div class="verdict ${tone}">${escapeHtml(e.verdict)}</div>
     <div class="gains">${Object.entries(e.gains_w).filter(([, w]) => w > 0).map(([k, w]) => `<i style="width:${(100 * w) / total}%;background:${GAIN_COLOURS[k]}" title="${k} ${kw(w)}"></i>`).join("")}</div>
     <div class="gain-key">${Object.entries(e.gains_w).filter(([, w]) => w > 0).map(([k, w]) => `<span style="--c:${GAIN_COLOURS[k]}">${k} ${kw(w)}</span>`).join("")}</div>
-    ${e.ducts ? ductSplit(e.ducts) : ""}`;
+    ${e.ducts ? ductSplit(e.ducts) : ""}
+    ${e.surrogate ? surrogateLine(e.surrogate) : ""}`;
+}
+
+/* Surrogate preview (part 09): fitted to this room's past runs; CFD confirms. */
+function surrogateLine(s) {
+  const note = s.inside_range
+    ? `±${fmt(s.held_out_k ?? 0, 2)} K on runs it hadn't seen; confirm with a run`
+    : "outside the range of its runs: run CFD instead";
+  return `<div class="small">From ${s.runs} past ${s.mesh} runs: occupied ≈ <b>${fmt(s.occupied_c)} °C</b> <span class="muted">(${note})</span></div>`;
 }
 
 /* Duct network (part 04): each diffuser's flow against its design share. */

@@ -543,6 +543,20 @@ more), with the neutral plane at 1.04 m, and the energy balance closed to 0.0 % 
 bringing in 0.7 kW (with the buffer's top open, before PR 14: 546 against 476 m³/h, 1.02 m). That is the OpenFOAM test in `tests/case/test_openfoam_openings.py` (within
 20 %, neutral plane within 0.2 H of mid-height).
 
+**Doors opening and closing (O3)** run transient (`buoyantBoussinesqPimpleFoam`,
+`simulation/case/transient_doors.py`): the room is meshed twice with the same cells, the door
+open (O2, with its buffer) and the door's faces as a wall, and the run goes in segments,
+swapping the mesh each time the door opens or shuts and carrying every cell's values across.
+The door opens and closes at once, like a fast sliding door, and passes nothing while shut. The
+plan's porous zone switched in time was tried first and didn't block: a time-tabled momentum
+sink drove the door cells to the speed limit, and a velocity constraint or a Darcy zone of
+1e9 1/m² left the door passing what an open door passes. The exchange is measured row by row
+up the door plane; summing |flow| face by face counted noise beside the door as flow. In the
+test room (30 °C outside, 26.5 °C inside), 8 s openings let in 1.19 and 1.39 m³, about the
+steady open-door rate times the open time (0.152 m³/s × 8 s = 1.2 m³) and 2.1 to 2.4 times
+the per-cycle formula for a sliding door (0.57 m³, Kiel and Wilson's K with our 40 % sliding
+reduction). Which is nearer a real door isn't known without measurements (To verify).
+
 Air curtains are the weakest part. In the same room a 6 m/s curtain more than tripled the
 exchange (E = -2.0): against a 2 K difference it is far too strong, splits at the floor and pumps
 air both ways. A 1.5 m/s curtain cut the heat coming in by a third but not the volume, and that
@@ -777,6 +791,34 @@ comments in the room file, the method (solver, turbulence model, mesh, convergen
 balance, y+, validation), maps of temperature, speed and PMV at 0.6, 1.2 and 1.8 m and in the
 section, the local discomfort metrics, the checks and a conclusion. Print it to PDF from the
 browser.
+
+### Sensors and calibration
+
+`simulation/calibration.py` reads logger CSVs (time, x, y, z, T and optionally sensor, RH,
+speed), averages each sensor, and compares it with the run's air at that point (the cell holding
+it, or the nearest air cell). It tunes a few scenario inputs to the sensors by Gauss-Newton:
+each step runs CFD once per input with the input nudged, for the slopes, then once at the new
+values, within each input's bounds. The result is a scenario line for the room file, commented
+with the dataset and date. Inputs that act alike (a warmer supply and more gains both warm the
+whole room) fit the sensors without being told apart: tune one of them.
+
+No real room's sensor data exists yet. As a stand-in, a meeting-room run at a 17 °C supply was
+the "room": five sensors read off it, with 0.1 K of noise added. Starting from the room file's
+16 °C, calibration found 17.03 °C after two Gauss-Newton steps and five runs (about an hour on
+coarse, two cores), the error at the sensors falling from 1.03 K to 0.08 K, below the noise.
+
+### Surrogate
+
+`simulation/surrogate.py` takes a room's finished runs on one mesh (a sweep) and keeps the main
+patterns of their temperature fields (POD: the SVD of the stacked fields, to 99.9 % of the
+variance); radial basis functions interpolate each pattern's weight over the inputs that vary.
+A prediction is the mean plus the weighted patterns. Nine meeting-room runs (supply 14, 16 and
+18 °C by 400, 600 and 800 m³/h, coarse) gave three patterns. Predicting each run from the
+other eight, the error over the air was 0.26 to 0.66 K RMS and the occupied mean was off by
+0.18 to 0.54 K (median 0.40 K), largest at the edge of the range; a prediction takes 0.1 ms
+against about 12 minutes for the run. Once a room has a surrogate, the instant estimate shows
+it with that error, and says to run CFD when the inputs leave its runs' range. The 3D neural
+operator (C74) waits for a few hundred runs of a room and the BEAR-CFD benchmark.
 
 ## Performance
 

@@ -164,6 +164,28 @@ most five CFD runs); `fan-first` compares 24 °C without fans against 26.5 °C w
 runs every combination in a sweep file (see `simulation/sweep.py`). Every finished run has a
 printable report: **Open the report** under its results.
 
+## Doors in time, sensors and the surrogate
+
+```bash
+# A door opening and shutting (transient): air let in per cycle against the formula
+docker compose exec simulation /openfoam/run /app/.venv/bin/python -m \
+  simulation.case.transient_doors gate-holdroom --door "Aerobridge door" \
+  --open-s 8 --closed-s 22 --cycles 3 --case /app/runs/door-cycles
+# Sensor readings (CSV: time, x, y, z, T, and optionally sensor, RH, speed) against a run
+uv run python -m simulation.calibration compare runs/RUN_ID loggers.csv
+# Tune a scenario input to the sensors with CFD runs (one per input per step, plus one)
+docker compose exec simulation /app/.venv/bin/python -m simulation.calibration \
+  calibrate meeting-room /app/runs/loggers.csv --param supply_c:16:1:12:22
+# A surrogate from a room's finished runs on one mesh (a sweep), then a prediction
+uv run python -m simulation.surrogate build meeting-room --mesh coarse
+uv run python -m simulation.surrogate predict meeting-room --set supply_c=17
+```
+
+`calibrate` prints the tuned values and a scenario line to paste into the room file, commented
+with the dataset and date. Once a room has a surrogate, the instant estimate also shows its
+occupied temperature, with its error on runs it hadn't seen; outside the range of its runs it
+says to run CFD instead.
+
 ## A whole terminal
 
 A terminal file (`rooms/terminals/demo-terminal.yaml`) places room files side by side and pairs

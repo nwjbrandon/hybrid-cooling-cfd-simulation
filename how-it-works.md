@@ -84,6 +84,85 @@ floors each band mixes a floor's occupied air with the void beside it (the drop 
 the first floor's cooled zone). The memory guard estimated 2.6 GB and 3.6 GB for the two
 runs against the measured 1.9 GB and 2.5 GB, so on 8 ranks it errs on the safe side.
 
+### The whole terminal
+
+A terminal file places rooms side by side (`origin`) and pairs their openings (part 08). Two
+levels are built:
+
+**Level A, the network** (`simulation/terminal_network.py`). Each space is one well-mixed zone,
+or two when it is over 6 m tall: an occupied zone up to the highest supply or 2 m over the
+highest floor (at least 3 m), and the roof zone above it. The unknowns are each space's pressure
+and each zone's temperature, solved together by Newton's method (SciPy's `root`), as CONTAM
+does [WangChen07]:
+
+- **Openings.** On each side the pressure falls with height by that air's density
+  (Boussinesq, as the CFD takes it), so the flow is summed over 24 strips of the opening, each an
+  orifice, `q = C_d dA √(2|Δp|/ρ)` with C_d 0.6. With the neutral plane at mid-height the
+  strips add up to `(C_d/3) W √(g′H³)` [LaneSerff87, KielWilson89], and a pressure difference
+  alone gives `C_d A √(2Δp/ρ)`; the tests check both within 2 % and 1 %.
+- **Mass.** A space's supply less its return (`pressurisation_m3_h`, 0 by default) leaves by its
+  openings. A group of spaces with no path outdoors has no pressure level of its own; its first
+  space is held at 0.
+- **Heat.** Per zone: gains (the radiant part of a roof-zone source and the sun through glass land
+  on the floor), the envelope, the supply (all into the occupied zone), and air from each
+  neighbour at that neighbour's temperature. In a tall space, air also moves between the zones:
+  the net flow the occupied zone's mass balance needs, plus mixing both ways, a share of the
+  supply (`mixing`).
+- **CO₂** follows from the solved flows in one linear solve: people, each supply's recirculated
+  share and the air from each neighbour.
+- **Fans** raise the inside surface coefficient of the envelope: convection rises a median 47 %
+  at top speed [Solmaz26], applied to the convective 2.5 W/m²K of ISO 6946's 7.7 W/m²K.
+
+The demo terminal's 12 spaces and 17 connections solve in 20 to 50 ms, 50 spaces in a chain
+well under a second. Each space reports its occupied and roof temperatures, load, spare capacity
+(the supply's capacity at a 26 °C return, less the load), PMV in still air and at its fans, CO₂
+and its pressure, and is flagged short, warm or cool. The total load equals every space's gains
+and envelope plus the outdoor air's heat (a test checks it to 0.01 %). On the design day the
+arrival hall is the problem space: the 20 m open side to the train concourse (semi-outdoor,
+30 °C) lets in 18 m³/s and out 14 m³/s and holds the hall at 28 °C; the gates are over-cooled by
+the airside unit's 15 °C.
+
+**Level B, drill-down** (`simulation/terminal_drill.py`, **Run CFD of this space** on the
+terminal page). The space runs as an ordinary CFD run; each opening to a neighbour becomes an O1
+opening whose air beyond (temperature, CO₂ and pressure above still outdoor air at the room's
+floor) comes from the network, which exchanges pressure, the most stable coupling
+[WangChen07]; a door only partly open is narrowed to its open share. When the run finishes the
+network takes back, for that space: the occupied zone against the exhaust (temperature and CO₂),
+the air beside each opening against the exhaust, and, in a tall space, the roof rise, which sets
+its mixing. The network solves again and the neighbours see the change. `drill` on the command
+line repeats this until the network's flows through the space's openings change by less than
+5 %.
+
+The arrival hall was drilled on the facility mesh (296,000 air cells, 25 and 29 minutes of
+solving on 8 cores):
+
+| | Pass 1 | Pass 2 |
+| --- | --- | --- |
+| Network's occupied air before the run | 28.3 °C | 28.2 °C |
+| CFD occupied zone (exhaust) | 27.4 °C (27.6) | 27.6 °C (27.6) |
+| Roof rise in the CFD (top half less bottom half) | 0.2 K | 0.2 K |
+| Exchange through the concourse opening: network, CFD | 10.7, 17.1 m³/s | 14.7, 19.5 m³/s |
+| Each exit door: network, CFD | 0.45, 1.3 to 1.6 m³/s | 0.47, 1.1 to 1.5 m³/s |
+| Energy balance | +8.3 % | -23.3 % |
+| Change in the network's opening flows | 37 % | 4.8 % (stop) |
+
+The network and the CFD agree on the occupied temperature within 0.9 K before coupling and
+0.6 K after, inside the plan's 1 K. The flows don't agree: in the CFD about 8 to 13 m³/s comes in
+net through the concourse opening and leaves by the exits and the reclaim door, which the
+pressures the network imposes (0.3 to 0.6 Pa over outdoors) can't drive by themselves; the
+nozzles' jets entrain air along the hall, momentum the network has no term for. For this space
+the CFD's flows are the better answer. Both passes found the 8 m hall nearly mixed top to
+bottom, which set the network's default mixing (50 times the supply). The second run's energy
+balance is off by 23 %, with that much air passing through: treat drill-downs of spaces with
+large through-flow as indicative until the opening heat accounting is checked (To verify).
+
+The first attempts diverged and changed the CFD for every room: O2 door buffers now stop 1.5
+door heights up with a wall on top (above), and every case carries a 30 m/s speed limit
+(`limitVelocity`) for the first iterations. Without it the edges of the 20 m open side drew air
+in at 10⁷ m/s by iteration 13 on one pass and not on another; with it the limit caps up to 0.5 %
+of cells in the first few dozen iterations and none after about 60. A run still capped at the
+end is red under **Run quality**.
+
 ### Ducts, systems, levels and the equipment library
 
 **Ducts.** Without a duct network every diffuser gets its design share of the supply. With one
@@ -396,14 +475,20 @@ sides and transfer grilles, each `open` or `closed`; a scenario opens or closes 
 (`door_states`), so the gate holdroom's **boarding** scenario opens its aerobridge door.
 
 - **Doors (O2, the default)** open into a meshed buffer of outside air, 1.5 door heights deep
-  (2 to 6 m) and wider than the door, whose far sides and top are the boundary at outdoor
-  pressure and temperature. A boundary on the door plane itself dominated the error in a door-jet
+  (2 to 6 m), wider than the door and 1.5 door heights tall (at least 2 m above the door, at most
+  the room), whose far and end sides are the boundary at outdoor pressure and temperature; its top
+  is wall. With the top open too, the cells at the buffer's top corners, open on three faces,
+  drew air in at 190 m/s within seven iterations beside the 8 m arrival hall's 3 m doors
+  (PR 14). A boundary on the door plane itself dominated the error in a door-jet
   validation, and extending the domain fixed it [Singh 2025]. The wall beside the door, inside
   the buffer, is a baffle. Buffer cells are drawn in the 3D view but left out of every comfort
   statistic.
 - **Open sides (O1)** are the boundary themselves, for wide openings where a buffer would be big.
 - At either, `p_rgh` is held at the outdoor total pressure (outside air at rest), velocity follows
-  the pressure, and air coming in is at the outdoor temperature, CO₂ and moisture.
+  the pressure, and air coming in is at the outdoor temperature, CO₂ and moisture. An opening
+  onto another space can say what is beyond it instead (`outside_c`, `outside_co2_ppm`,
+  `outside_pressure_pa`, the last above still outdoor air at the room's floor); a terminal
+  drill-down sets them from the network.
 - With any opening open, every return takes its design flow, so the room is balanced and the
   opening carries only what buoyancy drives; the opening is the pressure reference.
 - **Air curtains** (`air_curtain`) hold the velocity in a strip of cells under the door head,
@@ -420,9 +505,9 @@ Q = (C_d / 3) · W · √(g′ H³),  g′ = g ΔT / T,  C_d ≈ 0.6      [Lane-
 ```
 
 with ΔT between the air beside the door and outdoors. In a 4 × 3 m room with a 0.9 × 2 m door
-and 30 °C outside, the CFD exchanged 546 m³/h each way against the formula's 476 m³/h (15 %
-more), with the neutral plane at 1.02 m, and the energy balance closed to 0.1 % with the door
-bringing in 0.7 kW. That is the OpenFOAM test in `tests/case/test_openfoam_openings.py` (within
+and 30 °C outside, the CFD exchanged 547 m³/h each way against the formula's 481 m³/h (14 %
+more), with the neutral plane at 1.04 m, and the energy balance closed to 0.0 % with the door
+bringing in 0.7 kW (with the buffer's top open, before PR 14: 546 against 476 m³/h, 1.02 m). That is the OpenFOAM test in `tests/case/test_openfoam_openings.py` (within
 20 %, neutral plane within 0.2 H of mid-height).
 
 Air curtains are the weakest part. In the same room a 6 m/s curtain more than tripled the

@@ -1,0 +1,6 @@
+# yaml-language-server: $schema=../../room.schema.json
+# The check-in zone in the demo terminal (part 08), open to the departure hall on its east side.
+extends: ../../check-in-zone.yaml
+id: demo-check-in
+openings:
+  - {name: Hall, kind: open_side, centre: [60, 15, 3], size: [0, 20, 6], connects_to: departure-hall, outside_c: 24}

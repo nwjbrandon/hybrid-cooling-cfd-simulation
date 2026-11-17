@@ -408,7 +408,10 @@ class Opening(BaseModel):
     default for doors) meshes a buffer of outdoor air beyond it, `buffer_m`
     deep, whose far sides are the pressure boundary: a door-plane boundary
     dominated the error in a door-jet validation [Singh25]. `connects_to` is
-    `outdoors` or a space in a terminal file (part 08).
+    `outdoors` or a space in a terminal file (part 08). `outside_c`,
+    `outside_co2_ppm` and `outside_pressure_pa` describe the air beyond when it
+    isn't still outdoor air: a neighbouring space, as written in the room file
+    or set by the terminal network for a drill-down run.
     """
 
     name: str
@@ -422,6 +425,26 @@ class Opening(BaseModel):
     model: Literal["auto", "O1", "O2"] = "auto"
     buffer_m: float | None = Field(default=None, gt=0)
     air_curtain: AirCurtain | None = None
+    outside_c: float | None = Field(
+        default=None,
+        ge=-10,
+        le=50,
+        description="Temperature of the air beyond; the scenario's outdoor air if "
+        "not given",
+    )
+    outside_co2_ppm: float | None = Field(
+        default=None, ge=0, description="CO2 beyond, ppm above outdoor (0 outdoors)"
+    )
+    outside_pressure_pa: float = Field(
+        default=0.0,
+        ge=-200,
+        le=200,
+        description="Pressure beyond, above still outdoor air's, at the room's floor",
+    )
+
+    def beyond_c(self, outdoor_c: float) -> float:
+        """Return the temperature of the air beyond the opening."""
+        return outdoor_c if self.outside_c is None else self.outside_c
 
     def resolved_model(self) -> str:
         """Return O2 for doors and grilles, O1 for open sides, unless set."""

@@ -52,15 +52,19 @@ def zone_energy_balance(loads: Loads) -> ZoneEstimate:
     room_c = (removal * supply_c + conductance * loads.outdoor_c + internal + solar) / (
         removal + conductance
     )
-    # Open doors exchange Q = (C_d / 3) W sqrt(g' H^3) each way, which grows with
-    # the square root of the difference: solved by fixed-point iteration.
+    # Open doors exchange Q = (C_d / 3) W sqrt(g' H^3) each way with the air
+    # beyond (outdoors or a neighbour), which grows with the square root of the
+    # difference: solved by fixed-point iteration.
     exchange = 0.0
     for _ in range(INFILTRATION_ITERATIONS if loads.openings else 0):
-        exchange = _infiltration_m3_s(loads, room_c)
+        flows = _exchanges(loads, room_c)
+        exchange = sum(q for q, _ in flows)
         infiltration = AIR_DENSITY_KG_M3 * AIR_CP_J_KG_K * exchange
+        brought = AIR_DENSITY_KG_M3 * AIR_CP_J_KG_K * sum(q * t for q, t in flows)
         updated = (
             removal * supply_c
-            + (conductance + infiltration) * loads.outdoor_c
+            + conductance * loads.outdoor_c
+            + brought
             + internal
             + solar
         ) / (removal + conductance + infiltration)
@@ -68,17 +72,10 @@ def zone_energy_balance(loads: Loads) -> ZoneEstimate:
             room_c = updated
             break
         room_c = 0.5 * (room_c + updated)
-    infiltration_w = (
-        AIR_DENSITY_KG_M3 * AIR_CP_J_KG_K * exchange * (loads.outdoor_c - room_c)
-    )
+    infiltration_w = _door_gain_w(loads, room_c)
     capacity = removal * (TARGET_ROOM_C - supply_c)
     load_at_target = (
-        internal
-        + loads.envelope_w(TARGET_ROOM_C)
-        + AIR_DENSITY_KG_M3
-        * AIR_CP_J_KG_K
-        * _infiltration_m3_s(loads, TARGET_ROOM_C)
-        * (loads.outdoor_c - TARGET_ROOM_C)
+        internal + loads.envelope_w(TARGET_ROOM_C) + _door_gain_w(loads, TARGET_ROOM_C)
     )
     return ZoneEstimate(
         room_c=room_c,
@@ -93,9 +90,18 @@ def zone_energy_balance(loads: Loads) -> ZoneEstimate:
     )
 
 
-def _infiltration_m3_s(loads: Loads, room_c: float) -> float:
-    """Return the buoyancy exchange through every open door and side."""
-    return sum(
-        buoyancy_exchange_m3_s(o.width_m, o.height_m, room_c, loads.outdoor_c)
-        for o in loads.openings
-    )
+def _exchanges(loads: Loads, room_c: float) -> list[tuple[float, float]]:
+    """Return each open door's buoyancy exchange and the temperature beyond it."""
+    flows = []
+    for o in loads.openings:
+        beyond = o.beyond_c(loads.outdoor_c)
+        flows.append(
+            (buoyancy_exchange_m3_s(o.width_m, o.height_m, room_c, beyond), beyond)
+        )
+    return flows
+
+
+def _door_gain_w(loads: Loads, room_c: float) -> float:
+    """Return the heat the doors' exchange brings in at a room temperature."""
+    rho_cp = AIR_DENSITY_KG_M3 * AIR_CP_J_KG_K
+    return rho_cp * sum(q * (t - room_c) for q, t in _exchanges(loads, room_c))

@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=../../room.schema.json
+# The departure hall in the demo terminal (part 08): the library hall with three entrance
+# doors and openings to check-in, security and the baggage reclaim. A door to another space
+# is taken, when this file runs alone, as opening on conditioned air at 24 °C; in the
+# terminal the network sets the air beyond.
+extends: ../../departure-hall.yaml
+id: demo-departure-hall
+openings:
+  - {name: Entrance 1, kind: door_sliding, centre: [37.5, 0, 1.5], size: [3, 0, 3]}
+  - {name: Entrance 2, kind: door_sliding, centre: [75, 0, 1.5], size: [3, 0, 3]}
+  - {name: Entrance 3, kind: door_sliding, centre: [112.5, 0, 1.5], size: [3, 0, 3]}
+  - {name: Check-in, kind: open_side, centre: [0, 30, 3], size: [0, 20, 6], connects_to: check-in, outside_c: 24}
+  - {name: Security, kind: open_side, centre: [45, 60, 1.5], size: [10, 0, 3], connects_to: security, outside_c: 24}
+  - {name: Reclaim, kind: open_side, centre: [150, 40, 2], size: [0, 10, 4], connects_to: reclaim, outside_c: 24}

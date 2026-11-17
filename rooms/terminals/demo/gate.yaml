@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=../../room.schema.json
+# A gate in the demo terminal (part 08): the library holdroom turned to face the apron to the
+# north (glazing and the aerobridge door on that wall), with a door to the pier on the south.
+extends: ../../gate-holdroom.yaml
+id: demo-gate
+external_walls:
+  - {edge: 2, u_value: 0.6, window_fraction: 0.85, window_u_value: 1.8, solar_w: 9000}
+openings:
+  - {name: Aerobridge door, kind: door_sliding, centre: [18.5, 15, 1.2], size: [1.8, 0, 2.4], state: closed}
+  - {name: Pier door, kind: open_side, centre: [8, 0, 1.5], size: [4, 0, 3], connects_to: pier, outside_c: 24}

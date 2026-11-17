@@ -168,7 +168,7 @@ def opening_geometry(room: Room) -> list[OpeningGeometry]:
             buffer_high = (
                 max(p[0] for p in points),
                 max(p[1] for p in points),
-                room.height_m,
+                buffer_top_m(opening, room.height_m),
             )
         shapes.append(
             OpeningGeometry(
@@ -176,6 +176,17 @@ def opening_geometry(room: Room) -> list[OpeningGeometry]:
             )
         )
     return shapes
+
+
+def buffer_top_m(opening: Opening, room_height_m: float) -> float:
+    """Return the top of an O2 buffer: 1.5 door heights up, at most the room's.
+
+    A buffer the full height of a tall room is an open-topped column of coarse
+    roof-space cells beside the facade; its top corners diverged in the arrival
+    hall (8 m) above a 3 m door (PR 14). Air through a door comes from near it.
+    """
+    top = opening.centre[2] + opening.height_m() / 2
+    return min(room_height_m, max(BUFFER_DOOR_HEIGHTS * top, top + BUFFER_MIN_M))
 
 
 def curtain_velocity(shape: OpeningGeometry) -> tuple[float, float, float]:

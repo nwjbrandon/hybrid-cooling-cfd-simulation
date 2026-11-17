@@ -1,0 +1,49 @@
+# The demo terminal (part 08): twelve spaces from the facility rooms, joined at their doors.
+# Invented, like its rooms: a real terminal needs its drawings and design loads. Landside, the
+# departure hall has check-in to the west, security to the north and the baggage reclaim to
+# the east; airside, a pier runs from security to four gates and the shops; arrivals open
+# into the train concourse. Coordinates are metres; each room's origin is its corner.
+id: demo-terminal
+name: Demo terminal
+description: >-
+  Twelve spaces: departure hall, check-in, security, a pier with four gates and airside shops,
+  baggage reclaim, arrival hall and train concourse. Invented for the demo.
+outdoor_c: 33
+spaces:
+  - {id: departure-hall, room: demo/hall.yaml}
+  - {id: check-in, room: demo/check-in.yaml, origin: [-60, 15, 0]}
+  - {id: security, room: demo/security.yaml, origin: [30, 60, 0]}
+  - {id: pier, room: demo/pier.yaml, origin: [0, 95, 0]}
+  - {id: gate-1, room: demo/gate.yaml, origin: [0, 107, 0]}
+  - {id: gate-2, room: demo/gate.yaml, origin: [30, 107, 0]}
+  - {id: gate-3, room: demo/gate.yaml, origin: [60, 107, 0]}
+  - {id: gate-4, room: demo/gate.yaml, origin: [90, 107, 0]}
+  - {id: atrium, room: demo/atrium.yaml, origin: [150, 80, 0]}
+  - {id: reclaim, room: demo/reclaim.yaml, origin: [150, 10, 0]}
+  - {id: arrivals, room: demo/arrivals.yaml, origin: [230, 15, 0]}
+  - {id: concourse, room: demo/concourse.yaml, origin: [290, 20, 0]}
+connections:
+  - {from: departure-hall.Check-in, to: check-in.Hall}
+  - {from: departure-hall.Security, to: security.Hall}
+  - {from: departure-hall.Reclaim, to: reclaim.Hall}
+  - {from: security.Pier, to: pier.Security}
+  - {from: pier.Gate 1, to: gate-1.Pier door}
+  - {from: pier.Gate 2, to: gate-2.Pier door}
+  - {from: pier.Gate 3, to: gate-3.Pier door}
+  - {from: pier.Gate 4, to: gate-4.Pier door}
+  - {from: pier.Atrium, to: atrium.Pier}
+  - {from: reclaim.Arrivals, to: arrivals.Reclaim}
+  - {from: arrivals.Concourse, to: concourse.West end}
+  # Entrance doors open about a third of the time.
+  - {from: departure-hall.Entrance 1, to: outdoors, state: {open_fraction: 0.3}}
+  - {from: departure-hall.Entrance 2, to: outdoors, state: {open_fraction: 0.3}}
+  - {from: departure-hall.Entrance 3, to: outdoors, state: {open_fraction: 0.3}}
+  - {from: arrivals.Exit 1, to: outdoors, state: {open_fraction: 0.3}}
+  - {from: arrivals.Exit 2, to: outdoors, state: {open_fraction: 0.3}}
+systems:
+  - {id: ahu-airside, supply_c: 15, serves: [pier, gate-1, gate-2, gate-3, gate-4]}
+scenarios:
+  hot-afternoon: {outdoor_c: 35}
+  quiet-night: {outdoor_c: 27, people_scale: 0.2}
+  doors-shut:
+    open: {departure-hall.Entrance 1: 0, departure-hall.Entrance 2: 0, departure-hall.Entrance 3: 0, arrivals.Exit 1: 0, arrivals.Exit 2: 0}

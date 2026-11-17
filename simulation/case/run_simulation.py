@@ -393,6 +393,7 @@ def _write_results(
             "oscillation_k": round(swing.oscillation_k, 3),
             "oscillation_pct": round(swing.oscillation_pct, 1),
             "unsteady": swing.unsteady,
+            "speed_limited_cells": limited_cells(plan.case_dir / "log.solver"),
         },
         "yplus": _yplus(time_dir),
         "resources": _resources(run_dir, monitor, int(float(time_dir.name)), cells),
@@ -463,6 +464,18 @@ def patch_sizes(boundary: Path) -> dict[str, int]:
     text = boundary.read_text()
     found = re.findall(r"(\w+)\s*\{[^}]*?nFaces\s+(\d+);", text)
     return {name: int(count) for name, count in found}
+
+
+_LIMITED = re.compile(rb"limitVelocity Limited (\d+) ")
+
+
+def limited_cells(log_path: Path) -> int:
+    """Return how many cells the speed limit capped in the log's last iteration."""
+    with log_path.open("rb") as log:
+        log.seek(0, os.SEEK_END)
+        log.seek(max(0, log.tell() - LOG_TAIL_BYTES * 4))
+        found = _LIMITED.findall(log.read())
+    return int(found[-1]) if found else 0
 
 
 def last_iteration(log_path: Path) -> int:

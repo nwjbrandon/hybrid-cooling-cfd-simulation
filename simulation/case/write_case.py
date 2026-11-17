@@ -283,7 +283,6 @@ def write_fields(plan: CasePlan, patch_faces: dict[str, int]) -> None:
     """
     start_k = plan.zone.room_c + KELVIN
     walls = "(" + "|".join([*WALL_PATCHES, "baffle_.*"]) + ")"
-    outdoor_k = plan.loads.outdoor_c + KELVIN
     supplies = list(zip(plan.supply_patches(), plan.loads.supplies, strict=True))
     returns = list(zip(plan.return_patches(), plan.return_flows(), strict=True))
     supply_areas = {
@@ -317,8 +316,14 @@ def write_fields(plan: CasePlan, patch_faces: dict[str, int]) -> None:
         opening=None,
     ):
         boundary = {f'"{walls}"': wall}
-        for patch in plan.opening_patches():
-            boundary[patch] = opening if opening is not None else out
+        for shape in plan.openings:
+            boundary[shape.patch] = (
+                out
+                if opening is None
+                else opening(shape)
+                if callable(opening)
+                else opening
+            )
         for patch, supply in supplies:
             boundary[patch] = inlet(supply, patch)
         for patch, flow in returns:
@@ -395,10 +400,10 @@ def write_fields(plan: CasePlan, patch_faces: dict[str, int]) -> None:
             "outlets": {b.intake_patch: {"fraction": 1}},
             "value": f"uniform {start_k:.4f}",
         },
-        opening={
+        opening=lambda shape: {
             "type": "inletOutlet",
-            "inletValue": f"uniform {outdoor_k:.4f}",
-            "value": f"uniform {outdoor_k:.4f}",
+            "inletValue": f"uniform {_beyond_k(plan, shape):.4f}",
+            "value": f"uniform {_beyond_k(plan, shape):.4f}",
         },
     )
 
@@ -415,7 +420,13 @@ def write_fields(plan: CasePlan, patch_faces: dict[str, int]) -> None:
         intake=lambda b: {"type": "fixedFluxPressure", "value": "uniform 0"},
         # Outside air at rest: p_rgh is uniform there (its own hydrostatic head is
         # in p_rgh's definition), less the dynamic head where air comes in.
-        opening={"type": "totalPressure", "p0": "uniform 0", "value": "uniform 0"},
+        # A neighbouring space (a terminal drill-down) adds its pressure above
+        # still outdoor air at the room's floor, kinematic like p_rgh.
+        opening=lambda shape: {
+            "type": "totalPressure",
+            "p0": f"uniform {_beyond_p(shape):.6g}",
+            "value": f"uniform {_beyond_p(shape):.6g}",
+        },
     )
     field(
         "p",
@@ -430,7 +441,6 @@ def write_fields(plan: CasePlan, patch_faces: dict[str, int]) -> None:
     )
     for name in SCALARS:
         value = supply_value(plan, name)
-        outside = f"uniform {outdoor_scalar(plan, name):.6g}"
         zero = "uniform 0"
         field(
             name,
@@ -445,7 +455,11 @@ def write_fields(plan: CasePlan, patch_faces: dict[str, int]) -> None:
                 "outlets": {b.intake_patch: {"fraction": 1}},
                 "value": "uniform 0",
             },
-            opening={"type": "inletOutlet", "inletValue": outside, "value": outside},
+            opening=lambda shape, n=name: {
+                "type": "inletOutlet",
+                "inletValue": f"uniform {outdoor_scalar(plan, n, shape):.6g}",
+                "value": f"uniform {outdoor_scalar(plan, n, shape):.6g}",
+            },
         )
     k = f"uniform {INITIAL_K_M2_S2}"
     epsilon = f"uniform {INITIAL_EPSILON_M2_S3}"
@@ -512,17 +526,36 @@ def write_fields(plan: CasePlan, patch_faces: dict[str, int]) -> None:
     )
 
 
-def outdoor_scalar(plan: CasePlan, field: str) -> float:
+def _beyond_k(plan: CasePlan, shape: OpeningGeometry) -> float:
+    return shape.opening.beyond_c(plan.loads.outdoor_c) + KELVIN
+
+
+def _beyond_p(shape: OpeningGeometry) -> float:
+    return shape.opening.outside_pressure_pa / AIR_DENSITY_KG_M3
+
+
+def outdoor_scalar(
+    plan: CasePlan, field: str, shape: OpeningGeometry | None = None
+) -> float:
     """Return a scalar's value in the outside air coming in through an opening.
 
-    CO2 is ppm above outdoor and age starts at the opening, so both are 0.
-    Moisture (g/kg above the supply) is the outdoor humidity ratio less the
-    room's at its design RH, plus the people's rise over the supply.
+    CO2 is ppm above outdoor (0, or a neighbour's `outside_co2_ppm`) and age
+    starts at the opening (0). Moisture (g/kg above the supply) is the outdoor
+    humidity ratio less the room's at its design RH, plus the people's rise
+    over the supply; a neighbouring space is taken at the room's design RH at
+    its own temperature.
     """
+    beyond = shape.opening if shape is not None else None
+    if field == "co2":
+        return (beyond.outside_co2_ppm or 0.0) if beyond else 0.0
     if field != "h2o":
         return 0.0
     loads = plan.loads
-    outdoor = float(humidity_ratio(loads.outdoor_c, plan.scenario.outdoor_rh_pct))
+    outdoor = float(
+        humidity_ratio(loads.outdoor_c, plan.scenario.outdoor_rh_pct)
+        if beyond is None or beyond.outside_c is None
+        else humidity_ratio(beyond.outside_c, plan.scenario.rh_pct)
+    )
     room = float(humidity_ratio(plan.zone.room_c, plan.scenario.rh_pct))
     flow = loads.supply_flow_m3_s()
     moisture = sum(p.moisture_kg_s for p in loads.people)
@@ -913,9 +946,10 @@ TOLERANCE_M = 1e-4
 def _opening_sets(plan: CasePlan, shape: OpeningGeometry, patches: str) -> list[dict]:
     """Return the face sets for an opening: its patch and, for O2, its baffle.
 
-    O1: the wall faces on the opening. O2: the buffer's far, side and top faces
-    become the patch, and the wall faces beside the door inside the buffer
-    (internal faces, since there is air on both sides) become a baffle.
+    O1: the wall faces on the opening. O2: the buffer's far and side faces
+    become the patch (its top is wall), and the wall faces beside the door
+    inside the buffer (internal faces, since there is air on both sides)
+    become a baffle.
     """
     across = 0 if abs(shape.outward[0]) > abs(shape.outward[1]) else 1
     wall = shape.low[across]
@@ -942,6 +976,10 @@ def _opening_sets(plan: CasePlan, shape: OpeningGeometry, patches: str) -> list[
     outer_low = [v - TOLERANCE_M for v in shape.buffer_low]
     outer_high = [v + TOLERANCE_M for v in shape.buffer_high]
     outer_low[2] = TOLERANCE_M  # not the ground
+    # Nor the top: a wall there. A cell open on three faces at the top corners
+    # (far side, end side and top) drew air in at 190 m/s by iteration 7 in the
+    # arrival hall (PR 14); the vertical sides alone carry the exchange.
+    outer_high[2] = shape.buffer_high[2] - TOLERANCE_M
     if shape.outward[across] > 0:
         outer_low[across] = wall + TOLERANCE_M  # not the building's wall
     else:
@@ -1064,15 +1102,28 @@ def _device_zones(plan: CasePlan) -> list:
     return [*devices.momentum, *devices.velocity] if devices else []
 
 
+SPEED_LIMIT_M_S = 30
+
+
 def _sources(plan: CasePlan) -> dict:
     # Buoyancy production of k and epsilon, which OpenFOAM's k-epsilon models omit;
     # `rhok` is the Boussinesq solver's density field [OF-bTS].
     sources: dict[str, dict] = {
+        # A guard for the first iterations, far above any real speed in a room
+        # (jets reach about 15 m/s): the edges of a big open side drew air in at
+        # 1e7 m/s by iteration 13 in a terminal drill-down (PR 14). It stops
+        # acting once the flow forms; the summary reports the cells it still caps.
+        "limitVelocity": {
+            "type": "limitVelocity",
+            "selectionMode": "all",
+            "U": "U",
+            "max": SPEED_LIMIT_M_S,
+        },
         "buoyancyTurbSource": {
             "type": "buoyancyTurbSource",
             "selectionMode": "all",
             "rho": "rhok",
-        }
+        },
     }
     rho_cp = AIR_DENSITY_KG_M3 * AIR_CP_J_KG_K
     for zone in plan.selection.envelope:

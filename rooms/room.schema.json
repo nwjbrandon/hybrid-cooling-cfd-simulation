@@ -1244,7 +1244,7 @@
       "type": "object"
     },
     "Opening": {
-      "description": "A door or open side in a wall: air moves through it both ways.\n\n`centre`/`size` give the rectangle on the wall (size 0 across the wall).\n`model`: `O1` is a pressure boundary on the opening itself; `O2` (the\ndefault for doors) meshes a buffer of outdoor air beyond it, `buffer_m`\ndeep, whose far sides are the pressure boundary: a door-plane boundary\ndominated the error in a door-jet validation [Singh25]. `connects_to` is\n`outdoors` or a space in a terminal file (part 08).",
+      "description": "A door or open side in a wall: air moves through it both ways.\n\n`centre`/`size` give the rectangle on the wall (size 0 across the wall).\n`model`: `O1` is a pressure boundary on the opening itself; `O2` (the\ndefault for doors) meshes a buffer of outdoor air beyond it, `buffer_m`\ndeep, whose far sides are the pressure boundary: a door-plane boundary\ndominated the error in a door-jet validation [Singh25]. `connects_to` is\n`outdoors` or a space in a terminal file (part 08). `outside_c`,\n`outside_co2_ppm` and `outside_pressure_pa` describe the air beyond when it\nisn't still outdoor air: a neighbouring space, as written in the room file\nor set by the terminal network for a drill-down run.",
       "properties": {
         "name": {
           "title": "Name",
@@ -1398,6 +1398,67 @@
             }
           ],
           "default": null
+        },
+        "outside_c": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "maximum": 50,
+                  "minimum": -10,
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Temperature of the air beyond; the scenario's outdoor air if not given",
+          "title": "Outside C"
+        },
+        "outside_co2_ppm": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "CO2 beyond, ppm above outdoor (0 outdoors)",
+          "title": "Outside Co2 Ppm"
+        },
+        "outside_pressure_pa": {
+          "anyOf": [
+            {
+              "maximum": 200,
+              "minimum": -200,
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+            }
+          ],
+          "title": "Outside Pressure Pa",
+          "description": "Pressure beyond, above still outdoor air's, at the room's floor",
+          "default": 0.0
         }
       },
       "required": [

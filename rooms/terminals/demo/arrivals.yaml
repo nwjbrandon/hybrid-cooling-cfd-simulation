@@ -1,0 +1,34 @@
+# yaml-language-server: $schema=../../room.schema.json
+# Invented for the demo terminal (part 08) from typical layouts: sizes, loads and flows are
+# typical values, not measured. Greeters waiting at 0.25 a square metre by the customs exit,
+# a glazed south façade with two exit doors, LED lights 8 W/m² and a roof gain. About 70 kW
+# sensible, cooled by eight wall nozzles 4 m up at 14 °C, returns low on the north wall.
+id: demo-arrivals
+name: Arrival hall
+description: >-
+  A 60 × 30 × 8 m arrival hall between the baggage reclaim and the train concourse, with
+  greeters at the customs exit and two doors to the kerb. Invented for the demo terminal.
+footprint: [[0, 0], [60, 0], [60, 30], [0, 30]]
+height_m: 8
+supplies:
+  - pattern: {line: 8, spacing: 7, origin: [5.5, 30, 4], direction: [1, 0, 0]}
+    item: {name: Nozzle, kind: nozzle, size: [0.4, 0, 0.4], flow_m3_h: 3000, temperature_c: 14, throw_m: 15, discharge_angle_deg: 10}
+returns:
+  - pattern: {line: 4, spacing: 14, origin: [9, 30, 0.6], direction: [1, 0, 0]}
+    item: {name: Return, size: [4, 0, 1]}
+people:
+  - {name: Greeters, centre: [20, 20, 0.85], size: [30, 14, 1.7], count: 0, model: crowd, posture: standing, density_per_m2: 0.25}
+  - {name: Passing passengers, centre: [40, 10, 0.85], size: [36, 12, 1.7], count: 0, model: crowd, posture: standing, density_per_m2: 0.2}
+heat_sources:
+  - {name: Lights, kind: lights, subtype: led, centre: [30, 15, 7.6], size: [58, 28, 0.2], watts: 14400}
+  - {name: Roof gain, kind: equipment, subtype: no_fan, centre: [30, 15, 7.9], size: [60, 30, 0.2], watts: 15000}
+external_walls:
+  - {edge: 0, window_fraction: 0.7, window_u_value: 1.8, solar_w: 15000}
+openings:
+  - {name: Exit 1, kind: door_sliding, centre: [20, 0, 1.5], size: [3, 0, 3]}
+  - {name: Exit 2, kind: door_sliding, centre: [40, 0, 1.5], size: [3, 0, 3]}
+  - {name: Reclaim, kind: door_sliding, centre: [0, 25, 1.5], size: [0, 8, 3], connects_to: reclaim, outside_c: 24}
+  - {name: Concourse, kind: open_side, centre: [60, 15, 3], size: [0, 20, 6], connects_to: concourse, outside_c: 24}
+outdoor_c: 33
+clo: 0.6
+met: 1.4

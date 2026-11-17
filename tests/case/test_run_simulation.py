@@ -108,3 +108,18 @@ def test_a_tool_killed_for_memory_says_so_plainly(tmp_path, box_room, monkeypatc
     error = read_status(folder).error
     assert error.startswith("Ran out of memory while meshing (peak ")
     assert "Use a coarser mesh or a bigger machine" in error
+
+
+def test_limited_cells_reads_the_last_iteration(tmp_path):
+    from simulation.case.run_simulation import limited_cells
+
+    log = tmp_path / "log.solver"
+    log.write_text(
+        "limitVelocity limitVelocity Limited 496 (0.17%) of cells, 16 (0.08%)\n"
+        "Time = 2\nlimitVelocity limitVelocity Limited 0 (0%) of cells, 0 (0%)\n"
+    )
+    assert limited_cells(log) == 0
+    log.write_text("Time = 1\n")
+    assert limited_cells(log) == 0
+    log.write_text("limitVelocity limitVelocity Limited 7 (0%) of cells\n")
+    assert limited_cells(log) == 7

@@ -142,6 +142,15 @@ def _opening(opening: dict, spare_w: float | None) -> Check:
 def _run(summary: dict) -> Check:
     energy = abs(summary["energy"]["error_pct"])
     convergence = summary.get("convergence") or {}
+    capped = convergence.get("speed_limited_cells", 0)
+    if capped:
+        return Check(
+            "run",
+            "Run quality",
+            "red",
+            f"the 30 m/s speed limit still caps {capped} cells at the end: the flow "
+            "there isn't a solution",
+        )
     if not summary.get("settled", False) or energy > ENERGY_RED_PCT:
         return Check(
             "run",

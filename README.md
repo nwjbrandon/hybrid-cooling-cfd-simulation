@@ -164,6 +164,31 @@ most five CFD runs); `fan-first` compares 24 °C without fans against 26.5 °C w
 runs every combination in a sweep file (see `simulation/sweep.py`). Every finished run has a
 printable report: **Open the report** under its results.
 
+## A whole terminal
+
+A terminal file (`rooms/terminals/demo-terminal.yaml`) places room files side by side and pairs
+their doors; **Terminal view** on the page (or `/terminal`) shows it. Each space is a well-mixed
+zone (two, occupied and roof, when it is over 6 m tall), joined to its neighbours and outdoors at
+its openings, and the whole network solves in a few tens of milliseconds, so the plan recolours
+as you change the outdoor temperature, the people or how far each door is open. Spaces short of
+capacity, too warm or over-cooled are listed. Click one and **Run CFD of this space** to drill
+down: the run takes the air beyond each opening (temperature, CO₂, pressure) from the network,
+and once it finishes the network uses its result for that space. From the command line:
+
+```bash
+uv run python -m simulation.terminal_drill network rooms/terminals/demo-terminal.yaml
+docker compose exec simulation /openfoam/run /app/.venv/bin/python -m simulation.terminal_drill \
+  drill /app/rooms/terminals/demo-terminal.yaml arrivals --mesh facility --cores 8
+```
+
+`drill` alternates CFD and network until the flows through the space's openings change by less
+than 5 % (at most `--passes`, default 3). A terminal file lists `spaces` (`id`, `room`, `origin`,
+optional `scenario` and `pressurisation_m3_h`), `connections` (`from: space.Opening`, `to:
+space.Opening` or `outdoors`, optional `state: {open_fraction}`), `systems` (a supply temperature
+for the spaces a unit serves) and `scenarios`. Paired openings must match in size within 5 cm
+and meet within 0.5 m; an opening that says `connects_to` a space must be paired. The demo's
+twelve spaces are invented, like its rooms.
+
 ## Add a room
 
 Each room is one YAML file. Put it in `rooms/` to add it to the library (the folder is mounted

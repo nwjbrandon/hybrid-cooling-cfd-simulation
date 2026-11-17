@@ -3,9 +3,9 @@
 Plan written 2026-11-17. Building on branch `simulation-improvements` (one commit per PR). Start with **Start here** in the
 [README](README.md#start-here-for-the-agent-building-this).
 
-## Where we stopped (2026-11-17)
+## Where we stopped (2026-11-18)
 
-PRs 1 to 13 are committed. Next: PR 14 (terminal levels A and B). Still open from earlier PRs:
+PRs 1 to 14 are committed. Next: PR 15 (terminal level C on a cluster; code and Terraform only, no AWS apply). Still open from earlier PRs:
 
 1. The gate-holdroom `boarding` run was stopped at iteration ~2,900 (run folder
    `20261117-060534-f6b61d`, unfinished): re-run it (`simulate gate-holdroom --scenario
@@ -16,6 +16,9 @@ PRs 1 to 13 are committed. Next: PR 14 (terminal levels A and B). Still open fro
    model that passes the throw test.
 4. PR 13: the departure hall on the facility instance (Terraform written, not applied); the
    atrium's unsteadiness and 12 % heat imbalance (To verify).
+5. PR 14: the O2 buffer and speed-limit changes touch every room with a door: the holdroom
+   `boarding` re-run and the validation table re-run (items 1 and 2) cover them. The opening
+   heat accounting with large through-flow (To verify).
 
 ## Plan changes
 
@@ -260,6 +263,46 @@ Record here any change to the plan made while building (what, why, which part wa
   hall's floor tiles were flagged for putting cold air low, which is their job.
 - 2026-11-17, PR 10: the office floor's 120 duct segments are written by
   `scripts/office_floor_room.py`, not by hand.
+- 2026-11-18, PR 14: **the two-zone split** is not a fixed share of the height: the occupied
+  zone runs up to the highest supply or 2 m over the highest floor (at least 3 m), and a roof
+  zone under 1 m deep is merged. At mid-height the reclaim's ceiling diffusers fell in the roof
+  zone and made it 6 K colder than the occupied zone. Supplies feed the occupied zone; the
+  radiant part of roof-zone gains and the sun land on the floor (part 08 says only "occupied and
+  roof").
+- 2026-11-18, PR 14: **mixing between the zones** (`mixing`, a share of the supply) is an input
+  that a drill-down fits from its CFD roof rise; its default is fitted to the arrival hall's
+  drill-down. Without it a hall whose supply and returns are both low (the departure hall) has
+  no way for roof heat to leave.
+- 2026-11-18, PR 14: the network solves heat and mass together with SciPy's `root` (hybr, then
+  Levenberg-Marquardt if that fails), and opening flow is integrated over 24 strips of height
+  rather than switching between a large-opening and a small-opening formula: the strips give
+  both formulas exactly. A group of spaces with no path outdoors has its first space's pressure
+  held at 0 (it has no pressure level of its own).
+- 2026-11-18, PR 14: drill-down coupling exchanges the air beyond each opening (temperature, CO2,
+  pressure above still outdoor air at the room's floor) as new `Opening` fields; the CFD's
+  occupied/exhaust share, CO2 share, air beside each opening and roof rise come back. The
+  network's spare capacity is capacity at 26 °C return less the current load.
+- 2026-11-18, PR 14: the terminal view is its own page (`/terminal`, `terminal.html`), not a tab
+  of the 2,200-line `index.html`; a drill-down from it is an ordinary queued run tagged with its
+  terminal and space. Terminal files and their rooms live in `rooms/terminals/` so the library
+  list doesn't show them; the demo's variants `extends` the library rooms.
+- 2026-11-18, PR 14: **O2 door buffers changed**: 1.5 door heights tall (at least 2 m over the
+  door, at most the room) with a wall on top. A full-height buffer with an open top diverged
+  beside the 8 m arrival hall's 3 m doors: cells at its top corners, open on three faces, drew
+  air in at 190 m/s by iteration 7. Bisected by run: no openings stable, the 20 m open side
+  stable, the internal 8 m door stable, the two outdoor doors divergent with or without the
+  external wall.
+- 2026-11-18, PR 14: the departure-hall drill-down test (part 08) is done on the arrival hall:
+  the hall needs the facility instance. Occupied air within 0.9 K before coupling and 0.6 K
+  after (two passes, flows settled to 4.8 %); the opening flows don't match (momentum the
+  network lacks), recorded in how-it-works.
+- 2026-11-18, PR 14: **every case carries a 30 m/s speed limit** (`limitVelocity`): a drill-down
+  pass blew up at the edges of the 20 m open side by iteration 13 where the same case had
+  survived on the pass before. It acts only in the first few dozen iterations; a run still
+  capped at the end is red. Part 02 doesn't mention it; recorded here.
+- 2026-11-18, PR 14: the default mixing between a tall space's zones is 50 times its supply,
+  from the arrival hall's two drill-down passes (61 and 46): the CFD found that 8 m hall nearly
+  mixed. Halls built to stratify need their own drill-down.
 - 2026-11-18, PR 13: the `facility` preset gives devices 25 cm cells, not 10: on a structured
   grid each nozzle position refines a band across the whole hall, and 10 cm put the departure
   hall far over budget. Budget 3 M cells; a run over it is refused with memory and hours.
@@ -370,6 +413,9 @@ Validation data in figures only (PR 7), to digitise into `validation/<case>/meas
   the instantaneous error 0 to +21 % and never negative (more heat leaves than goes in). Try
   the medium mesh and check the free return's backflow before trusting data hall results
 - [ ] A ceiling-diffuser model that passes the throw test (PR 10)
+- [ ] Drill-down with large through-flow: the arrival hall's second pass closed its energy
+  balance to -23 % (first pass +8 %) with 13 m³/s passing through; check how opening heat is
+  counted when an opening's net flow isn't zero (PR 14)
 - [ ] Mall atrium (facility): monitors swing 0.16 K (15 %), averaged heat balance +12.3 %; the
   check-in zone hit 6,000 iterations unsettled (+1.1 %, not trending) (PR 13)
 - [ ] `externalWallHeatFluxTemperature` with `kappaMethod lookup` in `buoyantBoussinesqSimpleFoam` (spike)
@@ -539,7 +585,16 @@ All 14 decided on 2026-11-17: follow the recommendations.
   - Checked: unit tests (budget refusal, departure hall memory, stratification, tall slices),
     lint, terraform validate/fmt; OpenFOAM: check-in zone (332k cells, +1.1 %, 1.7 K roof over
     occupied) and atrium (599k, +12.3 %, unsteady, 4.3 K) on 8 ranks
-- [ ] PR 14: terminal levels A and B
+- [x] PR 14: terminal network (level A) and drill-down (level B) (C45, C46, C77)
+  - `simulation/terminal.py` (terminal files, pairing, systems, scenarios),
+    `simulation/terminal_network.py` (zones, strip-integrated openings, Newton, CO2, drill
+    results, fan surface convection), `simulation/terminal_drill.py` (drill room, coupling,
+    CLI); per-opening outside air (`outside_c`, `outside_co2_ppm`, `outside_pressure_pa`);
+    `/terminal` page and `/api/terminals`; the demo terminal (12 spaces, 3 new rooms)
+  - Checked: unit tests (door against the exchange formula, pressure orifice, stack effect,
+    load balance, 50 spaces under a second, loader errors, drill rooms, API), lint, page
+    (headless: recolouring, sliders, drill button, phone width, dark); OpenFOAM: tests, door
+    example re-measured, arrival hall drill-down (two passes, 0.6 K)
 - [ ] PR 15: terminal level C on a cluster
 - [ ] PR 16: transient doors; calibration; surrogate
 - [ ] PR 17: aircraft cabin sections; A1–A4

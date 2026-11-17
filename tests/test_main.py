@@ -307,3 +307,51 @@ def test_import_dxf_plan(client):
     assert client.post("/api/rooms/check", content=text).status_code == 200
     bad = client.post("/api/rooms/import-dxf", params={"height_m": 3}, content=b"nope")
     assert bad.status_code == 422
+
+
+def test_terminal_routes(client):
+    listed = client.get("/api/terminals").json()
+    assert [t["id"] for t in listed] == ["demo-terminal"]
+    layout = client.get("/api/terminals/demo-terminal").json()
+    assert len(layout["spaces"]) == 12
+    assert layout["network"]["converged"]
+    hall = next(s for s in layout["spaces"] if s["id"] == "departure-hall")
+    assert hall["occupied_top_m"] == 5
+    concourse = next(s for s in layout["spaces"] if s["id"] == "concourse")
+    assert concourse["footprint"][0] == [290, 20]
+    assert client.get("/terminal").status_code == 200
+
+
+def test_terminal_what_if_resolves_the_network(client):
+    base = client.post("/api/terminals/demo-terminal/network", json={}).json()
+    hot = client.post(
+        "/api/terminals/demo-terminal/network",
+        json={"scenario": "hot-afternoon", "adjust": {"outdoor_c": 38}},
+    ).json()
+    assert hot["outdoor_c"] == 38
+    assert hot["total_load_w"] > base["total_load_w"]
+    bad = client.post(
+        "/api/terminals/demo-terminal/network",
+        json={"adjust": {"open": {"nowhere": 0.5}}},
+    )
+    assert bad.status_code == 422
+    assert "no such connection" in bad.json()["detail"]
+    assert client.get("/api/terminals/nope").status_code == 404
+
+
+def test_terminal_drill_queues_a_tagged_run(client):
+    response = client.post(
+        "/api/terminals/demo-terminal/spaces/security/drill", json={"mesh": "coarse"}
+    )
+    assert response.status_code == 202
+    run_id = response.json()["id"]
+    assert client.fake.submitted == [run_id]
+    detail = client.get(f"/api/runs/{run_id}").json()
+    tag = detail["request"]["terminal"]
+    assert tag["terminal"] == "demo-terminal"
+    assert tag["space"] == "security"
+    openings = {o["name"]: o for o in detail["request"]["room"]["openings"]}
+    assert openings["Hall"]["model"] == "O1"
+    assert openings["Hall"]["outside_c"]
+    missing = client.post("/api/terminals/demo-terminal/spaces/nowhere/drill", json={})
+    assert missing.status_code == 404

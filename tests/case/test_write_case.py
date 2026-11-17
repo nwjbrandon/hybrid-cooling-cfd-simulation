@@ -27,6 +27,8 @@ def test_system_files(plan):
     options = (case / "constant/fvOptions").read_text()
     assert "scalarSemiImplicitSource" in options
     assert "vectorSemiImplicitSource" in options  # diffuser jets and fan thrust
+    assert "type limitVelocity;" in options
+    assert "max 30;" in options
     control = (case / "system/controlDict").read_text()
     assert "type probes;" in control
     assert f"writeInterval {plan.snapshot_every};" in control
@@ -189,3 +191,40 @@ def test_turbulence_has_floors_for_k_and_epsilon(plan):
     text = (plan.case_dir / "constant/turbulenceProperties").read_text()
     assert "epsilonMin 1e-07;" in text
     assert "kMin 1e-08;" in text
+
+
+def test_each_opening_takes_its_own_air_beyond(tmp_path, box_room):
+    """Outdoors stays outdoors; a neighbour (a terminal drill-down) brings its own."""
+    from simulation.room import Opening
+
+    x1, y1 = box_room.footprint[1]
+    outdoors = Opening(
+        name="Outdoors",
+        kind="open_side",
+        model="O1",
+        centre=(x1 / 2, 0, 1),
+        size=(1, 0, 2),
+    )
+    neighbour = Opening(
+        name="Neighbour",
+        kind="open_side",
+        model="O1",
+        centre=(x1, y1 / 2, 1),
+        size=(0, 1, 2),
+        connects_to="hall",
+        outside_c=21.5,
+        outside_co2_ppm=150,
+        outside_pressure_pa=0.6,
+    )
+    room = box_room.model_copy(update={"openings": [outdoors, neighbour]})
+    plan = plan_case(tmp_path, room, room.default_scenario(), "coarse")
+    write_fields(plan, {"supply_0": 4, "return_0": 4})
+    t = (tmp_path / "0/T").read_text()
+    outdoor_k = room.default_scenario().outdoor_c + 273.15
+    assert f"inletValue uniform {outdoor_k:.4f};" in t
+    assert "inletValue uniform 294.6500;" in t
+    assert "p0 uniform 0.5;" in (tmp_path / "0/p_rgh").read_text()
+    assert "p0 uniform 0;" in (tmp_path / "0/p_rgh").read_text()
+    co2 = (tmp_path / "0/co2").read_text()
+    assert "inletValue uniform 150;" in co2
+    assert "inletValue uniform 0;" in co2

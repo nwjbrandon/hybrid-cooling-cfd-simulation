@@ -555,17 +555,15 @@ def _openings(
                 neutral = heights[k - 1] + share * (heights[k] - heights[k - 1])
                 break
         inside_c = float(fields.air_c[near].mean()) if near.any() else plan.zone.room_c
+        beyond = shape.opening.beyond_c(plan.loads.outdoor_c)
         formula = buoyancy_exchange_m3_s(
-            shape.opening.width_m(),
-            shape.opening.height_m(),
-            inside_c,
-            plan.loads.outdoor_c,
+            shape.opening.width_m(), shape.opening.height_m(), inside_c, beyond
         )
         results.append(
             {
                 **flow,
                 "inside_c": round(inside_c, 2),
-                "outdoor_c": plan.loads.outdoor_c,
+                "outdoor_c": beyond,
                 "neutral_plane_m": None if neutral is None else round(neutral, 2),
                 "formula_exchange_m3_s": round(formula, 4),
                 # An air curtain is scored by the share of the open door's

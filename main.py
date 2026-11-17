@@ -50,8 +50,21 @@ from simulation.runs import (
     run_folder,
     runs_dir_or_default,
 )
+from simulation.terminal import (
+    ResolvedTerminal,
+    TerminalError,
+    TerminalScenario,
+    find_terminal_file,
+    load_terminal,
+    read_terminal,
+    terminal_files,
+    world,
+)
+from simulation.terminal_drill import drill_request, find_drills
+from simulation.terminal_network import Network, occupied_top_m
 
 PAGE = Path(__file__).resolve().parent / "index.html"
+TERMINAL_PAGE = PAGE.parent / "terminal.html"
 
 
 def _cores() -> int:
@@ -91,6 +104,139 @@ class RunDetail(BaseModel):
 def page() -> FileResponse:
     """Return the web page."""
     return FileResponse(PAGE)
+
+
+@app.get("/terminal", include_in_schema=False)
+def terminal_page() -> FileResponse:
+    """Return the terminal view."""
+    return FileResponse(TERMINAL_PAGE)
+
+
+class TerminalWhatIf(BaseModel):
+    """A terminal scenario and the page's changes on top of it."""
+
+    scenario: str | None = None
+    adjust: TerminalScenario = TerminalScenario()
+
+
+class DrillRequest(BaseModel):
+    """Run CFD of one terminal space with the network's boundaries."""
+
+    scenario: str | None = None
+    mesh: MeshPreset = "facility"
+
+
+@app.get("/api/terminals")
+def terminals() -> list[dict]:
+    """Return the library's terminals."""
+    found = []
+    for path in terminal_files():
+        try:
+            terminal = read_terminal(path)
+        except TerminalError:
+            continue
+        found.append(
+            {
+                "id": terminal.id,
+                "name": terminal.name,
+                "description": terminal.description,
+                "spaces": len(terminal.spaces),
+                "scenarios": list(terminal.scenarios),
+            }
+        )
+    return found
+
+
+@app.get("/api/terminals/{terminal_id}")
+def terminal_layout(terminal_id: str, scenario: str | None = None) -> dict:
+    """Return a terminal's plan, connections and its network answer."""
+    resolved = _terminal(terminal_id, scenario)
+    origins = {s.id: s.origin for s in resolved.terminal.spaces}
+    spaces = []
+    for space in resolved.terminal.spaces:
+        room = resolved.rooms[space.id]
+        o = space.origin
+        spaces.append(
+            {
+                "id": space.id,
+                "name": room.name,
+                "origin": o,
+                "height_m": room.height_m,
+                "occupied_top_m": occupied_top_m(room),
+                "footprint": [[x + o[0], y + o[1]] for x, y in room.footprint],
+                "supply_m3_h": round(sum(s.flow_m3_h for s in room.supplies)),
+                "people": round(resolved.scenarios[space.id].people),
+            }
+        )
+    connections = []
+    for link in resolved.links:
+        opening = link.a.opening
+        centre = world(opening.centre, origins[link.a.space])
+        connections.append(
+            {
+                "name": link.name,
+                "a": link.a.space,
+                "b": link.b.space if link.b else "outdoors",
+                "centre": centre,
+                "width_m": opening.width_m(),
+                "height_m": opening.height_m(),
+                "along_x": opening.size[0] >= opening.size[1],
+                "open_fraction": link.open_fraction,
+            }
+        )
+    return {
+        "id": resolved.terminal.id,
+        "name": resolved.terminal.name,
+        "description": resolved.terminal.description,
+        "outdoor_c": resolved.outdoor_c,
+        "scenarios": list(resolved.terminal.scenarios),
+        "spaces": spaces,
+        "connections": connections,
+        "network": _network(resolved),
+    }
+
+
+@app.post("/api/terminals/{terminal_id}/network")
+def terminal_network(terminal_id: str, what_if: TerminalWhatIf) -> dict:
+    """Solve the network under a scenario and the page's changes (under a second)."""
+    return _network(_terminal(terminal_id, what_if.scenario, what_if.adjust))
+
+
+@app.post("/api/terminals/{terminal_id}/spaces/{space_id}/drill", status_code=202)
+def terminal_drill(terminal_id: str, space_id: str, body: DrillRequest) -> RunStatus:
+    """Queue CFD of one space with its openings' air from the network."""
+    resolved = _terminal(terminal_id, body.scenario)
+    drills = find_drills(resolved.terminal.id, body.scenario)
+    try:
+        request, _ = drill_request(resolved, space_id, body.mesh, drills)
+    except KeyError as error:
+        raise HTTPException(404, f"No space {space_id}") from error
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    status = create_run(request)
+    queue.submit(status.id)
+    return status
+
+
+def _terminal(
+    terminal_id: str,
+    scenario: str | None = None,
+    adjust: TerminalScenario | None = None,
+) -> ResolvedTerminal:
+    try:
+        path = find_terminal_file(terminal_id)
+    except KeyError as error:
+        raise HTTPException(404, f"No terminal {terminal_id}") from error
+    try:
+        return load_terminal(path, scenario, adjust=adjust)
+    except TerminalError as error:
+        raise HTTPException(422, str(error)) from error
+
+
+def _network(resolved: ResolvedTerminal) -> dict:
+    drills = find_drills(resolved.terminal.id, resolved.scenario_name)
+    result = Network(resolved, drills).solve()
+    return asdict(result)
 
 
 @app.get("/api/rooms")

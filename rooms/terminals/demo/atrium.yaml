@@ -1,0 +1,7 @@
+# yaml-language-server: $schema=../../room.schema.json
+# The airside shops in the demo terminal (part 08): the library atrium, open to the pier.
+extends: ../../mall-atrium.yaml
+id: demo-atrium
+name: Airside shopping atrium
+openings:
+  - {name: Pier, kind: open_side, centre: [0, 21, 2], size: [0, 8, 4], connects_to: pier, outside_c: 24}

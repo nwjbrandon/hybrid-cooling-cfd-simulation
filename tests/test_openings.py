@@ -148,3 +148,14 @@ def test_holdroom_boarding_scenario_opens_the_aerobridge_door():
     loads = resolve_loads(resolved.room, boarding)
     assert [o.name for o in loads.openings] == ["Aerobridge door"]
     assert zone_energy_balance(loads).infiltration_w > 0
+
+
+def test_buffer_stops_a_little_above_the_door():
+    from simulation.openings import buffer_top_m
+    from simulation.room import Opening
+
+    door = Opening(name="Door", centre=(5, 0, 1.5), size=(3, 0, 3))
+    assert buffer_top_m(door, 8.0) == 5.0  # 3 m door: 2 m above it
+    assert buffer_top_m(door, 4.0) == 4.0  # never above the room
+    tall = Opening(name="Hangar", centre=(5, 0, 3), size=(8, 0, 6))
+    assert buffer_top_m(tall, 20.0) == 9.0  # 1.5 door heights

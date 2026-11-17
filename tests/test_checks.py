@@ -97,3 +97,14 @@ def test_run_quality(settled, averaged, energy, status):
         energy={"error_pct": energy},
     )
     assert by_kind(run_checks(s), "run")[0].status == status
+
+
+def test_a_run_still_held_by_the_speed_limit_is_red():
+    s = summary(
+        settled=True,
+        convergence={"averaged": False, "speed_limited_cells": 12},
+        energy={"error_pct": 0.2},
+    )
+    check = by_kind(run_checks(s), "run")[0]
+    assert check.status == "red"
+    assert "12 cells" in check.reason

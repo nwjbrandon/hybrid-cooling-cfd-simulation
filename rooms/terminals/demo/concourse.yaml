@@ -1,0 +1,7 @@
+# yaml-language-server: $schema=../../room.schema.json
+# The train concourse in the demo terminal (part 08): its west end opens into the arrival hall.
+extends: ../../train-concourse.yaml
+id: demo-concourse
+openings:
+  - {name: West end, kind: open_side, centre: [0, 10, 3], size: [0, 20, 6], state: open, model: O1, connects_to: arrivals, outside_c: 24}
+  - {name: East end, kind: open_side, centre: [120, 10, 3], size: [0, 20, 6], state: open, model: O1}

@@ -101,6 +101,12 @@ class OpeningLoad:
     width_m: float
     height_m: float
     kind: str
+    outside_c: float | None = None
+    """The air beyond when it isn't outdoors (a neighbouring space)."""
+
+    def beyond_c(self, outdoor_c: float) -> float:
+        """Return the temperature of the air beyond."""
+        return outdoor_c if self.outside_c is None else self.outside_c
 
 
 @dataclass(frozen=True)
@@ -289,7 +295,7 @@ def resolve_loads(room: Room, scenario: Scenario) -> Loads:
         outdoor_air_fraction=scenario.outdoor_air_fraction,
         ducts=ducts,
         openings=[
-            OpeningLoad(o.name, o.width_m(), o.height_m(), o.kind)
+            OpeningLoad(o.name, o.width_m(), o.height_m(), o.kind, o.outside_c)
             for o in room.openings
             if o.state == "open"
         ],
@@ -392,14 +398,13 @@ def solve_target(room: Room, scenario: Scenario) -> Scenario:
         return base
     rho_cp = AIR_DENSITY_KG_M3 * AIR_CP_J_KG_K
     doors = sum(
-        buoyancy_exchange_m3_s(o.width_m, o.height_m, target, loads.outdoor_c)
+        buoyancy_exchange_m3_s(
+            o.width_m, o.height_m, target, o.beyond_c(loads.outdoor_c)
+        )
+        * (o.beyond_c(loads.outdoor_c) - target)
         for o in loads.openings
     )
-    gains = (
-        loads.internal_w()
-        + loads.envelope_w(target)
-        + rho_cp * doors * (loads.outdoor_c - target)
-    )
+    gains = loads.internal_w() + loads.envelope_w(target) + rho_cp * doors
     mean_supply = sum(s.flow_m3_s * s.temperature_c for s in loads.supplies) / flow
     needed = target - gains / (rho_cp * flow)
     supply_c = min(max(base.supply_c + needed - mean_supply, 5.0), 30.0)

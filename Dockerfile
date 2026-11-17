@@ -24,7 +24,7 @@ COPY rooms ./rooms
 COPY validation ./validation
 COPY sweeps ./sweeps
 COPY library ./library
-COPY main.py index.html ./
+COPY main.py index.html terminal.html ./
 
 # `simulate ROOM` runs the command-line simulation with OpenFOAM's environment,
 # which `docker compose exec` doesn't set up on its own.

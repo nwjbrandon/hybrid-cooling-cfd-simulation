@@ -42,6 +42,18 @@ RunState = Literal["queued", "running", "succeeded", "failed", "stopped"]
 FINISHED: tuple[RunState, ...] = ("succeeded", "failed", "stopped")
 
 
+class TerminalTag(BaseModel):
+    """A drill-down run's place in a terminal (part 08)."""
+
+    terminal: str
+    space: str
+    scenario: str | None = None
+    network_room_c: float
+    """The network's occupied temperature for the space before this run."""
+    network_flows: dict[str, float] = {}
+    """The network's exchange through each of the space's openings, m³/s."""
+
+
 class RunRequest(BaseModel):
     """What to simulate."""
 
@@ -59,6 +71,9 @@ class RunRequest(BaseModel):
         default=None,
         pattern=r"^[0-9]{8}-[0-9]{6}-[0-9a-f]{6}$",
         description="Start from this run's result when the mesh is the same",
+    )
+    terminal: TerminalTag | None = Field(
+        default=None, description="Set for a terminal drill-down run"
     )
     source_yaml: str | None = Field(
         default=None,

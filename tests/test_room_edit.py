@@ -187,3 +187,18 @@ def test_library_files_survive_a_no_op_edit(path):
         text, [{"op": "set", "key": "name", "value": name}], folder=path.parent
     )
     assert new_text == text
+
+
+def test_add_a_door_and_close_it():
+    text = (ROOMS_DIR / "meeting-room.yaml").read_text()
+    door = {"name": "Door", "centre": [3, 0, 1.05], "size": [0.9, 0, 2.1]}
+    text, resolved, added = apply_edits(
+        text, [{"op": "add", "list": "openings", "item": door}]
+    )
+    assert added == ["Door"]
+    assert resolved.room.openings[0].state == "open"
+    change = {"state": "closed"}
+    op = {"op": "update", "list": "openings", "name": "Door", "changes": change}
+    text, resolved, _ = apply_edits(text, [op])
+    assert resolved.room.openings[0].state == "closed"
+    assert "state: closed" in text

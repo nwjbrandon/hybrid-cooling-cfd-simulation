@@ -52,7 +52,7 @@ def room_comfort(
     air_c: ArrayLike,
     radiant_c: ArrayLike,
     speed_m_s: ArrayLike,
-    rh_pct: float,
+    rh_pct: ArrayLike,
     met: float,
     clo: float,
     fans_controlled: bool = True,
@@ -68,12 +68,13 @@ def room_comfort(
     radiant = np.broadcast_to(np.asarray(radiant_c, dtype=float), air.shape)
     speed = np.broadcast_to(np.asarray(speed_m_s, dtype=float), air.shape)
     relative = np.asarray(v_relative(speed, met), dtype=float)
-    plain = _pmv(air, radiant, relative, rh_pct, met, clo)
-    effect = cooling_effect(air, radiant, relative, rh_pct, met, clo, ce_method)
+    rh = np.broadcast_to(np.asarray(rh_pct, dtype=float), air.shape)
+    plain = _pmv(air, radiant, relative, rh, met, clo)
+    # The cooling effect is tabulated at one humidity: the mean of the local RH.
+    mean_rh = float(rh.mean()) if rh.size else float(np.asarray(rh_pct).mean())
+    effect = cooling_effect(air, radiant, relative, mean_rh, met, clo, ce_method)
     scored_speed = np.where(effect.ce > 0, STILL_AIR_M_S, relative)
-    adjusted = _pmv(
-        air - effect.ce, radiant - effect.ce, scored_speed, rh_pct, met, clo
-    )
+    adjusted = _pmv(air - effect.ce, radiant - effect.ce, scored_speed, rh, met, clo)
     limit = ASHRAE_SPEED_M_S if fans_controlled else ASHRAE_SPEED_NO_CONTROL_M_S
     iso_valid = (
         _within(air, ISO_AIR_C)

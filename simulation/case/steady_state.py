@@ -112,10 +112,13 @@ def heat_removed_w(exhaust: float, supplies: list[SupplyLoad]) -> float:
 
 
 def energy_error_pct(
-    exhaust: float, supplies: list[SupplyLoad], added_w: float
+    exhaust: float, supplies: list[SupplyLoad], added_w: float, opening_w: float = 0.0
 ) -> float:
-    """Return how far the heat removed is from the heat added, as a percentage."""
-    removed = heat_removed_w(exhaust, supplies)
+    """Return how far the heat removed is from the heat added, as a percentage.
+
+    `opening_w` is the heat carried out through doors and open sides.
+    """
+    removed = heat_removed_w(exhaust, supplies) + opening_w
     return 100 * (removed - added_w) / added_w if added_w else 0.0
 
 
@@ -142,6 +145,7 @@ def assess(
     supplies: list[SupplyLoad],
     added_w: float,
     energy_window: int = WINDOW_ITERATIONS,
+    opening_w: float = 0.0,
 ) -> Convergence:
     """Return the run's convergence and whether to stop, average or carry on.
 
@@ -151,7 +155,9 @@ def assess(
     if not len(history):
         return Convergence(0, None, None, False, 0.0, 0.0, False, "continue")
     iteration = int(history[-1, 0])
-    energy = energy_error_pct(exhaust_c(history, energy_window), supplies, added_w)
+    energy = energy_error_pct(
+        exhaust_c(history, energy_window), supplies, added_w, opening_w
+    )
     mass = mass_error_pct(supply_flow, return_flow)
     swing_k, swing_pct, steady = _monitor_swing(history, monitors, WINDOW_ITERATIONS)
     trending = _trending(history, monitors)
@@ -254,3 +260,52 @@ def heat_added_w(
         return fixed_w
     recent = envelope_rows[envelope_rows[:, 0] > envelope_rows[-1, 0] - window]
     return fixed_w + float(recent[:, 1].mean())
+
+
+def opening_flows(
+    case_dir, openings: list, exhaust: float, window: int = WINDOW_ITERATIONS
+) -> list[dict]:
+    """Return each opening's flows and the heat it carries out, averaged recently.
+
+    The exchange is half the summed |flux| (in and out); the heat out is
+    rho cp (sum phi T - T_exhaust sum phi): with the returns balancing the
+    supply, that closes the energy check exactly.
+    """
+    from simulation.case.read_fields import read_surface_history
+
+    flows = []
+    for shape in openings:
+        rows = {
+            op: read_surface_history(case_dir, f"opening_{shape.index}_{op}")
+            for op in ("sum", "sumMag", "weightedSum")
+        }
+        if any(not len(r) for r in rows.values()):
+            continue
+        mean = {
+            op: float(r[r[:, 0] > r[-1, 0] - window, 1].mean())
+            for op, r in rows.items()
+        }
+        # O2: the exchange is measured on the door plane, not the buffer's far
+        # sides, where air also circulates without passing the door.
+        door = {
+            op: read_surface_history(case_dir, f"door_{shape.index}_{op}")
+            for op in ("sum", "sumMag")
+        }
+        if all(len(r) for r in door.values()):
+            for op, r in door.items():
+                mean[f"door_{op}"] = float(r[r[:, 0] > r[-1, 0] - window, 1].mean())
+        heat = (
+            AIR_DENSITY_KG_M3
+            * AIR_CP_J_KG_K
+            * (mean["weightedSum"] - (exhaust + KELVIN) * mean["sum"])
+        )
+        flows.append(
+            {
+                "name": shape.opening.name,
+                "model": shape.opening.resolved_model(),
+                "exchange_m3_s": round(mean.get("door_sumMag", mean["sumMag"]) / 2, 5),
+                "net_m3_s": round(mean.get("door_sum", mean["sum"]), 5),
+                "heat_w": round(heat, 1),
+            }
+        )
+    return flows

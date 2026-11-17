@@ -19,6 +19,7 @@ from typing import Literal
 import numpy as np
 from numpy.typing import NDArray
 
+from simulation.openings import opening_geometry
 from simulation.room import Room, Vec3
 
 MeshPreset = Literal["coarse", "medium", "fine"]
@@ -176,6 +177,11 @@ def grid_for_room(room: Room, preset: MeshPreset) -> MeshGrid:
     targets = PRESET_TARGETS[preset]
     xs = [p[0] for p in room.footprint]
     ys = [p[1] for p in room.footprint]
+    # O2 openings mesh a buffer of outside air beyond the wall (part 05).
+    for shape in opening_geometry(room):
+        if shape.buffer_low and shape.buffer_high:
+            xs += [shape.buffer_low[0], shape.buffer_high[0]]
+            ys += [shape.buffer_low[1], shape.buffer_high[1]]
     bounds = ((min(xs), max(xs)), (min(ys), max(ys)), (0.0, room.height_m))
     lines = [_axis_lines(room, axis, bounds[axis], targets) for axis in range(3)]
     return MeshGrid(*lines)  # type: ignore[arg-type]
@@ -248,7 +254,7 @@ def _key_lines(
     samples: NDArray[np.float64],
     size: NDArray[np.float64],
 ) -> list[float]:
-    """Return the lines the grid must hit: its bounds and, in plan, every wall corner.
+    """Return the lines the grid must hit: bounds, wall corners, openings' edges.
 
     A corner closer than half a cell to the last key is dropped (the wall then
     falls within half a cell of a line, as on a uniform grid).
@@ -257,6 +263,10 @@ def _key_lines(
     keys = {low, high}
     if axis < 2:
         keys.update(p[axis] for p in room.footprint)
+    for shape in opening_geometry(room):
+        keys.update((shape.low[axis], shape.high[axis]))
+        if shape.buffer_low and shape.buffer_high:
+            keys.update((shape.buffer_low[axis], shape.buffer_high[axis]))
     kept = [low]
     for key in sorted(k for k in keys if low < k < high):
         local = float(np.interp(key, samples, size))

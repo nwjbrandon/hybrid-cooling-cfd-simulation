@@ -185,6 +185,7 @@
         <button class="btn small" data-add="people">▪ People</button>
         <button class="btn small" data-add="lights">☼ Lights</button>
         <button class="btn small" data-add="equipment">▤ Equipment</button>
+        <button class="btn small" data-add="openings" title="A door on the first wall; drag it along a wall">▯ Door</button>
       </div>
       <div class="palette">
         <button class="btn small" id="drawFootprint" title="Click corners on the top view; click the first corner or press Enter to finish">Draw footprint</button>
@@ -236,6 +237,9 @@
           <button data-field="mrt" aria-pressed="false" title="Mean radiant temperature at each point, from the room's surfaces and the sun">MRT</button>
           <button data-field="t_op" aria-pressed="false" title="Operative temperature">Operative</button>
           <button data-field="dr" aria-pressed="false" title="ISO 7730 draught rate; blank in fan jets and outside 20–26 °C">Draught</button>
+          <button data-field="co2" aria-pressed="false" title="CO₂ from people, ppm including outdoor air">CO₂</button>
+          <button data-field="age" aria-pressed="false" title="Age of air: seconds since it came in through a supply or opening">Age of air</button>
+          <button data-field="rh" aria-pressed="false" title="Relative humidity from the solved moisture and temperature">RH</button>
         </div>
         <div class="seg" id="heightSeg"></div>
         <label class="small muted"><input type="checkbox" id="arrows" checked> Arrows</label>
@@ -300,6 +304,9 @@ const FIELDS = {
   mrt: { label: "Mean radiant temperature", unit: "°C", lo: 15, hi: 35, stops: ["#2c7bb6", "#abd9e9", "#ffffbf", "#fdae61", "#d7191c"] },
   t_op: { label: "Operative temperature", unit: "°C", lo: 15, hi: 30, stops: ["#2c7bb6", "#abd9e9", "#ffffbf", "#fdae61", "#d7191c"] },
   dr: { label: "Draught rate", unit: "%", lo: 0, hi: 40, stops: ["#f7fcf5", "#c7e9c0", "#74c476", "#fd8d3c", "#d94801"] },
+  co2: { label: "CO₂", unit: "ppm", lo: 400, hi: 1200, stops: ["#f7fcf5", "#c7e9c0", "#fed976", "#fd8d3c", "#bd0026"] },
+  age: { label: "Age of air", unit: "s", lo: 0, hi: 900, stops: ["#f7fbff", "#c6dbef", "#6baed6", "#2171b5", "#08306b"] },
+  rh: { label: "Relative humidity", unit: "%", lo: 30, hi: 90, stops: ["#fff7bc", "#d9f0a3", "#78c679", "#238443", "#004529"] },
   pmv_adjusted: { label: "PMV (ASHRAE 55, elevated air speed)", unit: "", lo: -3, hi: 3, stops: ["#2166ac", "#92c5de", "#f7f7f7", "#f4a582", "#b2182b"] },
 };
 const SCENARIO_FIELDS = [
@@ -316,7 +323,7 @@ const SCENARIO_FIELDS = [
   ["met", "Activity", "met", 0.1, 0.8, 4],
   ["clo", "Clothing", "clo", 0.05, 0, 2],
 ];
-const GAIN_COLOURS = { people: "#e76f51", lights: "#e9c46a", equipment: "#8e7dbe", fan: "#2a9d8f", envelope: "#f4a261" };
+const GAIN_COLOURS = { people: "#e76f51", lights: "#e9c46a", equipment: "#8e7dbe", fan: "#2a9d8f", envelope: "#f4a261", doors: "#c2410c" };
 
 const state = {
   rooms: [], room: null, defaults: null, scenario: null, mesh: "coarse",
@@ -406,6 +413,7 @@ function selectRoom(room, scenario) {
     `${room.supplies.length} supply`, `${room.returns.length} return`,
     `${room.fans.length} fan${room.fans.length === 1 ? "" : "s"}`,
     `${room.external_walls.length} external wall${room.external_walls.length === 1 ? "" : "s"}`,
+    ...((room.openings || []).length ? [`${room.openings.length} door${room.openings.length === 1 ? "" : "s"} or opening${room.openings.length === 1 ? "" : "s"}`] : []),
   ].map((f) => `<span>${f}</span>`).join("");
   buildForm();
   updateMeshNote();
@@ -763,6 +771,11 @@ function layerFor(section, height = null) {
     label: `${FIELDS[field].label}${step === "solve" ? ` at iteration ${source.iteration}` : ""}`, field });
 }
 
+function sliceHas(field) {
+  const layers = Object.values(state.slices?.plan || {});
+  return layers.some((f) => Array.isArray(f?.[field]) && f[field].some((row) => (Array.isArray(row) ? row : [row]).some((v) => v !== null && Number.isFinite(v))));
+}
+
 /* Grids from format 4 carry their line positions; older ones are uniform. */
 function gridLines(grid) {
   if (grid.x) return [grid.x, grid.y, grid.z];
@@ -810,6 +823,8 @@ function drawScene() {
   const solving = step === "solve";
   $("viewSeg").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x.dataset.view === state.view));
   $("fieldSeg").querySelectorAll("button").forEach((x) => {
+    // Fields a run doesn't have (CO₂, age and RH before run format 7) are hidden.
+    x.hidden = !["temp", "speed"].includes(x.dataset.field) && !!state.slices && !sliceHas(x.dataset.field);
     x.disabled = solving && !["temp", "speed"].includes(x.dataset.field);
     x.title = x.disabled ? "Comfort is scored once, on the final result" : "";
     const shown = solving && !["temp", "speed"].includes(state.field) ? "temp" : state.field;
@@ -1058,6 +1073,8 @@ function renderCards() {
     `<span class="chip">Exhaust ${fmt(s.exhaust_c)} °C · radiant ${fmt(s.radiant_c)} °C</span>`,
     `<span class="chip">${s.occupied.pct_above_target}% of occupied zone above 26 °C</span>`,
     ...(s.metrics ? metricChips(s.metrics) : []),
+    ...(s.air_quality ? airChips(s.air_quality) : []),
+    ...(s.openings || []).map((o) => `<span class="chip" title="Exchange through the door plane; the formula is (C_d/3)·W·√(g′H³) between the air beside it (${fmt(o.inside_c, 1)} °C) and outdoors (${fmt(o.outdoor_c, 1)} °C)">${escapeHtml(o.name)} (${o.model}): ${fmt(o.exchange_m3_s * 3600, 0)} m³/h each way, formula ${fmt(o.formula_exchange_m3_s * 3600, 0)} · ${o.heat_w < 0 ? "brings in" : "takes out"} ${kw(Math.abs(o.heat_w))}${o.neutral_plane_m !== null ? ` · neutral plane ${fmt(o.neutral_plane_m, 2)} m` : ""}${o.curtain_effectiveness !== undefined ? ` · curtain E ${fmt(o.curtain_effectiveness, 2)}` : ""}</span>`),
     s.comfort ? `<span class="chip">${fmt(s.comfort.clo, 1)} clo · ${fmt(s.comfort.met, 1)} met · ${fmt(s.comfort.rh_pct, 0)}% RH${s.comfort.fans_controlled ? "" : " · fans not occupant-controlled"}</span>` : "",
     s.comfort && s.comfort.ce_filled_cells ? `<span class="chip warn" title="pythermalcomfort's solver failed just above 0.1 m/s; the cooling effect was filled in from 0 at 0.1 m/s">Cooling effect filled in at ${s.comfort.ce_filled_cells} cells</span>` : "",
   ].join("");
@@ -1074,6 +1091,15 @@ function metricChips(m) {
   if (m.asymmetry) out.push(chip(m.asymmetry.vertical_max_k < 5 && m.asymmetry.horizontal_max_k < 10, `Radiant asymmetry ${fmt(m.asymmetry.vertical_max_k, 1)} K up/down · ${fmt(m.asymmetry.horizontal_max_k, 1)} K sideways`, "Warm ceiling under 5 K, cool wall under 10 K"));
   if (m.set_c) out.push(chip(null, `SET ${fmt(m.set_c.mean, 1)} °C`));
   if (m.adpi_pct !== undefined) out.push(chip(m.adpi_pct >= m.adpi_target_pct, `ADPI ${fmt(m.adpi_pct, 0)}%`, "ASHRAE 113, 80 % or more for cooling; reported, not pass/fail, with fans"));
+  return out;
+}
+
+/* CO₂, age of air and humidity (run format 7). */
+function airChips(q) {
+  const out = [];
+  if (q.co2_ppm) out.push(`<span class="chip" title="Occupied zone; steady state is outdoor + people's CO₂ / outdoor air">CO₂ ${fmt(q.co2_ppm.mean, 0)} ppm (max ${fmt(q.co2_ppm.max, 0)}; well-mixed ${fmt(q.steady_state_co2_ppm, 0)})</span>`);
+  if (q.age_s) out.push(`<span class="chip" title="Air-change effectiveness: the room's nominal time constant V/Q over the mean age in the occupied zone">Age of air ${fmt(q.age_s.mean, 0)} s${q.air_change_effectiveness ? ` · effectiveness ${fmt(q.air_change_effectiveness, 2)}` : ""}</span>`);
+  if (q.rh_pct) out.push(`<span class="chip">RH ${fmt(q.rh_pct.min, 0)}–${fmt(q.rh_pct.max, 0)}%</span>`);
   return out;
 }
 
@@ -1146,6 +1172,8 @@ function draw3d() {
   room.supplies.forEach((s) => box(s, 0x1f6feb, 1));
   room.returns.forEach((r) => box(r, 0x6b7280, 1));
   room.people.forEach((p) => box(p, 0xe76f51, 0.12));
+  // Doors and open sides: amber when open, grey when closed.
+  (room.openings || []).forEach((o) => box(o, o.state === "open" ? 0xf4a261 : 0x9aa3b2, o.state === "open" ? 0.45 : 0.8));
   room.heat_sources.forEach((h) => box(h, h.kind === "lights" ? 0xe9c46a : 0x8e7dbe, h.kind === "lights" ? 0.08 : 0.35));
   room.fans.forEach((f) => {
     const disc = new THREE.Mesh(new THREE.CylinderGeometry(f.diameter_m / 2, f.diameter_m / 2, 0.08, 32), new THREE.MeshStandardMaterial({ color: 0x2a9d8f }));
@@ -1269,10 +1297,11 @@ function draw2d() {
     room.obstacles.forEach((o) => rect(o, muted, s ? null : muted + "55"));
     room.supplies.forEach((o) => rect(o, "#1f6feb", "#1f6feb"));
     room.returns.forEach((o) => rect(o, "#6b7280", "#6b7280"));
+    (room.openings || []).forEach((o) => { const c = o.state === "open" ? "#f4a261" : "#9aa3b2"; ctx.strokeStyle = c; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(X(o.centre[0] - o.size[0] / 2), Y(o.centre[1] - o.size[1] / 2)); ctx.lineTo(X(o.centre[0] + o.size[0] / 2), Y(o.centre[1] + o.size[1] / 2)); ctx.stroke(); });
     room.fans.forEach((f) => { ctx.strokeStyle = "#2a9d8f"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(X(f.centre[0]), Y(f.centre[1]), Math.max(5, (f.diameter_m / 2) * scale), 0, 7); ctx.stroke(); });
     if (state.editing) drawEditOverlay(ctx, room, X, Y, scale, rect);
     ctx.fillStyle = muted; ctx.font = "11px system-ui";
-    ctx.fillText(state.editing ? "Editing · drag to move (0.1 m snap) · arrow keys nudge (Shift: 1 m) · Delete removes" : s ? `${s.label} at ${state.height} m · blue edge: external wall` : "Layout · blue: supply · grey: return · teal: fans · dashed: people", pad, cssHeight - 6);
+    ctx.fillText(state.editing ? "Editing · drag to move (0.1 m snap) · arrow keys nudge (Shift: 1 m) · Delete removes" : s ? `${s.label} at ${state.height} m · blue edge: external wall` : "Layout · blue: supply · grey: return · teal: fans · dashed: people · amber: open door", pad, cssHeight - 6);
   }
   $("viewNote").textContent = "";
 }
@@ -1472,7 +1501,7 @@ $("editDownload").addEventListener("click", () => {
 
 /* ---------- room editor: placing, moving and drawing ---------- */
 
-const ADD_LIST = { supplies: "supplies", returns: "returns", fans: "fans", obstacles: "obstacles", people: "people", lights: "heat_sources", equipment: "heat_sources" };
+const ADD_LIST = { supplies: "supplies", returns: "returns", fans: "fans", obstacles: "obstacles", people: "people", lights: "heat_sources", equipment: "heat_sources", openings: "openings" };
 const NEW_ITEM = {
   supplies: (c, h) => ({ name: "Diffuser", centre: [c[0], c[1], h], size: [0.6, 0.6, 0], flow_m3_h: 300, temperature_c: 15 }),
   returns: (c, h) => ({ name: "Return grille", centre: [c[0], c[1], h], size: [0.6, 0.6, 0] }),
@@ -1481,6 +1510,12 @@ const NEW_ITEM = {
   people: (c) => ({ name: "People", centre: [c[0], c[1], 0.6], size: [2, 2, 1.2], count: 4 }),
   lights: (c, h) => ({ name: "Lights", kind: "lights", centre: [c[0], c[1], round1(h - 0.1)], size: [2, 2, 0.2], watts: 100 }),
   equipment: (c) => ({ name: "Equipment", kind: "equipment", centre: [c[0], c[1], 0.9], size: [1, 0.6, 0.2], watts: 200 }),
+  // A door on the footprint's first edge, at its middle, square to it.
+  openings: () => {
+    const [a, b] = [state.room.footprint[0], state.room.footprint[1 % state.room.footprint.length]];
+    const alongX = Math.abs(b[0] - a[0]) >= Math.abs(b[1] - a[1]);
+    return { name: "Door", kind: "door_hinged", centre: [round1((a[0] + b[0]) / 2), round1((a[1] + b[1]) / 2), 1.05], size: alongX ? [0.9, 0, 2.1] : [0, 0.9, 2.1] };
+  },
 };
 const ITEM_FIELDS = {
   supplies: [["flow_m3_h", "Flow m³/h"], ["temperature_c", "Supply °C"], ["kind", "Kind", ["ceiling_4way", "swirl", "slot", "grille", "nozzle", "displacement", "floor_swirl", "floor_tile"]], ["effective_area_m2", "Free area m²"], ["discharge_angle_deg", "Angle °"]],
@@ -1489,6 +1524,7 @@ const ITEM_FIELDS = {
   obstacles: [],
   people: [["count", "People"]],
   heat_sources: [["kind", "Kind", ["lights", "equipment"]], ["watts", "Watts"]],
+  openings: [["kind", "Kind", ["door_hinged", "door_sliding", "open_side", "transfer_grille"]], ["state", "State", ["open", "closed"]], ["model", "Model", ["auto", "O1", "O2"]]],
 };
 const round1 = (v) => Math.round(v * 10) / 10;
 const snap = (v) => Math.round(v * 10) / 10;
@@ -1629,7 +1665,7 @@ $("props").addEventListener("click", (event) => {
 
 function hitTest(x, y) {
   const room = state.room, hits = [];
-  for (const list of ["fans", "supplies", "returns", "heat_sources", "obstacles", "people"]) {
+  for (const list of ["fans", "supplies", "returns", "openings", "heat_sources", "obstacles", "people"]) {
     for (const item of room[list] || []) {
       if (list === "fans") {
         const r = Math.max(item.diameter_m / 2, 0.25);

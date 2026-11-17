@@ -1,6 +1,6 @@
 """Resolve a room and a scenario into the flows and heat loads to simulate."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from simulation.room import Room, Scenario, Vec3
 
@@ -64,6 +64,22 @@ class HeatLoad:
 
 
 @dataclass(frozen=True)
+class PeopleLoad:
+    """A group's people for air quality: CO2 and moisture they give off."""
+
+    name: str
+    centre: Vec3
+    size: Vec3
+    people: float
+    co2_m3_s: float
+    moisture_kg_s: float
+    model: str
+    posture: str
+    crowd_drag: bool = False
+    layout: tuple[tuple[float, float], ...] | None = None
+
+
+@dataclass(frozen=True)
 class WallLoad:
     """An external wall: its opaque and glazed parts, and the sun through it."""
 
@@ -74,6 +90,16 @@ class WallLoad:
     glass_w_k: float = 0.0
     glass_band_m: tuple[float, float] = (0.0, 0.0)
     sun_altitude_deg: float = 30.0
+
+
+@dataclass(frozen=True)
+class OpeningLoad:
+    """An open door or side: buoyancy exchange with outdoors (part 05)."""
+
+    name: str
+    width_m: float
+    height_m: float
+    kind: str
 
 
 @dataclass(frozen=True)
@@ -88,6 +114,9 @@ class Loads:
     rh_pct: float
     met: float
     clo: float
+    people: list[PeopleLoad] = field(default_factory=list)
+    outdoor_air_fraction: float = 1.0
+    openings: list[OpeningLoad] = field(default_factory=list)
 
     def supply_flow_m3_s(self) -> float:
         """Return the total supply flow."""
@@ -112,6 +141,7 @@ def resolve_loads(room: Room, scenario: Scenario) -> Loads:
     proportion to their own values. The first `fans_on` fans run, each at
     `fan_flow_m3_h`.
     """
+    room = room.with_door_states(scenario.door_states)
     supply_scale = _scale(
         scenario.supply_flow_m3_h, [s.flow_m3_h for s in room.supplies]
     )
@@ -168,7 +198,7 @@ def resolve_loads(room: Room, scenario: Scenario) -> Loads:
         *_spread(
             "people",
             [
-                (p.name, p.centre, p.size, p.count, p.radiant_share())
+                (p.name, p.centre, p.size, p.people(), p.radiant_share())
                 for p in room.people
             ],
             scenario.people,
@@ -223,8 +253,32 @@ def resolve_loads(room: Room, scenario: Scenario) -> Loads:
                 sun_altitude_deg=wall.sun_altitude_deg,
             )
         )
+    base_people = sum(p.people() for p in room.people)
+    share = scenario.people / base_people if base_people else 0.0
+    people = [
+        PeopleLoad(
+            name=p.name,
+            centre=p.centre,
+            size=p.size,
+            people=p.people() * share,
+            co2_m3_s=p.people() * share * p.co2_rate_l_s() / 1000,
+            moisture_kg_s=p.people() * share * p.moisture_rate_g_h() / 3.6e6,
+            model=p.model,
+            posture=p.posture,
+            crowd_drag=p.crowd_drag,
+            layout=tuple(tuple(xy) for xy in p.layout) if p.layout else None,
+        )
+        for p in room.people
+    ]
     return Loads(
         supplies=supplies,
+        people=people,
+        outdoor_air_fraction=scenario.outdoor_air_fraction,
+        openings=[
+            OpeningLoad(o.name, o.width_m(), o.height_m(), o.kind)
+            for o in room.openings
+            if o.state == "open"
+        ],
         fans=fans,
         heat=[h for h in heat if h.watts > 0],
         walls=walls,
@@ -280,11 +334,14 @@ def return_flows(room: Room, supply_m3_s: float) -> list[float | None]:
     Flows share the total supply in proportion to each grille's `flow_m3_h`, or
     its face area if any grille has no `flow_m3_h`; the grille with the largest
     share is the reference and takes whatever the others don't. A room with one
-    grille has only the reference.
+    grille has only the reference. With an open door or side, the opening is the
+    pressure reference and every grille takes its design flow (part 05), so the
+    room is balanced and the opening carries only what buoyancy drives.
     """
     returns = room.returns
+    opened = any(o.state == "open" for o in room.openings)
     if len(returns) == 1:
-        return [None]
+        return [supply_m3_s if opened else None]
     if all(r.flow_m3_h for r in returns):
         weights = [float(r.flow_m3_h or 0) for r in returns]
     else:
@@ -292,7 +349,7 @@ def return_flows(room: Room, supply_m3_s: float) -> list[float | None]:
     total = sum(weights) or 1.0
     reference = max(range(len(returns)), key=lambda i: weights[i])
     return [
-        None if i == reference else supply_m3_s * w / total
+        None if i == reference and not opened else supply_m3_s * w / total
         for i, w in enumerate(weights)
     ]
 

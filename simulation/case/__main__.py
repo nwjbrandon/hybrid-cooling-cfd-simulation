@@ -1,7 +1,8 @@
 """Simulate a room from the command line and print the summary.
 
-Usage: `python -m simulation.case ROOM [--mesh coarse] [--cores N]`, where ROOM is
-a room id from `rooms/` or a path to a room file (YAML or JSON).
+Usage: `python -m simulation.case ROOM [--mesh coarse] [--cores N]
+[--scenario NAME]`, where ROOM is a room id from `rooms/` or a path to a room
+file (YAML or JSON), and NAME one of its named scenarios.
 """
 
 import argparse
@@ -10,7 +11,8 @@ import os
 from pathlib import Path
 
 from simulation.case.run_simulation import run_simulation
-from simulation.rooms import ROOM_SUFFIXES, find_room, load_room
+from simulation.room_source import resolve_file
+from simulation.rooms import ROOM_SUFFIXES, ROOMS_DIR, find_resolved
 from simulation.runs import (
     RunRequest,
     create_run,
@@ -28,14 +30,26 @@ def main() -> None:
         "--mesh", choices=["coarse", "medium", "fine"], default="coarse"
     )
     parser.add_argument("--cores", type=int, default=_default_cores())
+    parser.add_argument("--scenario", help="A named scenario in the room file")
     args = parser.parse_args()
 
     path = Path(args.room)
-    room = load_room(path) if path.suffix in ROOM_SUFFIXES else find_room(args.room)
-    request = RunRequest(room=room, scenario=room.default_scenario(), mesh=args.mesh)
+    if path.suffix in ROOM_SUFFIXES:
+        library = ROOMS_DIR if path.resolve().is_relative_to(ROOMS_DIR) else path.parent
+        resolved = resolve_file(path, library=library)
+    else:
+        resolved = find_resolved(args.room)
+    room, scenario = resolved.room, resolved.scenario
+    if args.scenario:
+        named = resolved.find_scenario(args.scenario)
+        room, scenario = named.room or room, named.scenario
+    request = RunRequest(
+        room=room, scenario=scenario, mesh=args.mesh, scenario_name=args.scenario
+    )
     status = create_run(request, state="running")
     folder = run_folder(status.id)
-    print(f"Run {status.id}: {room.name}, {args.mesh} mesh, {args.cores} cores")
+    named = f", scenario {args.scenario}" if args.scenario else ""
+    print(f"Run {status.id}: {room.name}{named}, {args.mesh} mesh, {args.cores} cores")
     run_simulation(folder, args.cores)
     final = read_status(folder)
     if final.state != "succeeded":

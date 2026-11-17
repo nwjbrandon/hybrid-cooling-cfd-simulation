@@ -7,6 +7,7 @@ from numpy.typing import NDArray
 
 from simulation.case.device_zones import (
     DeviceZones,
+    VelocityZone,
     fan_solids,
     fan_zones,
     supply_zones,
@@ -23,7 +24,9 @@ from simulation.case.mesh_grid import (
     inside_disc,
     inside_polygon,
 )
+from simulation.case.people_zones import PorosityZone, people_cells
 from simulation.loads import Loads
+from simulation.openings import curtain_velocity, opening_geometry
 from simulation.room import Room, Vec3
 
 FAN_DISC_THICKNESS_M = 0.2
@@ -70,6 +73,12 @@ class CellSelection:
     devices: DeviceZones | None = None
     envelope: list[EnvelopeZone] = field(default_factory=list)
     surfaces: list[SurfaceHeat] = field(default_factory=list)
+    outside: NDArray[np.int64] = field(default_factory=lambda: np.zeros(0, np.int64))
+    """Air cells in O2 openings' buffers: meshed, but not part of the room."""
+    porosity: list[PorosityZone] = field(default_factory=list)
+    """Crowds that drag on the air crossing them."""
+    bodies: list[tuple[tuple, tuple]] = field(default_factory=list)
+    """People cut out of the mesh (P2), as (low, high) blocks."""
 
     def fixed_heat_w(self) -> float:
         """Return the heat that doesn't depend on the air: sources, radiant, sun."""
@@ -83,13 +92,21 @@ def select_cells(room: Room, loads: Loads, grid: MeshGrid) -> CellSelection:
     least one air cell.
     """
     centres = grid.centres()
-    fluid = inside_polygon(centres, room.footprint)
+    inside = inside_polygon(centres, room.footprint)
+    outside = np.zeros(len(centres), dtype=bool)
+    for shape in opening_geometry(room):
+        if shape.buffer_low and shape.buffer_high:
+            outside |= inside_box(centres, shape.buffer_low, shape.buffer_high)
+    outside &= ~inside
+    fluid = inside | outside
     for obstacle in room.obstacles:
         fluid &= ~inside_box(centres, *_grown(obstacle.bounds(), grid, grow=False))
     thrust = room.fan_model == "thrust"
     solids, bodies = fan_solids(loads.fans, grid, centres) if thrust else (None, [])
     if solids is not None:
         fluid &= ~solids
+    crowd = people_cells(loads.people, grid, centres, fluid & inside)
+    fluid &= ~crowd.solids
     if not fluid.any():
         raise ValueError("The room has no air cells: check the footprint")
 
@@ -102,15 +119,19 @@ def select_cells(room: Room, loads: Loads, grid: MeshGrid) -> CellSelection:
             labels=_pick(
                 centres,
                 fluid,
-                inside_box(centres, *_grown(_box(source.centre, source.size), grid)),
+                crowd.heat_masks[source.name]
+                if source.kind == "people" and source.name in crowd.heat_masks
+                else inside_box(
+                    centres, *_grown(_box(source.centre, source.size), grid)
+                ),
                 source.centre,
             ),
             watts=source.convective_w,
         )
         for index, source in enumerate(loads.heat)
     ]
-    envelope = envelope_zones(room, loads, grid, centres, fluid)
-    surfaces = surface_heat(room, loads, grid, centres, fluid)
+    envelope = envelope_zones(room, loads, grid, centres, fluid & inside)
+    surfaces = surface_heat(room, loads, grid, centres, fluid & inside)
 
     labels = np.flatnonzero(fluid)
     areas = [
@@ -119,6 +140,7 @@ def select_cells(room: Room, loads: Loads, grid: MeshGrid) -> CellSelection:
     momentum, velocity, warnings = supply_zones(
         loads.supplies, room, grid, centres, fluid, areas
     )
+    velocity += _curtain_zones(room, grid, centres, fluid & inside)
     if thrust:
         momentum += fan_zones(loads.fans, grid, centres, fluid, bodies)
         for fan in loads.fans:
@@ -132,7 +154,7 @@ def select_cells(room: Room, loads: Loads, grid: MeshGrid) -> CellSelection:
         velocity,
         bodies,
         solids if solids is not None else fluid & False,
-        warnings,
+        warnings + crowd.warnings,
     )
     fans = []
     for index, fan in enumerate([] if thrust else loads.fans):
@@ -163,6 +185,9 @@ def select_cells(room: Room, loads: Loads, grid: MeshGrid) -> CellSelection:
         devices=devices,
         envelope=envelope,
         surfaces=surfaces,
+        outside=np.flatnonzero(outside),
+        porosity=crowd.porosity,
+        bodies=crowd.bodies,
     )
 
 
@@ -242,3 +267,44 @@ def _pick(
     candidates = np.flatnonzero(fluid)
     distance = np.linalg.norm(centres[candidates] - np.asarray(fallback), axis=1)
     return candidates[[int(np.argmin(distance))]]
+
+
+def _curtain_zones(
+    room: Room, grid: MeshGrid, centres: NDArray[np.float64], fluid: NDArray[np.bool_]
+) -> list[VelocityZone]:
+    """Return a held-velocity jet at the head of each door with an air curtain.
+
+    The nozzle sits inside, across the door's width: one cell (or the nozzle's
+    depth) deep from the wall and one cell tall under the door head (part 05).
+    """
+    zones = []
+    for shape in opening_geometry(room):
+        curtain = shape.opening.air_curtain
+        if curtain is None:
+            continue
+        across = 0 if abs(shape.outward[0]) > abs(shape.outward[1]) else 1
+        along = 1 - across
+        wall = shape.low[across]
+        deep = max(curtain.depth_m, grid.local_size(across, wall))
+        tall = grid.local_size(2, shape.high[2] - 1e-6)
+        inward = -shape.outward[across]
+        distance = (centres[:, across] - wall) * inward
+        mask = (
+            fluid
+            & (distance > 0)
+            & (distance <= deep + 1e-9)
+            & (centres[:, along] >= shape.low[along])
+            & (centres[:, along] <= shape.high[along])
+            & (centres[:, 2] <= shape.high[2])
+            & (centres[:, 2] >= shape.high[2] - tall - 1e-9)
+        )
+        if mask.any():
+            zones.append(
+                VelocityZone(
+                    name=f"curtain_{shape.index}",
+                    device=f"{shape.opening.name} air curtain",
+                    labels=np.flatnonzero(mask),
+                    velocity=curtain_velocity(shape),
+                )
+            )
+    return zones

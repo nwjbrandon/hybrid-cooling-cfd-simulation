@@ -65,6 +65,12 @@ The capacity to hold 26 °C is `ρ · cp · Q · (26 - T_supply)`. The spare cap
 the heat that would come in at 26 °C. People give off 75 W of sensible heat each by default (ASHRAE,
 seated office work); the scenario can change it.
 
+An open door or side adds outside air: by buoyancy each opening exchanges
+`Q = (C_d / 3) · W · √(g′H³)` each way, which grows with the square root of the room-to-outdoor
+difference, so the estimate adds `ρ · cp · Q · (T_out - T_room)` and solves by iteration. The
+gate holdroom's **boarding** scenario shows it: its aerobridge door brings in heat the closed room
+doesn't have.
+
 ### Mean radiant temperature
 
 People also exchange heat by radiation with the room's surfaces. The inside surface of an
@@ -172,6 +178,10 @@ SIMPLEC iterations update pressure, velocity, temperature and turbulence in turn
 changing. Relaxation is low while the heat sources ramp up (pressure 0.3, velocity 0.3) and rises
 after 300 iterations (pressure 0.7, velocity 0.5, with the momentum predictor on): heavy
 relaxation throughout can make a run look converged when it isn't [Chen and Srebric 2002].
+The solver stops at exactly 300 iterations, and again at 500 (where k and ε switch to second
+order), and restarts with the new settings, so the same request always gives the same result.
+Switching them whenever the run's watcher next looked made two runs of the sealed test box
+differ by 0.2 K: buoyant plumes amplify a few iterations' difference.
 
 ### The mesh
 
@@ -248,6 +258,9 @@ Each sample is an ordinary run; the report gives the spread of the occupied-zone
 | People, lights, equipment, fan motors | The convective part of each source's heat spread over the cells of its box, `Q / (ρ · cp)` K·m³/s. The radiant part (people 70%, LED lights 50%, fluorescent 67%, recessed 59%, equipment with a fan 20% [ASHRAE RTS]; `radiant_fraction` or `subtype` override) goes to the cells along the floor, ceiling and walls, by area: with no radiation solve, surfaces pass it straight back to the air |
 | External walls and glazing | A semi-implicit source in the cells beside each wall's opaque part and its glazing band, `Q = U·A·(T_out - T_air)`, so the heat through the wall falls as the air beside it warms |
 | Sun | Heat on the floor strip the glazing projects onto along the sun (square on to the wall, at `sun_altitude_deg`, 30° by default), convected to the air from there |
+| People as bodies (`model: bodies`) | Each person a block cut out of the mesh (seated 0.4 × 0.4 × 1.2 m, standing 0.4 × 0.3 × 1.7 m), at `layout` or in a regular pattern in the group's box; the convective heat goes into the layer of air cells around the blocks. A heated block gives the main flow around a person [Brohus and Nielsen 1996]. Bodies under two cells across fall back to a box, with a warning |
+| Crowds (`model: crowd`) | `density_per_m2` over the box's floor area; heat spread from the floor to 1.2 m (seated) or 1.7 m (standing). With `crowd_drag`, a Darcy–Forchheimer drag on horizontal flow, `f = C_D·a`, C_D 1.1 and 0.6 m² frontal area per person: a plant-canopy analogy, not validated |
+| Doors and open sides | See [doors and open sides](#doors-and-open-sides) |
 | Fans | A fixed thrust (N, divided by ρ) on the disc's cells, in eight sectors so a swirl force turns about the axis; ceiling and HVLS fans have a blocked hub; one thrust per speed setting [Babich et al. 2022]. A bladeless fan is a solid body with an intake and a jet patch carrying its primary flow (the jet at the intake's mean temperature), plus the rest of its thrust in front of the jet; under two cells across, a disc with the same thrust. `fan_model: fixed_velocity` keeps the first plan's fixed-velocity disc for a room |
 
 Fan thrust comes from a measured centreline speed: a round jet decays as `u_c = B·U0·D / x` with
@@ -262,6 +275,64 @@ condition: OpenFOAM's `externalWallHeatFluxTemperature` needs a conductivity fie
 doesn't have, and a coded condition needs a compiler the image doesn't have. The source responds
 to the air beside the wall the same way. The energy check counts each wall's actual gain, from
 the solved air beside it.
+
+### Doors and open sides
+
+A room's `openings` are rectangles on its walls: doors (`door_hinged`, `door_sliding`), open
+sides and transfer grilles, each `open` or `closed`; a scenario opens or closes them by name
+(`door_states`), so the gate holdroom's **boarding** scenario opens its aerobridge door.
+
+- **Doors (O2, the default)** open into a meshed buffer of outside air, 1.5 door heights deep
+  (2 to 6 m) and wider than the door, whose far sides and top are the boundary at outdoor
+  pressure and temperature. A boundary on the door plane itself dominated the error in a door-jet
+  validation, and extending the domain fixed it [Singh 2025]. The wall beside the door, inside
+  the buffer, is a baffle. Buffer cells are drawn in the 3D view but left out of every comfort
+  statistic.
+- **Open sides (O1)** are the boundary themselves, for wide openings where a buffer would be big.
+- At either, `p_rgh` is held at the outdoor total pressure (outside air at rest), velocity follows
+  the pressure, and air coming in is at the outdoor temperature, CO₂ and moisture.
+- With any opening open, every return takes its design flow, so the room is balanced and the
+  opening carries only what buoyancy drives; the opening is the pressure reference.
+- **Air curtains** (`air_curtain`) hold the velocity in a strip of cells under the door head,
+  down and tilted outward. They are scored by the share of the open door's exchange they stop,
+  `E = 1 - Q / Q_open` [Frank and Linden 2014].
+
+The flow through each door is measured on the door plane, and the heat it carries out of the
+room counts in the energy check. The summary gives the exchange each way, the net flow, the
+heat, the neutral plane (where the flow through the door turns from in to out), and the textbook
+exchange for comparison:
+
+```text
+Q = (C_d / 3) · W · √(g′ H³),  g′ = g ΔT / T,  C_d ≈ 0.6      [Lane-Serff 1987; Linden 1999]
+```
+
+with ΔT between the air beside the door and outdoors. In a 4 × 3 m room with a 0.9 × 2 m door
+and 30 °C outside, the CFD exchanged 546 m³/h each way against the formula's 476 m³/h (15 %
+more), with the neutral plane at 1.02 m, and the energy balance closed to 0.1 % with the door
+bringing in 0.7 kW. That is the OpenFOAM test in `tests/case/test_openfoam_openings.py` (within
+20 %, neutral plane within 0.2 H of mid-height).
+
+Air curtains are the weakest part. In the same room a 6 m/s curtain more than tripled the
+exchange (E = -2.0): against a 2 K difference it is far too strong, splits at the floor and pumps
+air both ways. A 1.5 m/s curtain cut the heat coming in by a third but not the volume, and that
+run's energy balance was off by 13 %. Treat curtain results as indicative until one is checked
+against measurements.
+
+### Air quality
+
+Three passive scalars ride on the solved flow [part 05]:
+
+- **CO₂** from people (4.6 mL/s each seated, 6.2 standing [Persily and de Jonge 2017]), in ppm
+  above outdoor air; the supply carries the recirculated share. A well-mixed room settles at
+  outdoor + G / (f·Q), with f the scenario's outdoor-air share of the supply Q.
+- **Age of air**, seconds since the air came in through a supply or an opening. The room's
+  nominal time constant V/Q over the occupied zone's mean age is the air-change effectiveness
+  (with doors open it counts only the supply, so it comes out high).
+- **Moisture** from people (about 66 g/h each seated), in g/kg; local RH comes from it and the
+  local temperature, with the scenario's RH as the occupied zone's mean. PMV uses the local RH.
+
+The page maps all three; the summary gives their spread in the occupied zone and the exhaust's
+CO₂. In a sealed room the exhaust's CO₂ matches outdoor + G/Q within 5 % (OpenFOAM test).
 
 ### Settling
 
@@ -418,8 +489,11 @@ and this demo still puts every source's heat straight into the air.
 - **No radiation in the solve.** Sun is a heat source in the air by the glazing, not light
   landing on the floor; the mean radiant temperature is one value per room.
 - **Simplified devices.** Diffusers and fans are momentum sources calibrated to catalogue areas
-  and measured speeds, not resolved geometry; people and lights are heat spread over a box, not
-  bodies and fittings.
+  and measured speeds, not resolved geometry; people are heat spread over a box or heated
+  blocks, not human shapes, and lights are heat spread over a box.
 - **Grid geometry.** Shapes follow the grid, in steps of one cell.
-- **Humidity is fixed.** It enters PMV only; there is no moisture in the air or condensation.
+- **Moisture is passive.** It is carried with the air from people and open doors, but there is
+  no condensation and no latent load on the coil.
+- **Doors are steady.** A door held open, not opening and closing; people walking through aren't
+  modelled.
 - **Not calibrated against sensors.** The results show how a design behaves, not a measured room.

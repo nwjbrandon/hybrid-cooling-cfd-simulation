@@ -29,10 +29,23 @@ from simulation.constants import (
     OCCUPIED_ZONE_M,
     TARGET_ROOM_C,
 )
+from simulation.humidity import local_rh
+from simulation.openings import buoyancy_exchange_m3_s
 from simulation.radiant_field import mean_radiant_c, radiant_asymmetry
 from simulation.room_comfort import room_comfort
 
-SLICE_FIELDS = ("temp", "speed", "pmv", "pmv_adjusted", "mrt", "dr", "t_op")
+SLICE_FIELDS = (
+    "temp",
+    "speed",
+    "pmv",
+    "pmv_adjusted",
+    "mrt",
+    "dr",
+    "t_op",
+    "co2",
+    "age",
+    "rh",
+)
 MRT_CHUNK = 20_000
 SET_SAMPLE = 3_000
 ANKLE_M, SEATED_HEAD_M = 0.1, 1.1
@@ -49,6 +62,11 @@ class SolvedFields:
     air_c: NDArray[np.float64]
     velocity: NDArray[np.float64]
     k: NDArray[np.float64] | None = None
+    scalars: dict[str, NDArray[np.float64]] | None = None
+    """CO2 (ppm above outdoor), age (s) and moisture (g/kg above supply), if solved."""
+    exhaust_co2_ppm: float | None = None
+    openings: list[dict] | None = None
+    """Per open opening: name, exchange_m3_s, net_m3_s, heat_w (out of the room)."""
 
 
 def summarise(
@@ -63,10 +81,20 @@ def summarise(
     centres = grid.centres()[plan.selection.fluid]
     index = grid.indices(centres)
     speed = np.linalg.norm(fields.velocity, axis=1)
-    occupied = (centres[:, 2] >= OCCUPIED_ZONE_M[0]) & (
-        centres[:, 2] <= OCCUPIED_ZONE_M[1]
+    # O2 openings' buffers are outdoor air: shown, but left out of every statistic.
+    in_room = ~np.isin(plan.selection.fluid, plan.selection.outside)
+    occupied = (
+        (centres[:, 2] >= OCCUPIED_ZONE_M[0])
+        & (centres[:, 2] <= OCCUPIED_ZONE_M[1])
+        & in_room
     )
     surfaces, beams = room_surfaces(plan, fields.air_c)
+    scalars = fields.scalars or {}
+    nothing = np.full(len(speed), np.nan)
+    if "h2o" in scalars:
+        rh = local_rh(fields.air_c, scalars["h2o"], plan.scenario.rh_pct, occupied)
+    else:
+        rh = np.full(len(speed), plan.scenario.rh_pct)
     turbulence = fields.k if fields.k is not None else np.full(len(speed), np.nan)
 
     def mrt_for(mask: NDArray[np.bool_]) -> NDArray[np.float64]:
@@ -83,7 +111,7 @@ def summarise(
             fields.air_c[mask],
             radiant_c,
             speed[mask],
-            plan.scenario.rh_pct,
+            rh[mask],
             plan.scenario.met,
             plan.scenario.clo,
             fans_controlled=plan.scenario.fans_controlled,
@@ -98,6 +126,10 @@ def summarise(
             "mrt": radiant_c,
             "dr": draught_rate(fields.air_c[mask], speed[mask], turbulence[mask]),
             "t_op": operative_c(fields.air_c[mask], radiant_c, speed[mask]),
+            # ppm including outdoor air, as the page and the summary show it
+            "co2": scalars.get("co2", nothing)[mask] + plan.scenario.outdoor_co2_ppm,
+            "age": scalars.get("age", nothing)[mask],
+            "rh": rh[mask],
         }
 
     slices: dict = {
@@ -120,12 +152,17 @@ def summarise(
             fields_out["uy"] = to_grid(flat, fields.velocity[mask, 1], layer.size)
             slices["plan"][layer.key] = fields_out
             above = layer.position > OCCUPIED_ZONE_M[1]
-            heights[layer.key] = _stats(values, comfort_shares=not above)
+            room_part = in_room[mask]
+            heights[layer.key] = _stats(
+                {name: v[room_part] for name, v in values.items()},
+                comfort_shares=not above,
+            )
             if above:
                 heights[layer.key]["above_occupied_zone"] = True
 
     occupied_values = comfort(occupied)
     removed = heat_removed_w(exhaust_c, plan.loads.supplies)
+    removed += sum(o["heat_w"] for o in fields.openings or [])
     envelope = envelope_gain_w(plan, fields.air_c)
     added = plan.selection.fixed_heat_w() + sum(envelope.values())
     summary = {
@@ -145,6 +182,12 @@ def summarise(
             "pct_above_target": _pct(occupied_values["temp"] > TARGET_ROOM_C),
         },
         "heights": heights,
+        **(
+            {"openings": _openings(plan, fields, centres, in_room)}
+            if fields.openings
+            else {}
+        ),
+        "air_quality": _air_quality(plan, fields, occupied_values),
         "metrics": _metrics(
             plan, fields, centres, speed, occupied, occupied_values, surfaces
         ),
@@ -159,6 +202,42 @@ def summarise(
         },
     }
     return slices, summary
+
+
+def _air_quality(plan: CasePlan, fields: SolvedFields, values: dict) -> dict | None:
+    """Return CO2, age of air and humidity over the occupied zone."""
+    if not fields.scalars:
+        return None
+    outdoor = plan.scenario.outdoor_co2_ppm
+    flow = plan.loads.supply_flow_m3_s()
+    labels = np.setdiff1d(plan.selection.fluid, plan.selection.outside)
+    volume = float(plan.grid.volumes()[labels].sum())
+    nominal_s = volume / flow if flow > 0 else None
+    age = values["age"]
+    mean_age = float(np.nanmean(age)) if np.isfinite(age).any() else None
+    co2 = values["co2"]
+    return {
+        "co2_ppm": _spread(co2),
+        "outdoor_co2_ppm": outdoor,
+        "exhaust_co2_ppm": (
+            round(fields.exhaust_co2_ppm + outdoor, 1)
+            if fields.exhaust_co2_ppm is not None
+            else None
+        ),
+        "steady_state_co2_ppm": round(
+            outdoor
+            + sum(p.co2_m3_s for p in plan.loads.people)
+            / max(plan.loads.outdoor_air_fraction * flow, 1e-9)
+            * 1e6,
+            1,
+        ),
+        "age_s": _spread(age),
+        "nominal_time_constant_s": round(nominal_s, 1) if nominal_s else None,
+        "air_change_effectiveness": (
+            round(nominal_s / mean_age, 3) if nominal_s and mean_age else None
+        ),
+        "rh_pct": _spread(values["rh"]),
+    }
 
 
 def _spread(values: NDArray[np.float64]) -> dict[str, float] | None:
@@ -275,6 +354,7 @@ def _head_ankle(plan: CasePlan, fields: SolvedFields) -> NDArray[np.float64]:
     labels = plan.selection.fluid
     layer = labels // (nx * ny)
     column = labels % (nx * ny)
+    layer = np.where(np.isin(labels, plan.selection.outside), -1, layer)
     ankle = dict(
         zip(
             column[layer == low].tolist(),
@@ -363,3 +443,73 @@ def _stats(values: dict[str, NDArray], comfort_shares: bool = True) -> dict:
 
 def _pct(mask: NDArray[np.bool_]) -> float:
     return round(100 * float(mask.mean()), 1) if mask.size else 0.0
+
+
+def _openings(
+    plan: CasePlan,
+    fields: SolvedFields,
+    centres: NDArray[np.float64],
+    in_room: NDArray[np.bool_],
+) -> list[dict]:
+    """Return each opening's flows with its neutral plane and the door formula.
+
+    The neutral plane is where the outward speed in the room's cells against
+    the opening changes sign, low to high. The formula is the buoyancy exchange
+    (C_d / 3) W sqrt(g' H^3) [LaneSerff87] between the air beside the opening,
+    inside, and outdoors.
+    """
+    results = []
+    flows = {o["name"]: o for o in fields.openings or []}
+    for shape in plan.openings:
+        flow = flows.get(shape.opening.name)
+        if flow is None:
+            continue
+        across = 0 if abs(shape.outward[0]) > abs(shape.outward[1]) else 1
+        along = 1 - across
+        local = plan.grid.local_size(across, shape.low[across])
+        near = (
+            in_room
+            & (np.abs(centres[:, across] - shape.low[across]) <= 0.6 * local)
+            & (centres[:, along] >= shape.low[along])
+            & (centres[:, along] <= shape.high[along])
+            & (centres[:, 2] <= shape.high[2])
+        )
+        outward = fields.velocity[near] @ np.array([*shape.outward, 0.0])
+        heights = np.unique(np.round(centres[near, 2], 6))
+        profile = [
+            float(outward[np.isclose(centres[near, 2], z)].mean()) for z in heights
+        ]
+        neutral = None
+        for k in range(1, len(profile)):
+            if (profile[k - 1] < 0) != (profile[k] < 0):
+                share = profile[k - 1] / (profile[k - 1] - profile[k])
+                neutral = heights[k - 1] + share * (heights[k] - heights[k - 1])
+                break
+        inside_c = float(fields.air_c[near].mean()) if near.any() else plan.zone.room_c
+        formula = buoyancy_exchange_m3_s(
+            shape.opening.width_m(),
+            shape.opening.height_m(),
+            inside_c,
+            plan.loads.outdoor_c,
+        )
+        results.append(
+            {
+                **flow,
+                "inside_c": round(inside_c, 2),
+                "outdoor_c": plan.loads.outdoor_c,
+                "neutral_plane_m": None if neutral is None else round(neutral, 2),
+                "formula_exchange_m3_s": round(formula, 4),
+                # An air curtain is scored by the share of the open door's
+                # exchange it stops [FrankLinden14].
+                **(
+                    {
+                        "curtain_effectiveness": round(
+                            1 - flow["exchange_m3_s"] / formula, 3
+                        )
+                    }
+                    if shape.opening.air_curtain and formula > 0
+                    else {}
+                ),
+            }
+        )
+    return results

@@ -147,6 +147,42 @@ Record here any change to the plan made while building (what, why, which part wa
   our sources, so 0.1 u0 RMS on every line is a working bar until checked against [Zhang07]'s
   figures. V3–V5, V7 and V12 publish their data in figures only: they need digitising by hand
   (To get by hand), so PR 7 ships V2 only and the turbulence decision (C58) rests on V2 alone.
+- 2026-11-17, PR 8: the O2 buffer is 1.5 door heights deep (2 to 6 m) and the door's width plus
+  up to 2 m each side, not "several door heights": a 6 m buffer was bigger than a small room.
+  The door-formula test passes at that depth (15 % over the formula). The buffer's top and far
+  sides are the boundary; the ground is a wall; the wall beside the door is a baffle
+  (`createBaffles`). The exchange is measured on the door plane (a faceZone), because air also
+  circulates through the buffer's far sides without passing the door.
+- 2026-11-17, PR 8: opening `p_rgh` is `totalPressure` (p0 0), not `prghTotalPressure`: in the
+  Boussinesq solver outside air at rest has uniform `p_rgh`, and `prghTotalPressure` looks up a
+  `rho` field the solver doesn't have.
+- 2026-11-17, PR 8: with an opening open, every return takes its design flow (no pressure
+  reference among the returns); a room designed to run positive or negative needs a return share
+  setting, not built.
+- 2026-11-17, PR 8: air curtains are a held-velocity strip under the door head, not a slot jet with
+  a paired intake. In the door test room a 6 m/s curtain tripled the exchange (E = -2.0) and a
+  1.5 m/s one cut the heat by a third with a 13 % energy error: indicative only.
+- 2026-11-17, PR 8: scenarios open and close doors by name (`door_states`); the gate holdroom
+  gained its aerobridge door (closed) and a `boarding` scenario. The aerobridge is taken as
+  outdoor air. `Scenario.outdoor_rh_pct` (60 %, to set per site) gives the moisture of air coming
+  in through openings.
+- 2026-11-17, PR 8: V8 (doorway exchange) can't use Steckler 1982: its tests are fires (62.9 kW,
+  a hot layer some hundreds of K above ambient), outside the Boussinesq solver's range. The door
+  formula OpenFOAM test stands in until a low-ΔT doorway dataset is digitised (Kalliomäki's
+  thesis has one in figures). V9 (person plume) waits for Sankaran 2024 and Licina 2014 (To get
+  by hand).
+- 2026-11-17, PR 8: **runs are now reproducible.** The relaxation change (300) and the switch
+  to second-order k and ε (500) were written when the 2 s poll noticed the iteration, so two runs
+  of the same request differed (the sealed box: 23.03 °C under pytest against 23.24 °C from the
+  CLI, from iteration 500 on). The solver now stops at 300 and 500 and restarts; readers follow
+  the per-restart `postProcessing/<name>/<start>/` folders. Two sealed-box runs then gave
+  identical outlet histories. The averaging start is still picked by the poll, which only moves
+  the averaging window. The exhaust's CO₂ is averaged over the same window as its temperature
+  (it was the last value, and the CO₂ test missed its 5 % bar on that).
+- 2026-11-17, PR 8: the `simulate` CLI takes `--scenario NAME` and uses the room file's own
+  `scenario:` section as the default.
+- 2026-11-17, PR 8: run format 7 (CO₂, age and RH slices; `air_quality` and `openings` in the
+  summary; volume files include the buffer air).
 - 2026-11-17, PR 7: the smoke test holds an averaged run's exhaust to 3 % of the rise, the same
   check as its 3 % heat balance (the 1 % of the exhaust's °C value was stricter than the energy
   limit it duplicates, and failed when averaging started late in the plume's swing).
@@ -343,7 +379,20 @@ All 14 decided on 2026-11-17: follow the recommendations.
     before); small thrust fans diverged on coarse cells; T solver capped; MPI yield
   - Checked: 285 unit tests, lint, OpenFOAM smoke test, V2 on medium and fine with both models
   - V3–V5, V7, V12 not built: their data are in figures only (To get by hand)
-- [ ] PR 8: people, scalars, openings; V8, V9
+- [x] PR 8: people, scalars, openings; door formulas; air curtains (C21–C28 but O3, C70, C78); V8, V9 not built
+  - People: P1 box (radiant share to surfaces, PR 6), P2 bodies cut from the mesh with heat in
+    the air around them (fall back to a box under two cells across), crowds by density with
+    optional Darcy–Forchheimer drag (f = C_D a); per-person CO₂ and moisture
+  - CO₂, age of air and moisture as `scalarTransport`; local RH into PMV; page maps and chips
+  - Openings O1 (boundary on the opening) and O2 (meshed buffer, baffle, far-side boundary);
+    exchange, net flow, heat, neutral plane and the door formula per opening; door heat in the
+    energy check; infiltration in the instant estimate; doors in the editor and the views
+  - Checked: 306 unit tests, lint, OpenFOAM: door box exchange 546 m³/h against the formula's
+    476 (15 %), neutral plane 1.02 m on a 2 m door, energy 0.1 %; sealed box CO₂ at outdoor + G/Q
+    within 5 %; bodies and crowd drag room (energy -0.3 %); air curtains; page (headless): CO₂,
+    age, RH maps, door and air chips, old runs hide the new fields
+  - Runs made reproducible (solver stops at 300 and 500 and restarts): two sealed-box runs gave
+    identical histories; the three OpenFOAM tests pass (308 unit tests)
 - [ ] PR 9: checks, sweeps, minimum supply, report
 - [ ] PR 10: duct network; room model; equipment library; mid-size rooms
 - [ ] PR 11: DXF import and editor

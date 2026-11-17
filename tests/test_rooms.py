@@ -35,6 +35,8 @@ def test_library_is_yaml_and_skips_the_schema():
 CHANGED_SINCE_JSON = {"office-level-6": {"clo": 0.7}}  # C36: Singapore office attire
 # C17: the office's fans became calibrated bladeless fans (kind and speeds added).
 FAN_MODEL_ADDED = {"office-level-6", "l-shaped-lounge", "gate-holdroom"}
+# C27: the holdroom gained its aerobridge door (closed unless boarding).
+OPENINGS_ADDED = {"gate-holdroom"}
 
 
 @pytest.mark.parametrize("old", sorted(OLD_JSON.glob("*.json")), ids=lambda p: p.stem)
@@ -48,6 +50,9 @@ def test_each_yaml_room_equals_its_old_json(old):
         ]
         assert all(f.kind in ("bladeless", "hvls") for f in room.fans)
         room = room.model_copy(update={"fans": expected.fans})
+    if old.stem in OPENINGS_ADDED:
+        assert all(o.state == "closed" for o in room.openings)
+        room = room.model_copy(update={"openings": []})
     assert room == expected
 
 

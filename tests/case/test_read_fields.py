@@ -60,3 +60,18 @@ def test_latest_time_and_history(tmp_path):
     (out / "surfaceFieldValue.dat").write_text("# Time T\n10\t295.1\n20\t295.3\n")
     expected = np.array([[10, 295.1], [20, 295.3]])
     assert read_outlet_history(tmp_path) == pytest.approx(expected)
+
+
+def test_surface_history_follows_restart_folders_in_order(tmp_path):
+    from simulation.case.read_fields import read_surface_history
+
+    for start, rows in (
+        ("0", "10 1\n20 2\n"),
+        ("300", "310 3\n"),
+        ("1000", "1010 4\n"),
+    ):
+        folder = tmp_path / f"postProcessing/outletT/{start}"
+        folder.mkdir(parents=True)
+        (folder / "surfaceFieldValue.dat").write_text("# Time value\n" + rows)
+    history = read_surface_history(tmp_path, "outletT")
+    assert history[:, 0].tolist() == [10, 20, 310, 1010]

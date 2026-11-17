@@ -190,15 +190,57 @@ LIGHTS_RADIANT_FRACTION = {
 EQUIPMENT_RADIANT_FRACTION = {"with_fan": 0.20, "no_fan": 0.50, None: 0.20}
 
 
-class PeopleGroup(Placed):
-    """People spread evenly over a box: a seating area, desks or a queue.
+# Per-person CO2 and moisture by posture (part 05): CO2 [Persily17] at 1.2 met
+# seated and about 1.6 met standing; moisture from ASHRAE Fundamentals ch. 18
+# latent gains (45 W seated, 60 W standing, at 2,450 J/g).
+CO2_L_S = {"seated": 0.0046, "standing": 0.0062}
+MOISTURE_G_H = {"seated": 66.0, "standing": 88.0}
+BODY_SIZE_M = {"seated": (0.4, 0.4, 1.2), "standing": (0.4, 0.3, 1.7)}
 
+
+class PeopleGroup(Placed):
+    """People in a box: a seating area, desks, a queue or a crowd.
+
+    `model` (part 05): `box` spreads them over the box (P1: convective heat in
+    the air, radiant on the room's surfaces); `bodies` cuts each person out of
+    the mesh as a heated block (P2, needs cells of about 10 cm); `crowd` gives
+    a density per m² instead of a count, with optional drag where jets cross it.
     About 70 % of a seated person's sensible heat is radiant [ASHRAE-RTS];
     `radiant_fraction` overrides it (a 50 % sensitivity case is reasonable).
     """
 
     count: float = Field(ge=0)
     radiant_fraction: float | None = Field(default=None, ge=0, le=1)
+    model: Literal["box", "bodies", "crowd"] = "box"
+    posture: Literal["seated", "standing"] = "seated"
+    density_per_m2: float | None = Field(default=None, ge=0)
+    crowd_drag: bool = Field(
+        default=False,
+        description="Drag on air crossing a crowd (a canopy analogy, not validated)",
+    )
+    layout: list[Point] | None = Field(
+        default=None,
+        description="Where each person stands or sits, for `bodies`; a regular "
+        "pattern in the box if not given",
+    )
+    co2_l_s: float | None = Field(default=None, ge=0, description="Per person")
+    moisture_g_h: float | None = Field(default=None, ge=0, description="Per person")
+
+    def people(self) -> float:
+        """Return the people: `count`, or density times the box's floor area."""
+        if self.model == "crowd" and self.density_per_m2 is not None:
+            return self.density_per_m2 * self.size[0] * self.size[1]
+        return self.count
+
+    def co2_rate_l_s(self) -> float:
+        """Return CO2 per person, L/s."""
+        return self.co2_l_s if self.co2_l_s is not None else CO2_L_S[self.posture]
+
+    def moisture_rate_g_h(self) -> float:
+        """Return moisture per person, g/h."""
+        if self.moisture_g_h is not None:
+            return self.moisture_g_h
+        return MOISTURE_G_H[self.posture]
 
     def radiant_share(self) -> float:
         """Return the radiant share of the group's heat."""
@@ -233,6 +275,54 @@ class HeatSource(Placed):
             else EQUIPMENT_RADIANT_FRACTION
         )
         return table.get(self.subtype, table[None])
+
+
+class AirCurtain(BaseModel):
+    """A downward jet across the top of a door, scored by how much exchange it stops."""
+
+    speed_m_s: float = Field(default=6.0, gt=0, description="At the nozzle")
+    angle_deg: float = Field(
+        default=15.0, ge=0, le=45, description="Tilted outward from vertical"
+    )
+    depth_m: float = Field(default=0.1, gt=0, description="Nozzle depth")
+
+
+class Opening(BaseModel):
+    """A door or open side in a wall: air moves through it both ways.
+
+    `centre`/`size` give the rectangle on the wall (size 0 across the wall).
+    `model`: `O1` is a pressure boundary on the opening itself; `O2` (the
+    default for doors) meshes a buffer of outdoor air beyond it, `buffer_m`
+    deep, whose far sides are the pressure boundary: a door-plane boundary
+    dominated the error in a door-jet validation [Singh25]. `connects_to` is
+    `outdoors` or a space in a terminal file (part 08).
+    """
+
+    name: str
+    centre: Vec3
+    size: Vec3
+    kind: Literal["door_hinged", "door_sliding", "open_side", "transfer_grille"] = (
+        "door_hinged"
+    )
+    state: Literal["open", "closed"] = "open"
+    connects_to: str = "outdoors"
+    model: Literal["auto", "O1", "O2"] = "auto"
+    buffer_m: float | None = Field(default=None, gt=0)
+    air_curtain: AirCurtain | None = None
+
+    def resolved_model(self) -> str:
+        """Return O2 for doors and grilles, O1 for open sides, unless set."""
+        if self.model != "auto":
+            return self.model
+        return "O1" if self.kind == "open_side" else "O2"
+
+    def width_m(self) -> float:
+        """Return the opening's width along the wall."""
+        return max(self.size[0], self.size[1])
+
+    def height_m(self) -> float:
+        """Return the opening's height."""
+        return self.size[2]
 
 
 class ExternalWall(BaseModel):
@@ -270,10 +360,27 @@ class Scenario(BaseModel):
     equipment_w: float = Field(ge=0)
     outdoor_c: float = Field(default=33.0, ge=-10, le=50)
     rh_pct: float = Field(default=60.0, ge=0, le=100)
+    outdoor_air_fraction: float = Field(
+        default=1.0,
+        gt=0,
+        le=1,
+        description="Share of the supply that is outdoor air (the rest recirculated)",
+    )
+    outdoor_co2_ppm: float = Field(default=420.0, ge=0)
+    outdoor_rh_pct: float = Field(
+        default=60.0,
+        ge=0,
+        le=100,
+        description="Outdoor air coming in through openings; set it for the site",
+    )
     met: float = Field(default=1.1, ge=0.8, le=4)
     clo: float = Field(default=0.5, ge=0, le=2)
     fan_speed: str | None = Field(
         default=None, description="A fan speed name; the fastest when not given"
+    )
+    door_states: dict[str, Literal["open", "closed"]] = Field(
+        default_factory=dict,
+        description="Open or close the room's doors and openings by name",
     )
     fans_controlled: bool = Field(
         default=True,
@@ -297,6 +404,7 @@ class Room(BaseModel):
     people: list[PeopleGroup] = []
     heat_sources: list[HeatSource] = []
     external_walls: list[ExternalWall] = []
+    openings: list[Opening] = []
     fan_model: Literal["thrust", "fixed_velocity"] = Field(
         default="thrust",
         description="Fans as a fixed thrust, or (the first plan's) a fixed velocity",
@@ -319,7 +427,34 @@ class Room(BaseModel):
         for wall in self.external_walls:
             if wall.edge >= len(self.footprint):
                 raise ValueError(f"external wall edge {wall.edge} doesn't exist")
+        for opening in self.openings:
+            if self.opening_edge(opening) is None:
+                raise ValueError(f"{opening.name} isn't on a wall of the footprint")
         return self
+
+    def opening_edge(self, opening: Opening) -> int | None:
+        """Return the footprint edge an opening lies on, or None."""
+        x, y, _ = opening.centre
+        count = len(self.footprint)
+        for edge in range(count):
+            a, b = self.footprint[edge], self.footprint[(edge + 1) % count]
+            if _distance_to_segment((x, y), a, b) <= 0.05:
+                return edge
+        return None
+
+    def with_door_states(self, states: dict[str, str]) -> Self:
+        """Return the room with its openings set open or closed by a scenario."""
+        if not states:
+            return self
+        names = {o.name for o in self.openings}
+        unknown = sorted(set(states) - names)
+        if unknown:
+            raise ValueError(f"No opening named {', '.join(unknown)} in {self.name}")
+        openings = [
+            o.model_copy(update={"state": states.get(o.name, o.state)})
+            for o in self.openings
+        ]
+        return self.model_copy(update={"openings": openings})
 
     def placed_objects(self) -> list[Placed]:
         """Return every placed object in the room."""
@@ -339,7 +474,7 @@ class Room(BaseModel):
             supply_c=self.supplies[0].temperature_c,
             fans_on=len(self.fans),
             fan_flow_m3_h=self.fans[0].flow_m3_h if self.fans else 0.0,
-            people=sum(p.count for p in self.people),
+            people=sum(p.people() for p in self.people),
             lights_w=sum(h.watts for h in self.heat_sources if h.kind == "lights"),
             equipment_w=sum(
                 h.watts for h in self.heat_sources if h.kind == "equipment"

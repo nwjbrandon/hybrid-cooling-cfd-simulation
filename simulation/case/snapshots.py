@@ -34,7 +34,6 @@ VOLUMES_FILE = "volumes.json"
 """Iterations that also have a volume file (format 5 and later)."""
 FINAL_VOLUME_FILE = "volume.bin.gz"
 HISTORY_FILE = "history.json"
-PROBES_DIR = "postProcessing/slices/0"
 MAX_HISTORY_POINTS = 1000
 
 _NUMBER = r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?"
@@ -46,9 +45,10 @@ class ProbeReader:
 
     def __init__(self, case_dir: Path, name: str = "slices") -> None:
         """Read the probe files of the `name` function object in `case_dir`."""
-        self.folder = case_dir / f"postProcessing/{name}/0"
-        self._offsets = {"T": 0, "U": 0}
-        self._partial = {"T": "", "U": ""}
+        self.root = case_dir / f"postProcessing/{name}"
+        # A restarted solver writes into a folder named by its start iteration.
+        self._offsets: dict[Path, int] = {}
+        self._partial: dict[Path, str] = {}
         self._temperature: dict[int, NDArray[np.float64]] = {}
         self._velocity: dict[int, NDArray[np.float64]] = {}
 
@@ -68,19 +68,39 @@ class ProbeReader:
         return [(i, self._temperature.pop(i), self._velocity.pop(i)) for i in ready]
 
     def _new_lines(self, field: str) -> list[str]:
-        path = self.folder / field
-        if not path.exists():
-            return []
-        with path.open("r") as file:
-            file.seek(self._offsets[field])
-            text = self._partial[field] + file.read()
-            self._offsets[field] = file.tell()
-        *lines, self._partial[field] = text.split("\n")
-        return [
-            " ".join(line.split())
-            for line in lines
-            if line.strip() and not line.lstrip().startswith("#")
-        ]
+        lines: list[str] = []
+        for path in time_folder_files(self.root, field):
+            with path.open("r") as file:
+                file.seek(self._offsets.get(path, 0))
+                text = self._partial.get(path, "") + file.read()
+                self._offsets[path] = file.tell()
+            *complete, self._partial[path] = text.split("\n")
+            lines += [
+                " ".join(line.split())
+                for line in complete
+                if line.strip() and not line.lstrip().startswith("#")
+            ]
+        return lines
+
+
+def time_folder_files(root: Path, name: str) -> list[Path]:
+    """Return `root/<start>/name` for every start iteration, in order."""
+    if not root.exists():
+        return []
+    folders = [f for f in root.iterdir() if f.is_dir() and _is_number(f.name)]
+    return [
+        f / name
+        for f in sorted(folders, key=lambda f: float(f.name))
+        if (f / name).exists()
+    ]
+
+
+def _is_number(text: str) -> bool:
+    try:
+        float(text)
+    except ValueError:
+        return False
+    return True
 
 
 class VolumeWriter:

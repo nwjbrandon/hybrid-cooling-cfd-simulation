@@ -11,11 +11,12 @@ import os
 import re
 import subprocess
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
 
+from simulation.case.air_quality import SCALARS
 from simulation.case.foam_format import write_atomically
 from simulation.case.mesh_preview import write_mesh_preview
 from simulation.case.read_fields import (
@@ -39,6 +40,7 @@ from simulation.case.steady_state import (
     envelope_gain_history,
     exhaust_c,
     heat_added_w,
+    opening_flows,
 )
 from simulation.case.summarise_results import (
     SolvedFields,
@@ -116,7 +118,12 @@ def _mesh(plan: CasePlan) -> dict[str, int]:
     _tool(case, "subsetMesh", "fluid", "-patch", "walls", "-overwrite")
     _tool(case, "topoSet")
     _tool(case, "createPatch", "-overwrite")
+    if plan.baffles():
+        _tool(case, "createBaffles", "-overwrite")
     sizes = patch_sizes(case / "constant/polyMesh/boundary")
+    for patch, shape in zip(plan.opening_patches(), plan.openings, strict=True):
+        if not sizes.get(patch):
+            raise ValueError(f"{shape.opening.name} has no faces on this grid")
     for patch, supply in zip(plan.supply_patches(), plan.room.supplies, strict=True):
         if not sizes.get(patch):
             raise ValueError(f"{supply.name} doesn't touch a wall, floor or ceiling")
@@ -143,63 +150,72 @@ def _solve(plan: CasePlan, cores: int, run_dir: Path) -> SolveOutcome:
     else:
         command = [SOLVER, "-case", str(case)]
     log_path = case / "log.solver"
+    log_path.write_text("")
     fixed = plan.selection.fixed_heat_w()
     envelope = plan.selection.envelope
     outcome = SolveOutcome()
     end_time = plan.max_iterations
-    relaxed = False
-    second_order = False
     probes = ProbeReader(case)
     snapshots = SnapshotWriter(plan, run_dir)
     volume_probes = ProbeReader(case, "volume")
     volumes = VolumeWriter(plan, run_dir)
-    with log_path.open("w") as log:
-        process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
-        while process.poll() is None:
-            time.sleep(POLL_SECONDS)
-            for row in probes.read():
-                snapshots.write(*row)
-            for row in volume_probes.read():
-                volumes.write(*row)
-            iteration = last_iteration(log_path)
-            update_status(
-                run_dir,
-                iteration=iteration,
-                progress=round(0.02 + 0.95 * min(1, iteration / end_time), 3),
-            )
-            if not relaxed and iteration >= HEAT_RAMP_ITERATIONS:
-                write_solution(plan, after_ramp=True)
-                relaxed = True
-            if not second_order and iteration >= SECOND_ORDER_AFTER_ITERATIONS:
-                write_schemes(plan, second_order_turbulence=True)
-                second_order = True
-            history = read_outlet_history(case)
-            monitors = read_monitors(case)
-            gains = envelope_gain_history(case, envelope)
-            write_history(plan, run_dir, history, monitors, outcome.average_from, gains)
-            if outcome.reason != "max_iterations":
-                continue
-            if outcome.average_from is not None:
-                if iteration >= outcome.average_from + AVERAGE_ITERATIONS:
-                    outcome.reason = "averaged"
+    # The solver stops exactly where the relaxation and the turbulence schemes
+    # change, and restarts with the new files: switching them when a poll noticed
+    # the iteration made the same request give different results, since buoyant
+    # plumes amplify a few iterations' difference.
+    stages = [HEAT_RAMP_ITERATIONS, SECOND_ORDER_AFTER_ITERATIONS, None]
+    for stage, stop in enumerate(stages):
+        if stage == 1:
+            write_solution(plan, after_ramp=True)
+        elif stage == 2:
+            write_schemes(plan, second_order_turbulence=True)
+        write_control(plan, average_from=None, end_time=stop or end_time)
+        with log_path.open("a") as log:
+            process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
+            while process.poll() is None:
+                time.sleep(POLL_SECONDS)
+                for row in probes.read():
+                    snapshots.write(*row)
+                for row in volume_probes.read():
+                    volumes.write(*row)
+                iteration = last_iteration(log_path)
+                update_status(
+                    run_dir,
+                    iteration=iteration,
+                    progress=round(0.02 + 0.95 * min(1, iteration / end_time), 3),
+                )
+                history = read_outlet_history(case)
+                monitors = read_monitors(case)
+                gains = envelope_gain_history(case, envelope)
+                write_history(
+                    plan, run_dir, history, monitors, outcome.average_from, gains
+                )
+                if stop is not None or outcome.reason != "max_iterations":
+                    continue
+                if outcome.average_from is not None:
+                    if iteration >= outcome.average_from + AVERAGE_ITERATIONS:
+                        outcome.reason = "averaged"
+                        _request_stop(case)
+                    continue
+                check = assess(
+                    history,
+                    monitors,
+                    read_surface_history(case, "supplyFlow"),
+                    read_surface_history(case, "returnFlow"),
+                    plan.loads.supplies,
+                    heat_added_w(fixed, gains),
+                    opening_w=_opening_heat_w(plan, history),
+                )
+                outcome.convergence = check
+                if check.decision == "settled":
+                    outcome.reason = "settled"
                     _request_stop(case)
-                continue
-            check = assess(
-                history,
-                monitors,
-                read_surface_history(case, "supplyFlow"),
-                read_surface_history(case, "returnFlow"),
-                plan.loads.supplies,
-                heat_added_w(fixed, gains),
-            )
-            outcome.convergence = check
-            if check.decision == "settled":
-                outcome.reason = "settled"
-                _request_stop(case)
-            elif check.decision == "average":
-                outcome.average_from = iteration
-                end_time = max(end_time, iteration + AVERAGE_ITERATIONS + 10)
-                write_control(plan, average_from=iteration, end_time=end_time)
+                elif check.decision == "average":
+                    outcome.average_from = iteration
+                    end_time = max(end_time, iteration + AVERAGE_ITERATIONS + 10)
+                    write_control(plan, average_from=iteration, end_time=end_time)
+        if process.returncode != 0:
+            break
     for row in probes.read():
         snapshots.write(*row)
     for row in volume_probes.read():
@@ -234,10 +250,23 @@ def _write_results(
         k=read_internal_field(time_dir / "k", cells)
         if (time_dir / "k").exists()
         else None,
+        scalars={
+            name: read_internal_field(time_dir / name, cells)
+            for name in SCALARS
+            if (time_dir / name).exists()
+        },
     )
     history = read_outlet_history(case)
     window = AVERAGE_ITERATIONS if averaged else 200
+    # The exhaust's CO2 over the same window as its temperature, not the last value.
+    fields = replace(
+        fields,
+        exhaust_co2_ppm=_recent_mean(read_surface_history(case, "outletAir"), window),
+    )
     exhaust = exhaust_c(history, window)
+    fields = replace(
+        fields, openings=opening_flows(case, plan.openings, exhaust, window) or None
+    )
     slices, summary = summarise(plan, fields, exhaust)
     write_final_volume(plan, fields, run_dir / FINAL_VOLUME_FILE)
     final = assess(
@@ -248,6 +277,7 @@ def _write_results(
         plan.loads.supplies,
         summary["energy"]["added_w"],
         energy_window=window,
+        opening_w=sum(o["heat_w"] for o in fields.openings or []),
     )
     swing = outcome.convergence or final
     summary |= {
@@ -271,6 +301,21 @@ def _write_results(
     with gzip.open(run_dir / "slices.json.gz", "wt") as file:
         json.dump(slices, file, separators=(",", ":"))
     (run_dir / "summary.json").write_text(json.dumps(summary, indent=2))
+
+
+def _opening_heat_w(plan: CasePlan, history: np.ndarray) -> float:
+    """Return the heat carried out through openings lately (0 without any)."""
+    if not plan.openings or not len(history):
+        return 0.0
+    flows = opening_flows(plan.case_dir, plan.openings, exhaust_c(history))
+    return sum(o["heat_w"] for o in flows)
+
+
+def _recent_mean(rows: np.ndarray, window: int) -> float | None:
+    """Return the mean of the last `window` iterations' values (None if none)."""
+    if not len(rows):
+        return None
+    return float(rows[rows[:, 0] > rows[-1, 0] - window, 1].mean())
 
 
 def _yplus(time_dir: Path) -> dict | None:

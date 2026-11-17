@@ -45,6 +45,8 @@ def estimate_room(room: Room, scenario: Scenario) -> RoomEstimate:
     for heat in loads.heat:
         gains[heat.kind] += heat.watts
     gains["envelope"] = zone.envelope_w
+    if loads.openings:
+        gains["doors"] = zone.infiltration_w
     return RoomEstimate(
         room_c=zone.room_c,
         supply_c=zone.supply_c,

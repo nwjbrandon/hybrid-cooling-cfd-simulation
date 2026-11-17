@@ -127,5 +127,14 @@ external_walls:
     window_fraction: 0.85
     window_u_value: 1.8
     solar_w: 9000
+openings:
+  # The aerobridge is taken as outdoor air (it isn't conditioned here); open while boarding.
+  - name: Aerobridge door
+    kind: door_sliding
+    centre: [18.5, 15, 1.2]
+    size: [1.8, 0, 2.4]
+    state: closed
 outdoor_c: 34
 clo: 0.55
+scenarios:
+  boarding: {door_states: {Aerobridge door: open}}

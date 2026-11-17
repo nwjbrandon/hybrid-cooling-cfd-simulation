@@ -7,7 +7,6 @@ import pytest
 from simulation.case.slice_layers import layer_cells
 from simulation.case.snapshots import (
     HISTORY_FILE,
-    PROBES_DIR,
     ProbeReader,
     SnapshotWriter,
     write_history,
@@ -21,7 +20,7 @@ def plan(tmp_path, box_room):
 
 
 def test_probe_reader_reads_only_new_complete_rows(tmp_path):
-    folder = tmp_path / PROBES_DIR
+    folder = tmp_path / "postProcessing/slices/0"
     folder.mkdir(parents=True)
     (folder / "T").write_text(
         "# Probe 0 (0 0 0)\n# Time\n  100  290.1  290.2\n  200  29"
@@ -40,6 +39,13 @@ def test_probe_reader_reads_only_new_complete_rows(tmp_path):
     [(iteration, temperature, _)] = reader.read()
     assert iteration == 200
     assert temperature.tolist() == [291.5, 291.0]
+    # A restart at iteration 300 writes into a new folder, read after the first.
+    restart = tmp_path / "postProcessing/slices/300"
+    restart.mkdir()
+    (restart / "T").write_text("# Time\n  400  292  292\n")
+    (restart / "U").write_text("# Time\n  400  (0 0 0)  (0 0 0)\n")
+    [(iteration, temperature, _)] = reader.read()
+    assert iteration == 400
 
 
 def test_snapshot_writer(tmp_path, plan):

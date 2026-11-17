@@ -64,7 +64,7 @@ def read_outlet_history(case_dir: Path) -> NDArray[np.float64]:
 
 def read_surface_history(case_dir: Path, name: str) -> NDArray[np.float64]:
     """Return a `surfaceFieldValue` function object's (iteration, value) rows."""
-    files = sorted(case_dir.glob(f"postProcessing/{name}/*/surfaceFieldValue.dat"))
+    files = _time_files(case_dir, name, "surfaceFieldValue.dat")
     rows = [
         tuple(float(v) for v in line.split()[:2])
         for path in files
@@ -89,7 +89,7 @@ def read_monitors(case_dir: Path) -> Monitors:
 
 
 def _probe_rows(case_dir: Path, name: str, field: str, vector: bool) -> NDArray:
-    files = sorted(case_dir.glob(f"postProcessing/{name}/*/{field}"))
+    files = _time_files(case_dir, name, field)
     rows = []
     for path in files:
         for line in path.read_text().splitlines():
@@ -134,7 +134,7 @@ def read_patch_values(path: Path, patches: tuple[str, ...]) -> NDArray[np.float6
 
 def read_volume_history(case_dir: Path, name: str) -> NDArray[np.float64]:
     """Return a `volFieldValue` function object's (iteration, value) rows."""
-    files = sorted(case_dir.glob(f"postProcessing/{name}/*/volFieldValue.dat"))
+    files = _time_files(case_dir, name, "volFieldValue.dat")
     rows = [
         tuple(float(v) for v in line.split()[:2])
         for path in files
@@ -142,3 +142,10 @@ def read_volume_history(case_dir: Path, name: str) -> NDArray[np.float64]:
         if line.strip() and not line.startswith("#")
     ]
     return np.array(rows, dtype=float).reshape(-1, 2)
+
+
+def _time_files(case_dir: Path, name: str, file: str) -> list[Path]:
+    """Return a function object's files in start-iteration order (restarts add some)."""
+    from simulation.case.snapshots import time_folder_files
+
+    return time_folder_files(case_dir / "postProcessing" / name, file)

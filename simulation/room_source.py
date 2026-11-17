@@ -43,6 +43,7 @@ LIST_KEYS = {
     "obstacles": "Obstacle",
     "people": "People",
     "heat_sources": "Heat source",
+    "openings": "Opening",
 }
 SOURCE_KEYS = {"extends", "vars", "scenario", "scenarios", "remove"}
 LIST_OPS = {"add", "remove", "set"}

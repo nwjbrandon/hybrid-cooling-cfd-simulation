@@ -18,6 +18,7 @@ from pathlib import Path
 import numpy as np
 from numpy.typing import NDArray
 
+from simulation.case.air_quality import SCALARS, scalar_functions, supply_value
 from simulation.case.foam_format import foam_file
 from simulation.case.mesh_grid import MeshGrid, MeshPreset, grid_for_room
 from simulation.case.select_cells import CellSelection, opening_area_m2, select_cells
@@ -33,7 +34,9 @@ from simulation.constants import (
     TURBULENT_PRANDTL,
 )
 from simulation.energy_balance import ZoneEstimate, zone_energy_balance
+from simulation.humidity import humidity_ratio
 from simulation.loads import Loads, SupplyLoad, resolve_loads, return_flows
+from simulation.openings import OpeningGeometry, opening_geometry
 from simulation.room import Placed, Room, Scenario
 
 SOLVER = "buoyantBoussinesqSimpleFoam"
@@ -92,6 +95,19 @@ class CasePlan:
         """Return the bladeless jet and intake patch names."""
         return [n for b in self.bodies() for n in (b.jet_patch, b.intake_patch)]
 
+    @cached_property
+    def openings(self) -> list[OpeningGeometry]:
+        """Return the open doors and sides, with their buffers (part 05)."""
+        return opening_geometry(self.room)
+
+    def opening_patches(self) -> list[str]:
+        """Return the patch names where outside air comes and goes, one per opening."""
+        return [shape.patch for shape in self.openings]
+
+    def baffles(self) -> list[OpeningGeometry]:
+        """Return the O2 openings, whose wall within the buffer is a baffle."""
+        return [shape for shape in self.openings if shape.buffer_low is not None]
+
     def return_patches(self) -> list[str]:
         """Return the return patch names, one per grille."""
         return [f"return_{i}" for i in range(len(self.room.returns))]
@@ -143,6 +159,7 @@ def plan_case(
     turbulence: str = "rng",
 ) -> CasePlan:
     """Resolve the loads, size the grid and pick the cells for a case."""
+    room = room.with_door_states(scenario.door_states)
     loads = resolve_loads(room, scenario)
     zone = zone_energy_balance(loads)
     grid = grid_for_room(room, preset)
@@ -175,6 +192,10 @@ def write_system(plan: CasePlan, cores: int) -> None:
     )
     foam_file(case / "system/topoSetDict", "dictionary", _face_sets(plan))
     foam_file(case / "system/createPatchDict", "dictionary", _create_patches(plan))
+    if plan.baffles():
+        foam_file(
+            case / "system/createBafflesDict", "dictionary", _create_baffles(plan)
+        )
     foam_file(
         case / "constant/g",
         "uniformDimensionedVectorField",
@@ -233,6 +254,7 @@ def write_cell_sets(plan: CasePlan) -> None:
         *_device_zones(plan),
         *plan.selection.envelope,
         *plan.selection.surfaces,
+        *plan.selection.porosity,
     ]
     for zone in zones:
         _cell_set(sets_dir, zone.name, zone.labels)
@@ -245,7 +267,8 @@ def write_fields(plan: CasePlan, patch_faces: dict[str, int]) -> None:
     downward speed so that its flow is exact.
     """
     start_k = plan.zone.room_c + KELVIN
-    walls = "(" + "|".join(WALL_PATCHES) + ")"
+    walls = "(" + "|".join([*WALL_PATCHES, "baffle_.*"]) + ")"
+    outdoor_k = plan.loads.outdoor_c + KELVIN
     supplies = list(zip(plan.supply_patches(), plan.loads.supplies, strict=True))
     returns = list(zip(plan.return_patches(), plan.return_flows(), strict=True))
     supply_areas = {
@@ -276,8 +299,11 @@ def write_fields(plan: CasePlan, patch_faces: dict[str, int]) -> None:
         designed=None,
         jet=None,
         intake=None,
+        opening=None,
     ):
         boundary = {f'"{walls}"': wall}
+        for patch in plan.opening_patches():
+            boundary[patch] = opening if opening is not None else out
         for patch, supply in supplies:
             boundary[patch] = inlet(supply, patch)
         for patch, flow in returns:
@@ -328,6 +354,7 @@ def write_fields(plan: CasePlan, patch_faces: dict[str, int]) -> None:
             "volumetricFlowRate": round(b.primary_flow_m3_s, 8),
             "value": zero_vector,
         },
+        opening={"type": "pressureInletOutletVelocity", "value": zero_vector},
     )
     field(
         "T",
@@ -350,6 +377,11 @@ def write_fields(plan: CasePlan, patch_faces: dict[str, int]) -> None:
             "outlets": {b.intake_patch: {"fraction": 1}},
             "value": f"uniform {start_k:.4f}",
         },
+        opening={
+            "type": "inletOutlet",
+            "inletValue": f"uniform {outdoor_k:.4f}",
+            "value": f"uniform {outdoor_k:.4f}",
+        },
     )
 
     field(
@@ -363,6 +395,9 @@ def write_fields(plan: CasePlan, patch_faces: dict[str, int]) -> None:
         lambda flow: {"type": "fixedFluxPressure", "value": "uniform 0"},
         jet=lambda b: {"type": "fixedFluxPressure", "value": "uniform 0"},
         intake=lambda b: {"type": "fixedFluxPressure", "value": "uniform 0"},
+        # Outside air at rest: p_rgh is uniform there (its own hydrostatic head is
+        # in p_rgh's definition), less the dynamic head where air comes in.
+        opening={"type": "totalPressure", "p0": "uniform 0", "value": "uniform 0"},
     )
     field(
         "p",
@@ -375,6 +410,25 @@ def write_fields(plan: CasePlan, patch_faces: dict[str, int]) -> None:
         jet=lambda b: {"type": "calculated", "value": "uniform 0"},
         intake=lambda b: {"type": "calculated", "value": "uniform 0"},
     )
+    for name in SCALARS:
+        value = supply_value(plan, name)
+        outside = f"uniform {outdoor_scalar(plan, name):.6g}"
+        zero = "uniform 0"
+        field(
+            name,
+            "volScalarField",
+            "[0 0 0 0 0 0 0]",
+            zero,
+            {"type": "zeroGradient"},
+            lambda s, _, v=value: {"type": "fixedValue", "value": f"uniform {v:.6g}"},
+            {"type": "inletOutlet", "inletValue": zero, "value": zero},
+            jet=lambda b: {
+                "type": "outletMappedUniformInlet",
+                "outlets": {b.intake_patch: {"fraction": 1}},
+                "value": "uniform 0",
+            },
+            opening={"type": "inletOutlet", "inletValue": outside, "value": outside},
+        )
     k = f"uniform {INITIAL_K_M2_S2}"
     epsilon = f"uniform {INITIAL_EPSILON_M2_S3}"
     field(
@@ -438,6 +492,24 @@ def write_fields(plan: CasePlan, patch_faces: dict[str, int]) -> None:
         jet=lambda b: {"type": "fixedValue", "value": "uniform 0"},
         intake=lambda b: {"type": "calculated", "value": "uniform 0"},
     )
+
+
+def outdoor_scalar(plan: CasePlan, field: str) -> float:
+    """Return a scalar's value in the outside air coming in through an opening.
+
+    CO2 is ppm above outdoor and age starts at the opening, so both are 0.
+    Moisture (g/kg above the supply) is the outdoor humidity ratio less the
+    room's at its design RH, plus the people's rise over the supply.
+    """
+    if field != "h2o":
+        return 0.0
+    loads = plan.loads
+    outdoor = float(humidity_ratio(loads.outdoor_c, plan.scenario.outdoor_rh_pct))
+    room = float(humidity_ratio(plan.zone.room_c, plan.scenario.rh_pct))
+    flow = loads.supply_flow_m3_s()
+    moisture = sum(p.moisture_kg_s for p in loads.people)
+    rise = moisture / (AIR_DENSITY_KG_M3 * flow) if flow > 0 else 0.0
+    return 1000 * (outdoor - room + rise)
 
 
 def _supply_velocity(
@@ -518,6 +590,13 @@ def _control(plan: CasePlan, average_from: int | None, end_time: int | None) -> 
                 "weightField": "phi",
                 "fields": ("T",),
             },
+            "outletAir": surface
+            | {
+                "names": tuple(plan.return_patches()),
+                "operation": "weightedAverage",
+                "weightField": "phi",
+                "fields": ("co2",),
+            },
             "supplyFlow": surface
             | {
                 "names": tuple(plan.supply_patches()),
@@ -529,6 +608,32 @@ def _control(plan: CasePlan, average_from: int | None, end_time: int | None) -> 
                 "names": tuple(plan.return_patches()),
                 "operation": "sum",
                 "fields": ("phi",),
+            },
+            **{
+                f"door_{shape.index}_{operation}": surface
+                | {
+                    "regionType": "faceZone",
+                    "name": f"door_{shape.index}",
+                    "operation": operation,
+                    "fields": ("phi",),
+                }
+                for shape in plan.baffles()
+                for operation in ("sum", "sumMag")
+            },
+            **{
+                f"opening_{shape.index}_{operation}": surface
+                | {
+                    "names": (shape.patch,),
+                    "operation": operation,
+                    **({"weightField": "phi"} if field == "T" else {}),
+                    "fields": (field,),
+                }
+                for shape in plan.openings
+                for operation, field in (
+                    ("sum", "phi"),
+                    ("sumMag", "phi"),
+                    ("weightedSum", "T"),
+                )
             },
             **{
                 f"air_{zone.name}": {
@@ -587,6 +692,7 @@ def _control(plan: CasePlan, average_from: int | None, end_time: int | None) -> 
                     for point in plan.grid.centres()[plan.volume_sampling.labels]
                 ],
             },
+            **scalar_functions(plan),
             "slices": {
                 "type": "probes",
                 "libs": ("sampling",),
@@ -658,7 +764,7 @@ def _solution(after_ramp: bool) -> dict:
                 "tolerance": 1e-7,
                 "relTol": 0.01,
             },
-            '"(U|k|epsilon)"': {
+            '"(U|k|epsilon|co2|age|h2o)"': {
                 "solver": "smoothSolver",
                 "smoother": "symGaussSeidel",
                 "tolerance": 1e-8,
@@ -778,11 +884,138 @@ def _face_sets(plan: CasePlan) -> dict:
                     "box": f"{_inline(box[0])} {_inline(box[1])}",
                 }
             )
+    for shape in plan.openings:
+        actions.extend(_opening_sets(plan, shape, patches))
     return {"actions": actions}
 
 
+TOLERANCE_M = 1e-4
+
+
+def _opening_sets(plan: CasePlan, shape: OpeningGeometry, patches: str) -> list[dict]:
+    """Return the face sets for an opening: its patch and, for O2, its baffle.
+
+    O1: the wall faces on the opening. O2: the buffer's far, side and top faces
+    become the patch, and the wall faces beside the door inside the buffer
+    (internal faces, since there is air on both sides) become a baffle.
+    """
+    across = 0 if abs(shape.outward[0]) > abs(shape.outward[1]) else 1
+    wall = shape.low[across]
+    low = [v - TOLERANCE_M for v in shape.low]
+    high = [v + TOLERANCE_M for v in shape.high]
+    door = f"{_inline(tuple(low))} {_inline(tuple(high))}"
+    if shape.buffer_low is None or shape.buffer_high is None:
+        return [
+            {
+                "name": shape.patch,
+                "type": "faceSet",
+                "action": "new",
+                "source": "patchToFace",
+                "patches": patches,
+            },
+            {
+                "name": shape.patch,
+                "type": "faceSet",
+                "action": "subset",
+                "source": "boxToFace",
+                "box": door,
+            },
+        ]
+    outer_low = [v - TOLERANCE_M for v in shape.buffer_low]
+    outer_high = [v + TOLERANCE_M for v in shape.buffer_high]
+    outer_low[2] = TOLERANCE_M  # not the ground
+    if shape.outward[across] > 0:
+        outer_low[across] = wall + TOLERANCE_M  # not the building's wall
+    else:
+        outer_high[across] = wall - TOLERANCE_M
+    strip_low = [v - TOLERANCE_M for v in shape.buffer_low]
+    strip_high = [v + TOLERANCE_M for v in shape.buffer_high]
+    strip_low[across], strip_high[across] = wall - TOLERANCE_M, wall + TOLERANCE_M
+    baffle = f"baffle_{shape.index}"
+    normal = [0.0, 0.0, 0.0]
+    normal[across] = float(np.sign(shape.outward[across]))
+    door_zone = f"door_{shape.index}"
+    return [
+        # The door plane itself, to measure the flow through it (positive outward).
+        {
+            "name": door_zone,
+            "type": "faceSet",
+            "action": "new",
+            "source": "boxToFace",
+            "box": door,
+        },
+        {
+            "name": door_zone,
+            "type": "faceZoneSet",
+            "action": "new",
+            "source": "setAndNormalToFaceZone",
+            "faceSet": door_zone,
+            "normal": tuple(normal),
+        },
+        {
+            "name": shape.patch,
+            "type": "faceSet",
+            "action": "new",
+            "source": "patchToFace",
+            "patches": "(walls ceiling)",
+        },
+        {
+            "name": shape.patch,
+            "type": "faceSet",
+            "action": "subset",
+            "source": "boxToFace",
+            "box": f"{_inline(tuple(outer_low))} {_inline(tuple(outer_high))}",
+        },
+        {
+            "name": baffle,
+            "type": "faceSet",
+            "action": "new",
+            "source": "boxToFace",
+            "box": f"{_inline(tuple(strip_low))} {_inline(tuple(strip_high))}",
+        },
+        {
+            "name": baffle,
+            "type": "faceSet",
+            "action": "subtract",
+            "source": "boxToFace",
+            "box": door,
+        },
+        {
+            "name": baffle,
+            "type": "faceZoneSet",
+            "action": "new",
+            "source": "setAndNormalToFaceZone",
+            "faceSet": baffle,
+            "normal": tuple(normal),
+        },
+    ]
+
+
+def _create_baffles(plan: CasePlan) -> dict:
+    """Return `createBafflesDict`: the wall beside each O2 door, both sides."""
+    return {
+        "internalFacesOnly": True,
+        "baffles": {
+            f"baffle_{shape.index}": {
+                "type": "faceZone",
+                "zoneName": f"baffle_{shape.index}",
+                "patches": {
+                    "master": {"name": f"baffle_{shape.index}_out", "type": "wall"},
+                    "slave": {"name": f"baffle_{shape.index}_in", "type": "wall"},
+                },
+            }
+            for shape in plan.baffles()
+        },
+    }
+
+
 def _create_patches(plan: CasePlan) -> dict:
-    names = [*plan.supply_patches(), *plan.return_patches(), *plan.body_patches()]
+    names = [
+        *plan.supply_patches(),
+        *plan.return_patches(),
+        *plan.body_patches(),
+        *plan.opening_patches(),
+    ]
     return {
         "pointSync": False,
         "patches": [
@@ -889,6 +1122,30 @@ def _sources(plan: CasePlan) -> dict:
             "selectionMode": "cellZone",
             "cellZone": zone.name,
             "fieldValues": {"U": zone.velocity},
+        }
+    for zone in plan.selection.porosity:
+        # Drag on horizontal flow only: people are tall and narrow.
+        f = round(zone.forchheimer_1_m, 6)
+        sources[zone.name] = {
+            "type": "explicitPorositySource",
+            "explicitPorositySourceCoeffs": {
+                "selectionMode": "cellZone",
+                "cellZone": zone.name,
+                "type": "DarcyForchheimer",
+                "DarcyForchheimerCoeffs": {
+                    "d": (0, 0, 0),
+                    "f": (f, f, 0),
+                    "coordinateSystem": {
+                        "type": "cartesian",
+                        "origin": (0, 0, 0),
+                        "rotation": {
+                            "type": "axes",
+                            "e1": (1, 0, 0),
+                            "e2": (0, 1, 0),
+                        },
+                    },
+                },
+            },
         }
     return sources
 

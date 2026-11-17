@@ -1,5 +1,58 @@
 {
   "$defs": {
+    "AirCurtain": {
+      "description": "A downward jet across the top of a door, scored by how much exchange it stops.",
+      "properties": {
+        "speed_m_s": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+            }
+          ],
+          "title": "Speed M S",
+          "description": "At the nozzle",
+          "default": 6.0
+        },
+        "angle_deg": {
+          "anyOf": [
+            {
+              "maximum": 45,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+            }
+          ],
+          "title": "Angle Deg",
+          "description": "Tilted outward from vertical",
+          "default": 15.0
+        },
+        "depth_m": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+            }
+          ],
+          "title": "Depth M",
+          "description": "Nozzle depth",
+          "default": 0.1
+        }
+      },
+      "title": "AirCurtain",
+      "type": "object"
+    },
     "ExternalWall": {
       "description": "A footprint edge that faces outdoors; heat comes in through it.",
       "properties": {
@@ -709,8 +762,173 @@
       "title": "Obstacle",
       "type": "object"
     },
+    "Opening": {
+      "description": "A door or open side in a wall: air moves through it both ways.\n\n`centre`/`size` give the rectangle on the wall (size 0 across the wall).\n`model`: `O1` is a pressure boundary on the opening itself; `O2` (the\ndefault for doors) meshes a buffer of outdoor air beyond it, `buffer_m`\ndeep, whose far sides are the pressure boundary: a door-plane boundary\ndominated the error in a door-jet validation [Singh25]. `connects_to` is\n`outdoors` or a space in a terminal file (part 08).",
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "centre": {
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
+            }
+          ],
+          "title": "Centre",
+          "type": "array"
+        },
+        "size": {
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
+            }
+          ],
+          "title": "Size",
+          "type": "array"
+        },
+        "kind": {
+          "default": "door_hinged",
+          "enum": [
+            "door_hinged",
+            "door_sliding",
+            "open_side",
+            "transfer_grille"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "state": {
+          "default": "open",
+          "enum": [
+            "open",
+            "closed"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "connects_to": {
+          "default": "outdoors",
+          "title": "Connects To",
+          "type": "string"
+        },
+        "model": {
+          "default": "auto",
+          "enum": [
+            "auto",
+            "O1",
+            "O2"
+          ],
+          "title": "Model",
+          "type": "string"
+        },
+        "buffer_m": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Buffer M"
+        },
+        "air_curtain": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AirCurtain"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "name",
+        "centre",
+        "size"
+      ],
+      "title": "Opening",
+      "type": "object"
+    },
     "PeopleGroup": {
-      "description": "People spread evenly over a box: a seating area, desks or a queue.\n\nAbout 70 % of a seated person's sensible heat is radiant [ASHRAE-RTS];\n`radiant_fraction` overrides it (a 50 % sensitivity case is reasonable).",
+      "description": "People in a box: a seating area, desks, a queue or a crowd.\n\n`model` (part 05): `box` spreads them over the box (P1: convective heat in\nthe air, radiant on the room's surfaces); `bodies` cuts each person out of\nthe mesh as a heated block (P2, needs cells of about 10 cm); `crowd` gives\na density per m² instead of a count, with optional drag where jets cross it.\nAbout 70 % of a seated person's sensible heat is radiant [ASHRAE-RTS];\n`radiant_fraction` overrides it (a 50 % sensitivity case is reasonable).",
       "properties": {
         "name": {
           "title": "Name",
@@ -833,6 +1051,138 @@
           ],
           "default": null,
           "title": "Radiant Fraction"
+        },
+        "model": {
+          "default": "box",
+          "enum": [
+            "box",
+            "bodies",
+            "crowd"
+          ],
+          "title": "Model",
+          "type": "string"
+        },
+        "posture": {
+          "default": "seated",
+          "enum": [
+            "seated",
+            "standing"
+          ],
+          "title": "Posture",
+          "type": "string"
+        },
+        "density_per_m2": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Density Per M2"
+        },
+        "crowd_drag": {
+          "default": false,
+          "description": "Drag on air crossing a crowd (a canopy analogy, not validated)",
+          "title": "Crowd Drag",
+          "type": "boolean"
+        },
+        "layout": {
+          "anyOf": [
+            {
+              "items": {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                      }
+                    ]
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                      }
+                    ]
+                  }
+                ],
+                "type": "array"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Where each person stands or sits, for `bodies`; a regular pattern in the box if not given",
+          "title": "Layout"
+        },
+        "co2_l_s": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Per person",
+          "title": "Co2 L S"
+        },
+        "moisture_g_h": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Per person",
+          "title": "Moisture G H"
         }
       },
       "required": [
@@ -3685,6 +4035,407 @@
       "title": "External Walls",
       "type": "array"
     },
+    "openings": {
+      "anyOf": [
+        {
+          "default": [],
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Opening"
+              },
+              {
+                "type": "object",
+                "description": "Copies of `item` placed by a pattern (grid, line, rows, along_wall or fill)",
+                "properties": {
+                  "pattern": {
+                    "type": "object",
+                    "properties": {
+                      "grid": {
+                        "type": "array",
+                        "items": {
+                          "anyOf": [
+                            {
+                              "type": "integer"
+                            },
+                            {
+                              "type": "string",
+                              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                            }
+                          ]
+                        }
+                      },
+                      "line": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "rows": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "along_wall": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "fill": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "spacing": {},
+                      "origin": {
+                        "type": "array"
+                      },
+                      "direction": {
+                        "type": "array"
+                      },
+                      "seats_per_row": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "row_pitch": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "seat_pitch": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "aisle_after": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "aisle_width": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "count": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "inset": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "z": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                          }
+                        ]
+                      },
+                      "area": {
+                        "type": "array"
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "item": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "pattern",
+                  "item"
+                ]
+              }
+            ]
+          },
+          "title": "Openings",
+          "type": "array"
+        },
+        {
+          "type": "object",
+          "description": "Change the template's list: add items, remove or set items by name",
+          "properties": {
+            "add": {
+              "default": [],
+              "items": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Opening"
+                  },
+                  {
+                    "type": "object",
+                    "description": "Copies of `item` placed by a pattern (grid, line, rows, along_wall or fill)",
+                    "properties": {
+                      "pattern": {
+                        "type": "object",
+                        "properties": {
+                          "grid": {
+                            "type": "array",
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "string",
+                                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                                }
+                              ]
+                            }
+                          },
+                          "line": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "rows": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "along_wall": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "fill": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "spacing": {},
+                          "origin": {
+                            "type": "array"
+                          },
+                          "direction": {
+                            "type": "array"
+                          },
+                          "seats_per_row": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "row_pitch": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "seat_pitch": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "aisle_after": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "aisle_width": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "count": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "inset": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "z": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                              }
+                            ]
+                          },
+                          "area": {
+                            "type": "array"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "item": {
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "pattern",
+                      "item"
+                    ]
+                  }
+                ]
+              },
+              "title": "Openings",
+              "type": "array"
+            },
+            "remove": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "set": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object"
+              }
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
     "fan_model": {
       "default": "thrust",
       "description": "Fans as a fixed thrust, or (the first plan's) a fixed velocity",
@@ -3914,6 +4665,52 @@
           "title": "Rh Pct",
           "default": 60.0
         },
+        "outdoor_air_fraction": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+            }
+          ],
+          "title": "Outdoor Air Fraction",
+          "description": "Share of the supply that is outdoor air (the rest recirculated)",
+          "default": 1.0
+        },
+        "outdoor_co2_ppm": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+            }
+          ],
+          "title": "Outdoor Co2 Ppm",
+          "default": 420.0
+        },
+        "outdoor_rh_pct": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+            }
+          ],
+          "title": "Outdoor Rh Pct",
+          "description": "Outdoor air coming in through openings; set it for the site",
+          "default": 60.0
+        },
         "met": {
           "anyOf": [
             {
@@ -3956,6 +4753,18 @@
           "default": null,
           "description": "A fan speed name; the fastest when not given",
           "title": "Fan Speed"
+        },
+        "door_states": {
+          "additionalProperties": {
+            "enum": [
+              "open",
+              "closed"
+            ],
+            "type": "string"
+          },
+          "description": "Open or close the room's doors and openings by name",
+          "title": "Door States",
+          "type": "object"
         },
         "fans_controlled": {
           "default": true,
@@ -4112,6 +4921,52 @@
             "title": "Rh Pct",
             "default": 60.0
           },
+          "outdoor_air_fraction": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "maximum": 1,
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+              }
+            ],
+            "title": "Outdoor Air Fraction",
+            "description": "Share of the supply that is outdoor air (the rest recirculated)",
+            "default": 1.0
+          },
+          "outdoor_co2_ppm": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+              }
+            ],
+            "title": "Outdoor Co2 Ppm",
+            "default": 420.0
+          },
+          "outdoor_rh_pct": {
+            "anyOf": [
+              {
+                "maximum": 100,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+              }
+            ],
+            "title": "Outdoor Rh Pct",
+            "description": "Outdoor air coming in through openings; set it for the site",
+            "default": 60.0
+          },
           "met": {
             "anyOf": [
               {
@@ -4154,6 +5009,18 @@
             "default": null,
             "description": "A fan speed name; the fastest when not given",
             "title": "Fan Speed"
+          },
+          "door_states": {
+            "additionalProperties": {
+              "enum": [
+                "open",
+                "closed"
+              ],
+              "type": "string"
+            },
+            "description": "Open or close the room's doors and openings by name",
+            "title": "Door States",
+            "type": "object"
           },
           "fans_controlled": {
             "default": true,

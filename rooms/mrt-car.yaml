@@ -1,0 +1,6 @@
+# yaml-language-server: $schema=room.schema.json
+# A metro car (part 15): the template; `at-platform` opens the left doors, `underground`
+# sets the platform's 25 °C.
+extends: templates/mrt-car.yaml
+id: mrt-car
+name: MRT car

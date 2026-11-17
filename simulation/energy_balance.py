@@ -46,7 +46,7 @@ def zone_energy_balance(loads: Loads) -> ZoneEstimate:
         else loads.outdoor_c
     )
     conductance = sum(w.conductance_w_k for w in loads.walls)
-    solar = sum(w.solar_w for w in loads.walls)
+    solar = sum(w.solar_w for w in loads.walls) + loads.glazing_w
     internal = loads.internal_w()
     if removal + conductance == 0:
         raise ValueError("No supply air: the room has nothing to cool it")

@@ -200,6 +200,32 @@ docker compose exec simulation /openfoam/run /app/.venv/bin/python -m \
 `rooms/cabin-narrow-body.yaml` is a four-row cabin section (`cruise` sets 75 kPa cabin air);
 the demo terminal has an aircraft boarding at gate 1 through its jet bridge.
 
+## Buses and trains
+
+```bash
+# A bus or train car along a route: the car's air and CO2 at every stop
+uv run python -m simulation.route city-bus rooms/routes/bus-sample.yaml
+uv run python -m simulation.route mrt-car rooms/routes/mrt-sample.yaml
+# One stop in CFD, every door opening and shutting together
+docker compose exec simulation /openfoam/run /app/.venv/bin/python -m \
+  simulation.case.transient_doors city-bus --door "Front door" --door "Rear door" \
+  --open-s 20 --closed-s 120 --cycles 1 --case /app/runs/bus-stop
+```
+
+`rooms/city-bus.yaml` and `rooms/mrt-car.yaml` are vehicle sections (`at-stop` and
+`at-platform` open the doors for a steady run). A route file lists `stops`, each with
+`dwell_s`, `travel_s` and `platform_c` (or `platform: underground` / `elevated`), and optional
+`doors` to open.
+
+## Cars
+
+`rooms/small-car.yaml` is a car cabin held at 24 °C; `parked-sun` traces 900 W/m² of sun
+through its glass and `driving` adds 50 km/h. Each occupant's summary lists the equivalent
+temperature of seven body segments and the whole body, with the vote it predicts. A car is a
+box with `body` cuts (`{name, plane: xz or yz, polygon, extent}`) and `glazing` panels
+(`{name, corners: four [x, y, z], transmittance}`); a scenario sets `sun_w_m2`,
+`sun_azimuth_deg`, `sun_altitude_deg` and `speed_kmh`.
+
 ## A whole terminal
 
 A terminal file (`rooms/terminals/demo-terminal.yaml`) places room files side by side and pairs
@@ -361,7 +387,7 @@ grille a size of 0 in the direction it faces, and put its centre on the surface.
 | `external_walls` | Footprint edges facing outdoors: `edge` (edge from corner `edge` to the next), `u_value`, `window_fraction`, `window_u_value`, `solar_w` |
 | `openings` | Doors and open sides on a wall: `name`, `centre`, `size` (0 across the wall), `kind` (`door_hinged`, `door_sliding`, `open_side`, `transfer_grille`), `state` (`open`, `closed`), `model` (`O2` meshes outside air beyond a door, the default; `O1` puts the boundary on the opening, the default for open sides), optional `air_curtain` (`speed_m_s`, `angle_deg`). A scenario's `door_states: {Door: open}` opens or closes them |
 | `outdoor_c`, `rh_pct`, `met`, `clo` | Outdoor temperature, humidity, activity and clothing |
-| `kind`, `section`, `periodic` | An aircraft cabin: `kind: cabin`, its cross-section `section` as `[y, z]` points (floor, lining, bins, crown; cells outside are solid), and `periodic: true` to repeat the ends along x (a few identical rows standing for the cabin). Supplies with `gasper: true` run only in a scenario with `gaspers_on: true`; a scenario's `cabin_pressure_kpa` (75 at cruise) sets the air's density. Start from `rooms/templates/cabin-narrow-body.yaml` or `-wide-body.yaml` |
+| `kind`, `section`, `periodic` | An aircraft cabin, bus or train car: `kind: cabin`, `bus` or `train_car`, its cross-section `section` as `[y, z]` points (floor, lining, bins, crown; cells outside are solid), and `periodic: true` to repeat the ends along x (a few identical rows standing for the cabin). Supplies with `gasper: true` run only in a scenario with `gaspers_on: true`; a scenario's `cabin_pressure_kpa` (75 at cruise) sets the air's density. Start from `rooms/templates/cabin-narrow-body.yaml` or `-wide-body.yaml` |
 | `partitions`, `regions` | Thin internal walls along x or y with `gaps` (meshed as baffles), and named parts reported on their own: a whole terminal uses both |
 
 Supplies and returns must sit on the floor, a wall, the ceiling or a cabin's lining, or the run stops and says

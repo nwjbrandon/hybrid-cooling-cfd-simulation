@@ -53,6 +53,103 @@
       "title": "AirCurtain",
       "type": "object"
     },
+    "BodyCut": {
+      "description": "Solid drawn in a side view (x-z) or end view (y-z), across `extent`.\n\nA car's dashboard, the space ahead of the raked windscreen and behind the\nrear window (part 15): staircased on the grid, as a cabin's section is.",
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "plane": {
+          "default": "xz",
+          "enum": [
+            "xz",
+            "yz"
+          ],
+          "title": "Plane",
+          "type": "string"
+        },
+        "polygon": {
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                  }
+                ]
+              },
+              {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                  }
+                ]
+              }
+            ],
+            "type": "array"
+          },
+          "minItems": 3,
+          "title": "Polygon",
+          "type": "array"
+        },
+        "extent": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                    }
+                  ]
+                },
+                {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                    }
+                  ]
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Across the plane (y for xz, x for yz); all if empty",
+          "title": "Extent"
+        }
+      },
+      "required": [
+        "name",
+        "polygon"
+      ],
+      "title": "BodyCut",
+      "type": "object"
+    },
     "DuctFitting": {
       "description": "A local loss, K times the velocity head.\n\n`tee_branch` is referenced to the main duct's velocity just upstream of the\ntake-off; every other kind to the segment's own velocity. Typical K: bend\n0.2-0.4, tee straight-through 0.1-0.3, tee branch about 1, diffuser 1-2.",
       "properties": {
@@ -826,6 +923,83 @@
         "size"
       ],
       "title": "Gap",
+      "type": "object"
+    },
+    "GlazingPanel": {
+      "description": "A flat window the sun shines through: four corners and how much it lets in.",
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "corners": {
+          "items": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                  }
+                ]
+              },
+              {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                  }
+                ]
+              },
+              {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                  }
+                ]
+              }
+            ],
+            "type": "array"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "title": "Corners",
+          "type": "array"
+        },
+        "transmittance": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+            }
+          ],
+          "title": "Transmittance",
+          "description": "Share of the sun's direct beam let in",
+          "default": 0.5
+        }
+      },
+      "required": [
+        "name",
+        "corners"
+      ],
+      "title": "GlazingPanel",
       "type": "object"
     },
     "HeatSource": {
@@ -2496,7 +2670,7 @@
     "height_m": {
       "anyOf": [
         {
-          "exclusiveMinimum": 1.5,
+          "exclusiveMinimum": 1.0,
           "maximum": 40,
           "type": "number"
         },
@@ -2506,7 +2680,7 @@
         }
       ],
       "title": "Height M",
-      "description": "Floor to roof; halls and atria up to 40 m"
+      "description": "Floor to roof: a car from 1 m, halls and atria up to 40 m"
     },
     "supplies": {
       "anyOf": [
@@ -6131,10 +6305,13 @@
     },
     "kind": {
       "default": "room",
-      "description": "A cabin is a cross-section (`section`, in y-z) along x",
+      "description": "An aircraft cabin, bus or train car is a cross-section (`section`, in y-z) along x",
       "enum": [
         "room",
-        "cabin"
+        "cabin",
+        "bus",
+        "train_car",
+        "car"
       ],
       "title": "Kind",
       "type": "string"
@@ -6187,6 +6364,24 @@
       "description": "The ends along x repeat (cyclic): a section of identical seat rows from a longer cabin",
       "title": "Periodic",
       "type": "boolean"
+    },
+    "body": {
+      "default": [],
+      "description": "Solid cut from the box in a side or end view (cars)",
+      "items": {
+        "$ref": "#/$defs/BodyCut"
+      },
+      "title": "Body",
+      "type": "array"
+    },
+    "glazing": {
+      "default": [],
+      "description": "Windows the sun's beam is traced through (vehicles)",
+      "items": {
+        "$ref": "#/$defs/GlazingPanel"
+      },
+      "title": "Glazing",
+      "type": "array"
     },
     "partitions": {
       "anyOf": [
@@ -7792,6 +7987,76 @@
           "description": "Solve the supply temperature for this occupied mean (holding the flow); the CFD reports what it actually got",
           "title": "Target Room C"
         },
+        "sun_azimuth_deg": {
+          "anyOf": [
+            {
+              "exclusiveMaximum": 360,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+            }
+          ],
+          "title": "Sun Azimuth Deg",
+          "description": "Where the sun is: 0 toward +y, 90 toward +x (glazing panels)",
+          "default": 180.0
+        },
+        "sun_altitude_deg": {
+          "anyOf": [
+            {
+              "maximum": 90,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+            }
+          ],
+          "title": "Sun Altitude Deg",
+          "default": 60.0
+        },
+        "sun_w_m2": {
+          "anyOf": [
+            {
+              "maximum": 1400,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+            }
+          ],
+          "title": "Sun W M2",
+          "description": "Direct beam on the glazing panels",
+          "default": 0.0
+        },
+        "speed_kmh": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "maximum": 350,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A vehicle's speed: the outside surface coefficient rises with it",
+          "title": "Speed Kmh"
+        },
         "gaspers_on": {
           "default": false,
           "description": "Cabins: the personal air outlets are open",
@@ -8099,6 +8364,76 @@
             "default": null,
             "description": "Solve the supply temperature for this occupied mean (holding the flow); the CFD reports what it actually got",
             "title": "Target Room C"
+          },
+          "sun_azimuth_deg": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 360,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+              }
+            ],
+            "title": "Sun Azimuth Deg",
+            "description": "Where the sun is: 0 toward +y, 90 toward +x (glazing panels)",
+            "default": 180.0
+          },
+          "sun_altitude_deg": {
+            "anyOf": [
+              {
+                "maximum": 90,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+              }
+            ],
+            "title": "Sun Altitude Deg",
+            "default": 60.0
+          },
+          "sun_w_m2": {
+            "anyOf": [
+              {
+                "maximum": 1400,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+              }
+            ],
+            "title": "Sun W M2",
+            "description": "Direct beam on the glazing panels",
+            "default": 0.0
+          },
+          "speed_kmh": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "maximum": 350,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A vehicle's speed: the outside surface coefficient rises with it",
+            "title": "Speed Kmh"
           },
           "gaspers_on": {
             "default": false,

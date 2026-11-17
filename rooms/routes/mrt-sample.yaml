@@ -1,0 +1,11 @@
+# An MRT line for `python -m simulation.route mrt-car rooms/routes/mrt-sample.yaml` (part 15).
+# Underground stations behind platform screen doors at about 25 °C, elevated ones open to 32 °C
+# air [MOT24]; the left doors open 30 s at each, 2 minutes between. Invented for the demo.
+name: MRT sample line
+stops:
+  - {name: Underground 1, dwell_s: 30, platform: underground, travel_s: 120, doors: [Door left 1, Door left 2, Door left 3, Door left 4]}
+  - {name: Underground 2, dwell_s: 30, platform: underground, travel_s: 120, doors: [Door left 1, Door left 2, Door left 3, Door left 4]}
+  - {name: Elevated 1, dwell_s: 30, platform: elevated, travel_s: 120, doors: [Door left 1, Door left 2, Door left 3, Door left 4]}
+  - {name: Elevated 2, dwell_s: 30, platform: elevated, travel_s: 120, doors: [Door left 1, Door left 2, Door left 3, Door left 4]}
+  - {name: Elevated 3, dwell_s: 30, platform: elevated, travel_s: 120, doors: [Door left 1, Door left 2, Door left 3, Door left 4]}
+  - {name: Underground 3, dwell_s: 30, platform: underground, travel_s: 120, doors: [Door left 1, Door left 2, Door left 3, Door left 4]}

@@ -1,0 +1,11 @@
+# A bus route for `python -m simulation.route city-bus rooms/routes/bus-sample.yaml` (part 15).
+# Doors open 20 s at each stop and shut 2 minutes between, the cycle of [Ravindra20]; the kerb
+# is 32 °C. Invented for the demo.
+name: Bus sample route
+stops:
+  - {name: Stop 1, dwell_s: 20, platform_c: 32, travel_s: 120}
+  - {name: Stop 2, dwell_s: 20, platform_c: 32, travel_s: 120}
+  - {name: Stop 3, dwell_s: 20, platform_c: 32, travel_s: 120}
+  - {name: Stop 4, dwell_s: 20, platform_c: 32, travel_s: 120}
+  - {name: Stop 5, dwell_s: 20, platform_c: 32, travel_s: 120}
+  - {name: Stop 6, dwell_s: 20, platform_c: 32, travel_s: 120}

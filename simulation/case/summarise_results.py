@@ -192,6 +192,7 @@ def summarise(
         **(
             {
                 "cabin": {
+                    "kind": plan.room.kind,
                     "pressure_kpa": plan.scenario.cabin_pressure_kpa,
                     "density_kg_m3": round(plan.loads.air.density_kg_m3, 3),
                     # PMV was derived at sea level; corrected in flight later [Pang14].
@@ -201,7 +202,7 @@ def summarise(
                     "seats": _seats(plan.room, centres[occupied], occupied_values),
                 }
             }
-            if plan.room.kind == "cabin"
+            if plan.room.kind != "room"
             else {}
         ),
         "stratification": _stratification(
@@ -262,6 +263,7 @@ def _regions(room: Room, centres: NDArray, values: dict[str, NDArray]) -> dict:
 HEAD_BAND_M = (0.25, 0.15)
 """Below and above the top of a seated passenger's box: the breathing zone."""
 ANKLE_BAND_M = (0.05, 0.25)
+ANKLE_FALLBACK_M = 0.7
 
 
 def _seats(room: Room, centres: NDArray, values: dict[str, NDArray]) -> list[dict]:
@@ -283,14 +285,22 @@ def _seats(room: Room, centres: NDArray, values: dict[str, NDArray]) -> list[dic
         head &= centres[:, 2] <= z1 + HEAD_BAND_M[1]
         ankle = plan & (centres[:, 2] >= z0 + ANKLE_BAND_M[0])
         ankle &= centres[:, 2] <= z0 + ANKLE_BAND_M[1]
+        if not ankle.any() and plan.any():
+            # Under a seat pan the floor layer can be solid (a one-cell crevice):
+            # the lowest air beside the legs stands in for the ankles.
+            lowest = float(centres[plan, 2].min())
+            if lowest <= z0 + ANKLE_FALLBACK_M:
+                ankle = plan & (centres[:, 2] <= lowest + 1e-6)
         if not head.any() or not ankle.any():
             continue
 
         def mean(name: str, mask: NDArray) -> float:
             return round(float(np.nanmean(values[name][mask])), 2)
 
+        segments = _segments(room, group, plan, centres, values)
         seats.append(
             {
+                **({"segments": segments} if segments else {}),
                 "name": group.name,
                 "head_c": mean("temp", head),
                 "ankle_c": mean("temp", ankle),
@@ -304,6 +314,28 @@ def _seats(room: Room, centres: NDArray, values: dict[str, NDArray]) -> list[dic
             }
         )
     return seats
+
+
+def _segments(room, group, plan, centres, values) -> list[dict]:
+    """Return a car occupant's equivalent temperature per body segment (part 15)."""
+    if room.kind != "car":
+        return []
+    from dataclasses import asdict
+
+    from simulation.equivalent_temperature import SEGMENT_HEIGHTS, segments
+
+    z0 = group.bounds()[0][2]
+    conditions = {}
+    for name, (low, high) in SEGMENT_HEIGHTS.items():
+        band = plan & (centres[:, 2] >= z0 + low) & (centres[:, 2] <= z0 + high)
+        if not band.any():
+            band = plan  # a band thinner than the cells: the occupant's air
+        conditions[name] = (
+            float(np.nanmean(values["temp"][band])),
+            float(np.nanmean(values["mrt"][band])),
+            float(np.nanmean(values["speed"][band])),
+        )
+    return [asdict(s) for s in segments(conditions)]
 
 
 def _stratification(

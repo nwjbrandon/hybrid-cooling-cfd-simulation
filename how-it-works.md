@@ -343,6 +343,86 @@ through a 20 m jet bridge, each a space joined at its doors. With PCA at 15 °C 
 passengers aboard the cabin sits at 31 °C, short of capacity by 9 kW; with the PCA unit not
 cooling (`pca-warm`) it reaches 39 °C and the bridge warms by 1.7 K.
 
+### Buses and train cars
+
+A bus (`kind: bus`) or train car (`kind: train_car`) is a cross-section along x like an aircraft
+cabin, with near-vertical sides so its doors are openings on the footprint's long edges. The
+city bus (`rooms/city-bus.yaml`) follows the Michigan bus [ZhangZ20bus]: 12.1 × 2.58 m, front
+and rear doors on the kerb side, 70.8 m³/min through ceiling vent rows blowing down, one
+1.22 × 0.46 m front return, 20 % fresh air; its 40 seats, aisle standing at 4 a square metre
+[EN15663], glazing and sun are typical. The MRT car (`rooms/mrt-car.yaml`) is invented: 22.8 m,
+four doors a side, benches between them, a standing crowd, ceiling slots at 15 °C, open
+gangways (periodic ends). Each seat reports as in a cabin; a vehicle's checks are the seats'
+operative temperature against the 24.6 °C neutral temperature for Singapore (21.5 + 0.11 ×
+28 °C, ± 1.5 K) [Stuke14] and a main air speed under 0.5 m/s.
+
+**At a stop**, steady, both doors open (`at-stop`, coarse, 23,000 cells, 3 minutes on 4
+cores): the energy balance closed to +0.2 %. The doors exchanged 0.32 and 0.38 m³/s each way
+against the buoyancy formula's 0.23 and 0.25, 41 and 52 % more, and 0.3 m³/s ran through the
+bus, in at the front door and out at the rear, which the formula leaves out. The plan's 20 %
+isn't met (To verify). The occupied air averaged 23.0 °C with the doors open.
+
+**Along a route** (`simulation/route.py`): the car is one well-mixed air volume (its supply,
+fresh-air share, people, lights, envelope and sun from the room file); at each stop the open
+doors exchange air with the platform at the door formula's rate. A route file lists stops with
+their dwell, platform air and run to the next. Air only, without the car's seats and panels,
+so it swings faster than a real car would. The sample bus route (20 s at each 32 °C kerb, 2
+minutes between [Ravindra20]) holds the bus near 23 °C while each stop's exchange brings the
+CO₂ down from 1,800 ppm; on the sample MRT line the car leaves underground stations (25 °C
+behind screen doors [MOT24]) at 23.7 °C and elevated ones (32 °C) at 25.3 to 25.4 °C.
+
+**One stop in CFD** (`simulation.case.transient_doors` with both doors, 20 s open after 30 s
+settling, then 120 s shut): 14.9 m³ came in, 10.0 through the front door and 5.0 through the
+rear, against the per-cycle formula's 5.3 m³: 2.8 times, the vent jets again driving air in at
+the front.
+
+**Validation (B2 to B6) waits.** The bus, ICE, DLR train-lab and electric-bus papers report
+their results mostly in figures or per-seat tables of aerosol and tracer; what they state in
+text: the Michigan bus's geometry and air system (used above); the ICE car at 23.9 supply and
+8.0 fresh-air changes an hour [Schmeling22]; the DLR train lab's 85 W manikins, 9.6 L/s a seat
+at 14-16 °C and a contaminant removal efficiency of about 0.5 for all five inlet concepts
+[Mommert26]; the electric bus's 20 s open and 2 min shut [Ravindra20], with no measured numbers.
+
+### Cars
+
+A car (`kind: car`, `rooms/small-car.yaml`) is a box with its **body** cut away: polygons in a
+side view (x-z) or end view (y-z), extruded across, mark the dashboard, the space ahead of the
+raked windscreen and behind the rear window, and the firewall as solid; their corners are grid
+lines, so the face vents and the recirculation intake sit on their faces. Its dimensions and
+glass are typical and invented (the car papers give neither); its air is the Nissan of
+[Zhou19]: 0.12 m³/s at medium, recirculating, from face vents (the same authors give
+0.072 m³/s for the same setting in 2020). Its scenarios hold the cabin at 24 °C by solving the
+supply temperature, as a car's climate control does.
+
+**Sun through the glass** (`simulation/solar.py`): each glazing panel has a solar
+transmittance, and the sun's direct beam is traced through it on a grid of rays, through the
+staircase of a raked windscreen, until it meets solid, a person or the domain's edge; the power
+lands in the air beside the surface (the solver has no radiation, so the lit surface hands its
+heat to the air at once) or in the person's cells. Parked with 900 W/m² from ahead at 60°,
+381 W comes in: 147 W on the dashboard and floor, 108 W on each front occupant, 9 W on each
+rear one. **Speed** sets the outside surface coefficient, 5.7 + 3.8 V W/m²K (V in m/s; to
+verify), swapped for the 0.04 m²K/W outside film a U-value includes: 5.5 W/m²K glass becomes
+3.0 parked and 5.6 at 50 km/h.
+
+**Equivalent temperature** (`simulation/equivalent_temperature.py`) per body segment: each
+segment is a virtual heated sensor at 200 W/m², Rolle's dummy's flux [Rolle22]; its surface
+temperature follows from the segment's air, mean radiant temperature and speed, and its
+equivalent temperature is the still, uniform surroundings in which it would lose the same flux
+(so still uniform air is its own equivalent temperature). The calibration constants of ISO
+14505-2 aren't needed and aren't used. Each segment's vote follows Rolle's regressions (83
+subjects), with comfort zones at ±0.5 and ±1.5; the whole body is the segments' mean.
+
+Parked in the sun on the fine mesh (6,000 cells, under 2 minutes on 2 cores), the climate
+control's 18.6 °C supply mixes the cabin to 24.0 °C and the energy balance closes to +0.1 %.
+The front occupants feel cool even with the sun on them: whole-body equivalent temperatures of
+17.9 and 18.5 °C (votes about -1) and 14.2 to 14.6 °C at the thighs (votes -1.8,
+uncomfortable), in the face vents' jets (up to 4.7 m/s); the rear ones sit at 20.2 and 20.6 °C
+(votes -0.5 and -0.6). The car template's vent layout, not the method, is what that judges.
+
+**Validation (B1) waits**: the Tianjin car papers [Zhou19, Zhou20] give no cabin dimensions,
+glazing or vent geometry. What they state: 259.5 W/m² of sun on a parked driver's face, supply
+settling near 10 °C after 40 minutes, head-to-calf differences from +13 to -6 K over two hours.
+
 ## The instant estimate
 
 ### Heat balance

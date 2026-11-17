@@ -4,6 +4,7 @@ Coordinates are metres with the origin at a footprint corner, x and y on the flo
 and z up. Every object is a box given by its centre and size.
 """
 
+import math
 from typing import Any, Literal, Self
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -519,6 +520,44 @@ class Partition(BaseModel):
         return abs(self.start[1] - self.end[1]) <= 1e-9
 
 
+class BodyCut(BaseModel):
+    """Solid drawn in a side view (x-z) or end view (y-z), across `extent`.
+
+    A car's dashboard, the space ahead of the raked windscreen and behind the
+    rear window (part 15): staircased on the grid, as a cabin's section is.
+    """
+
+    name: str
+    plane: Literal["xz", "yz"] = "xz"
+    polygon: list[Point] = Field(min_length=3)
+    extent: tuple[float, float] | None = Field(
+        default=None, description="Across the plane (y for xz, x for yz); all if empty"
+    )
+
+
+class GlazingPanel(BaseModel):
+    """A flat window the sun shines through: four corners and how much it lets in."""
+
+    name: str
+    corners: list[Vec3] = Field(min_length=4, max_length=4)
+    transmittance: float = Field(
+        default=0.5, gt=0, le=1, description="Share of the sun's direct beam let in"
+    )
+
+    def normal_and_area(self) -> tuple[tuple[float, float, float], float]:
+        """Return the panel's unit normal (corner order, right-handed) and area."""
+        a, b, c, d = self.corners
+        u = [c[i] - a[i] for i in range(3)]
+        v = [d[i] - b[i] for i in range(3)]
+        n = (
+            u[1] * v[2] - u[2] * v[1],
+            u[2] * v[0] - u[0] * v[2],
+            u[0] * v[1] - u[1] * v[0],
+        )
+        length = math.sqrt(sum(x * x for x in n))
+        return tuple(x / length for x in n), length / 2  # type: ignore[return-value]
+
+
 class Region(BaseModel):
     """A named part of the room whose comfort is also reported on its own."""
 
@@ -570,6 +609,22 @@ class Scenario(BaseModel):
         description="Solve the supply temperature for this occupied mean (holding "
         "the flow); the CFD reports what it actually got",
     )
+    sun_azimuth_deg: float = Field(
+        default=180.0,
+        ge=0,
+        lt=360,
+        description="Where the sun is: 0 toward +y, 90 toward +x (glazing panels)",
+    )
+    sun_altitude_deg: float = Field(default=60.0, ge=0, le=90)
+    sun_w_m2: float = Field(
+        default=0.0, ge=0, le=1400, description="Direct beam on the glazing panels"
+    )
+    speed_kmh: float | None = Field(
+        default=None,
+        ge=0,
+        le=350,
+        description="A vehicle's speed: the outside surface coefficient rises with it",
+    )
     gaspers_on: bool = Field(
         default=False, description="Cabins: the personal air outlets are open"
     )
@@ -599,7 +654,9 @@ class Room(BaseModel):
     description: str = ""
     footprint: list[Point] = Field(min_length=3)
     height_m: float = Field(
-        gt=1.5, le=40, description="Floor to roof; halls and atria up to 40 m"
+        gt=1.0,
+        le=40,
+        description="Floor to roof: a car from 1 m, halls and atria up to 40 m",
     )
     supplies: list[Supply] = Field(min_length=1)
     returns: list[Return] = Field(min_length=1)
@@ -616,9 +673,10 @@ class Room(BaseModel):
         default=[],
         description="Air-handling units, each with its supply temperature and ducts",
     )
-    kind: Literal["room", "cabin"] = Field(
+    kind: Literal["room", "cabin", "bus", "train_car", "car"] = Field(
         default="room",
-        description="A cabin is a cross-section (`section`, in y-z) along x",
+        description="An aircraft cabin, bus or train car is a cross-section "
+        "(`section`, in y-z) along x",
     )
     section: list[Point] | None = Field(
         default=None,
@@ -630,6 +688,12 @@ class Room(BaseModel):
         default=False,
         description="The ends along x repeat (cyclic): a section of identical seat "
         "rows from a longer cabin",
+    )
+    body: list[BodyCut] = Field(
+        default=[], description="Solid cut from the box in a side or end view (cars)"
+    )
+    glazing: list[GlazingPanel] = Field(
+        default=[], description="Windows the sun's beam is traced through (vehicles)"
     )
     partitions: list[Partition] = Field(
         default=[], description="Thin internal walls with gaps (baffles)"
@@ -681,8 +745,8 @@ class Room(BaseModel):
         return self
 
     def _check_cabin(self) -> None:
-        if self.kind == "cabin" and self.section is None:
-            raise ValueError("a cabin needs its cross-section (`section`)")
+        if self.kind not in ("room", "car") and self.section is None:
+            raise ValueError(f"a {self.kind} needs its cross-section (`section`)")
         if self.section is not None:
             ys = [p[0] for p in self.section]
             zs = [p[1] for p in self.section]
@@ -853,6 +917,15 @@ class Room(BaseModel):
     def perimeter_m(self) -> float:
         """Return the footprint's perimeter."""
         return sum(self.edge_length_m(i) for i in range(len(self.footprint)))
+
+
+def polygon_area(points: list[Point]) -> float:
+    """Return a polygon's area by the shoelace formula."""
+    twice = sum(
+        x1 * y2 - x2 * y1
+        for (x1, y1), (x2, y2) in zip(points, points[1:] + points[:1], strict=True)
+    )
+    return abs(twice) / 2
 
 
 def point_in_polygon(x: float, y: float, polygon: list[Point]) -> bool:

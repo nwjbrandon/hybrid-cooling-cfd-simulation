@@ -28,7 +28,7 @@ from simulation.case.people_zones import PorosityZone, people_cells
 from simulation.case.solids import solid_cells
 from simulation.loads import Loads
 from simulation.openings import curtain_velocity, opening_geometry
-from simulation.room import Room, Vec3
+from simulation.room import BodyCut, Room, Vec3
 
 FAN_DISC_THICKNESS_M = 0.2
 
@@ -84,6 +84,75 @@ class CellSelection:
     def fixed_heat_w(self) -> float:
         """Return the heat that doesn't depend on the air: sources, radiant, sun."""
         return sum(z.watts for z in self.heat) + sum(s.watts for s in self.surfaces)
+
+
+def body_cells(cut: BodyCut, centres: NDArray[np.float64]) -> NDArray[np.bool_]:
+    """Return the cells in a body cut: its polygon in x-z or y-z, across its extent."""
+    if cut.plane == "xz":
+        view = np.column_stack([centres[:, 0], centres[:, 2], centres[:, 1]])
+        across = centres[:, 1]
+    else:
+        view = np.column_stack([centres[:, 1], centres[:, 2], centres[:, 0]])
+        across = centres[:, 0]
+    mask = inside_polygon(view, cut.polygon)
+    if cut.extent is not None:
+        mask &= (across >= cut.extent[0]) & (across <= cut.extent[1])
+    return mask
+
+
+SUN_BINS = 4
+"""The traced beam's heat is split into this many zones by intensity."""
+
+
+def glazing_sun(
+    room: Room, loads: Loads, grid: MeshGrid, centres: NDArray, fluid: NDArray
+) -> list[SurfaceHeat]:
+    """Return the sun through the glazing panels as surface heat (part 15).
+
+    The traced beam's power per cell is grouped into a few zones by intensity,
+    each spread evenly, so the bright patch stays brighter than its edge.
+    """
+    azimuth, altitude, irradiance = loads.sun
+    if not room.glazing or irradiance <= 0:
+        return []
+    from simulation.solar import sun_direction, trace
+
+    nx, ny, nz = grid.counts
+    people = {}
+    for group in room.people:
+        low, high = group.bounds()
+        mask = inside_box(centres, low, high) & fluid
+        if mask.any():
+            people[group.name] = mask.reshape(nz, ny, nx)
+    result = trace(
+        room.glazing,
+        sun_direction(azimuth, altitude),
+        irradiance,
+        tuple(grid.lines(a) for a in range(3)),
+        fluid.reshape(nz, ny, nx),
+        people,
+    )
+    zones = []
+    if result.cells:
+        labels = np.array(list(result.cells))
+        watts = np.array(list(result.cells.values()))
+        order = np.argsort(watts)
+        for k, chunk in enumerate(np.array_split(order, min(SUN_BINS, len(order)))):
+            if len(chunk):
+                zones.append(
+                    SurfaceHeat(
+                        f"glazing_sun_{k}",
+                        "sun",
+                        labels[chunk],
+                        float(watts[chunk].sum()),
+                    )
+                )
+    for name, power in result.people.items():
+        mask = people[name].ravel()
+        zones.append(
+            SurfaceHeat(f"sun_on_{len(zones)}", "sun", np.flatnonzero(mask), power)
+        )
+    return zones
 
 
 def crevices(fluid: NDArray[np.bool_], grid: MeshGrid) -> NDArray[np.bool_]:
@@ -149,6 +218,8 @@ def select_cells(room: Room, loads: Loads, grid: MeshGrid) -> CellSelection:
     fluid = inside | outside
     for solid in room.solids():
         fluid &= ~solid_cells(solid, centres)
+    for cut in room.body:
+        fluid &= ~body_cells(cut, centres)
     thrust = room.fan_model == "thrust"
     solids, bodies = fan_solids(loads.fans, grid, centres) if thrust else (None, [])
     if solids is not None:
@@ -183,6 +254,7 @@ def select_cells(room: Room, loads: Loads, grid: MeshGrid) -> CellSelection:
     ]
     envelope = envelope_zones(room, loads, grid, centres, fluid & inside)
     surfaces = surface_heat(room, loads, grid, centres, fluid & inside)
+    surfaces += glazing_sun(room, loads, grid, centres, fluid)
 
     labels = np.flatnonzero(fluid)
     areas = [

@@ -30,14 +30,13 @@ import json
 import re
 import shutil
 import subprocess
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
 
 from simulation.case.foam_format import foam_file
-from simulation.case.read_fields import latest_time_dir
 from simulation.case.run_simulation import _mesh, _tool, solver_command
 from simulation.case.warm_start import FIELDS, internal_field
 from simulation.case.write_case import (
@@ -69,15 +68,18 @@ class Cycle:
     number: int
     start_s: float
     in_m3: float
+    """Air in through all the doors while open."""
     formula_m3: float
     inside_c: float
+    doors: dict[str, float] = field(default_factory=dict)
+    """Air in through each door."""
 
 
 @dataclass(frozen=True)
 class DoorCycles:
     """The door's cycles and the run's size."""
 
-    door: str
+    doors: list[str]
     open_s: float
     closed_s: float
     cycles: list[Cycle]
@@ -116,7 +118,7 @@ def run_door_cycles(
     case_dir: Path,
     room: Room,
     scenario: Scenario,
-    door: str,
+    door: str | list[str],
     open_s: float,
     closed_s: float,
     cycles: int,
@@ -126,6 +128,9 @@ def run_door_cycles(
 ) -> DoorCycles:
     """Run the door's cycles and return what each let in.
 
+    `door` may name several doors that open and shut together (a bus or train
+    at a stop).
+
     Raises:
         ValueError: No open door of that name with a buffer (O2), or the case
             folder isn't empty.
@@ -133,36 +138,38 @@ def run_door_cycles(
     """
     if case_dir.exists() and any(case_dir.iterdir()):
         raise ValueError(f"{case_dir} isn't empty: give a new folder for the case")
+    names = [door] if isinstance(door, str) else list(door)
     scenario = scenario.model_copy(
-        update={"door_states": {**scenario.door_states, door: "open"}}
+        update={"door_states": {**scenario.door_states, **dict.fromkeys(names, "open")}}
     )
-    plan = plan_case(
-        case_dir, room.with_door_states(scenario.door_states), scenario, mesh
-    )
-    shape = next((s for s in plan.openings if s.opening.name == door), None)
-    if shape is None or shape.buffer_low is None:
-        raise ValueError(f"{door}: needs an O2 door (a meshed buffer outside it)")
+    plan = plan_case(case_dir, room, scenario, mesh)
+    shapes = []
+    for name in names:
+        shape = next((s for s in plan.openings if s.opening.name == name), None)
+        if shape is None or shape.buffer_low is None:
+            raise ValueError(f"{name}: needs an O2 door (a meshed buffer outside it)")
+        shapes.append(shape)
     write_system(plan, cores)
     patch_faces = _mesh(plan)
     write_fields(plan, patch_faces)
     _start_outside_cold(plan)
-    rows = door_rows(plan, shape)
-    _row_zones(case_dir, rows, shape)
+    rows = [door_rows(plan, shape) for shape in shapes]
+    _row_zones(case_dir, rows, shapes)
     _write_settings(plan)
     templates = {
         name: (case_dir / "0" / name).read_text()
         for name in FIELDS
         if (case_dir / "0" / name).exists()
     }
-    meshes = _two_meshes(case_dir, shape)
+    meshes = _two_meshes(case_dir, shapes)
     log = case_dir / "log.solver"
     log.write_text("")
     stretches = segments(open_s, closed_s, cycles, settle_s)
     for _, end, opened in stretches:
         _use_mesh(case_dir, meshes[opened], templates)
-        _write_control(plan, shape, end, opened, len(rows))
+        _write_control(plan, shapes, end, opened, [len(r) for r in rows])
         _run(case_dir, cores, log)
-    return _cycles(plan, shape, open_s, closed_s, cycles, settle_s, stretches[-1][1])
+    return _cycles(plan, shapes, open_s, closed_s, cycles, settle_s, stretches[-1][1])
 
 
 def _start_outside_cold(plan: CasePlan) -> None:
@@ -179,34 +186,41 @@ def _start_outside_cold(plan: CasePlan) -> None:
     path.write_text(text[:start] + field + text[stop:])
 
 
-def _row_zones(case: Path, rows: list, shape: OpeningGeometry) -> None:
-    normal = f"({shape.outward[0]:g} {shape.outward[1]:g} 0)"
+def _row_zones(case: Path, rows: list[list], shapes: list[OpeningGeometry]) -> None:
     actions = []
-    for k, (low, high) in enumerate(rows):
-        box = f"({' '.join(f'{v:.6g}' for v in low)}) "
-        box += f"({' '.join(f'{v:.6g}' for v in high)})"
-        actions += [
-            {
-                "name": f"doorRow{k}",
-                "type": "faceSet",
-                "action": "new",
-                "source": "boxToFace",
-                "box": box,
-            },
-            {
-                "name": f"doorRow{k}",
-                "type": "faceZoneSet",
-                "action": "new",
-                "source": "setAndNormalToFaceZone",
-                "faceSet": f"doorRow{k}",
-                "normal": normal,
-            },
-        ]
+    for d, (door, shape) in enumerate(zip(rows, shapes, strict=True)):
+        normal = f"({shape.outward[0]:g} {shape.outward[1]:g} 0)"
+        for k, (low, high) in enumerate(door):
+            box = f"({' '.join(f'{v:.6g}' for v in low)}) "
+            box += f"({' '.join(f'{v:.6g}' for v in high)})"
+            name = row_name(d, k)
+            actions += [
+                {
+                    "name": name,
+                    "type": "faceSet",
+                    "action": "new",
+                    "source": "boxToFace",
+                    "box": box,
+                },
+                {
+                    "name": name,
+                    "type": "faceZoneSet",
+                    "action": "new",
+                    "source": "setAndNormalToFaceZone",
+                    "faceSet": name,
+                    "normal": normal,
+                },
+            ]
     foam_file(case / "system/doorRowsDict", "dictionary", {"actions": actions})
     _tool(case, "topoSet", "-dict", "system/doorRowsDict")
 
 
-def _two_meshes(case: Path, shape: OpeningGeometry) -> dict[bool, Path]:
+def row_name(door: int, row: int) -> str:
+    """Return the face zone of a door's row of cells (the first door keeps PR 16's)."""
+    return f"doorRow{row}" if door == 0 else f"door{door}Row{row}"
+
+
+def _two_meshes(case: Path, shapes: list[OpeningGeometry]) -> dict[bool, Path]:
     """Save the open mesh and make the shut one: the door's faces as a wall."""
     poly = case / "constant/polyMesh"
     opened = case / "constant/polyMesh.open"
@@ -218,14 +232,15 @@ def _two_meshes(case: Path, shape: OpeningGeometry) -> dict[bool, Path]:
         {
             "internalFacesOnly": True,
             "baffles": {
-                "doorLeaf": {
+                f"doorLeaf{d}": {
                     "type": "faceZone",
                     "zoneName": f"door_{shape.index}",
                     "patches": {
-                        "master": {"name": "baffle_door_out", "type": "wall"},
-                        "slave": {"name": "baffle_door_in", "type": "wall"},
+                        "master": {"name": f"baffle_door{d}_out", "type": "wall"},
+                        "slave": {"name": f"baffle_door{d}_in", "type": "wall"},
                     },
                 }
+                for d, shape in enumerate(shapes)
             },
         },
     )
@@ -241,7 +256,12 @@ def _use_mesh(case: Path, mesh: Path, templates: dict[str, str]) -> None:
     poly = case / "constant/polyMesh"
     shutil.rmtree(poly)
     shutil.copytree(mesh, poly)
-    latest = latest_time_dir(case)
+    # The case root's own latest time (reconstructed after a parallel segment),
+    # not a processor folder's.
+    latest = max(
+        (p for p in case.iterdir() if p.is_dir() and _is_time(p.name)),
+        key=lambda p: float(p.name),
+    )
     for item in latest.iterdir():
         # Face fields belong to the mesh just left; the solver rebuilds them.
         if item.is_file() and item.name not in templates:
@@ -255,6 +275,14 @@ def _use_mesh(case: Path, mesh: Path, templates: dict[str, str]) -> None:
             continue
         block = internal_field(path.read_text(errors="replace"))
         path.write_text(template[: found.start()] + block + template[found.end() :])
+
+
+def _is_time(name: str) -> bool:
+    try:
+        float(name)
+    except ValueError:
+        return False
+    return True
 
 
 def _write_settings(plan: CasePlan) -> None:
@@ -286,7 +314,11 @@ def _write_settings(plan: CasePlan) -> None:
 
 
 def _write_control(
-    plan: CasePlan, shape: OpeningGeometry, end: float, opened: bool, rows: int
+    plan: CasePlan,
+    shapes: list[OpeningGeometry],
+    end: float,
+    opened: bool,
+    rows: list[int],
 ) -> None:
     control = _control(plan, None, None)
     control |= {
@@ -305,11 +337,12 @@ def _write_control(
     control["functions"] = {
         name: entry
         for name, entry in control["functions"].items()
-        if not name.startswith(f"door_{shape.index}_")
+        if not any(name.startswith(f"door_{s.index}_") for s in shapes)
     }
     if opened:
-        for k in range(rows):
-            control["functions"][f"doorRow{k}"] = {
+        names = [row_name(d, k) for d, count in enumerate(rows) for k in range(count)]
+        for name in names:
+            control["functions"][name] = {
                 "type": "surfaceFieldValue",
                 "libs": ("fieldFunctionObjects",),
                 "writeControl": "timeStep",
@@ -317,7 +350,7 @@ def _write_control(
                 "log": False,
                 "writeFields": False,
                 "regionType": "faceZone",
-                "name": f"doorRow{k}",
+                "name": name,
                 "operation": "sum",
                 "fields": ("phi",),
             }
@@ -326,7 +359,11 @@ def _write_control(
 
 def _run(case: Path, cores: int, log: Path) -> None:
     if cores > 1:
-        _tool(case, "decomposePar", "-force", "-latestTime")
+        # A fresh decomposition each segment: the old one holds the other mesh's
+        # face fluxes, which `-force` was seen to leave in place.
+        for folder in case.glob("processor*"):
+            shutil.rmtree(folder)
+        _tool(case, "decomposePar", "-latestTime")
     command = [
         SOLVER if part == "buoyantBoussinesqSimpleFoam" else part
         for part in solver_command(case, cores)
@@ -360,7 +397,7 @@ def _row_history(folder: Path) -> np.ndarray:
 
 def _cycles(
     plan: CasePlan,
-    shape: OpeningGeometry,
+    shapes: list[OpeningGeometry],
     open_s: float,
     closed_s: float,
     cycles: int,
@@ -368,41 +405,48 @@ def _cycles(
     end: float,
 ) -> DoorCycles:
     case = plan.case_dir
-    series = []
-    k = 0
-    while (case / "postProcessing" / f"doorRow{k}").is_dir():
-        series.append(_row_history(case / "postProcessing" / f"doorRow{k}"))
-        k += 1
-    n = min(len(rows) for rows in series)
-    times = series[0][:n, 0]
-    # Positive outward: a row bringing air in has a negative net flow.
-    inflow = sum(np.maximum(-rows[:n, 1], 0.0) for rows in series)
-    opening = shape.opening
+    per_door = []
+    for d in range(len(shapes)):
+        series = []
+        k = 0
+        while (case / "postProcessing" / row_name(d, k)).is_dir():
+            series.append(_row_history(case / "postProcessing" / row_name(d, k)))
+            k += 1
+        n = min(len(rows) for rows in series)
+        times = series[0][:n, 0]
+        # Positive outward: a row bringing air in has a negative net flow.
+        per_door.append((times, sum(np.maximum(-rows[:n, 1], 0.0) for rows in series)))
     found = []
     for k in range(cycles):
         start = settle_s + k * (open_s + closed_s)
-        window = (times > start) & (times <= start + open_s)
+        doors = {}
+        for shape, (times, inflow) in zip(shapes, per_door, strict=True):
+            window = (times > start) & (times <= start + open_s)
+            volume = float(np.trapezoid(inflow[window], times[window]))
+            doors[shape.opening.name] = round(volume, 3)
+        formula = sum(
+            door_cycle_m3(
+                s.opening.width_m(),
+                s.opening.height_m(),
+                plan.zone.room_c,
+                plan.loads.outdoor_c,
+                open_s,
+                s.opening.kind,
+            )
+            for s in shapes
+        )
         found.append(
             Cycle(
                 number=k + 1,
                 start_s=start,
-                in_m3=round(float(np.trapezoid(inflow[window], times[window])), 3),
-                formula_m3=round(
-                    door_cycle_m3(
-                        opening.width_m(),
-                        opening.height_m(),
-                        plan.zone.room_c,
-                        plan.loads.outdoor_c,
-                        open_s,
-                        opening.kind,
-                    ),
-                    3,
-                ),
+                in_m3=round(sum(doors.values()), 3),
+                formula_m3=round(formula, 3),
                 inside_c=round(plan.zone.room_c, 2),
+                doors=doors,
             )
         )
     return DoorCycles(
-        door=opening.name,
+        doors=[s.opening.name for s in shapes],
         open_s=open_s,
         closed_s=closed_s,
         cycles=found,
@@ -418,7 +462,9 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("room")
-    parser.add_argument("--door", required=True)
+    parser.add_argument(
+        "--door", action="append", required=True, help="Repeat for several doors"
+    )
     parser.add_argument("--open-s", type=float, default=8.0)
     parser.add_argument("--closed-s", type=float, default=22.0)
     parser.add_argument("--cycles", type=int, default=3)

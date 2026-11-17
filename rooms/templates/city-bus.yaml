@@ -1,0 +1,79 @@
+# yaml-language-server: $schema=../room.schema.json
+# Written by scripts/vehicle_templates.py: a 12 m city bus (part 15).
+# From the Michigan bus [ZhangZ20bus]: 12.1 x 2.58 m, front and rear doors on
+# the kerb side, 70.8 m³/min through ceiling vents on both sides blowing
+# down, a 1.22 x 0.46 m front return, 20 % fresh air. Interior height, seats,
+# glazing and sun are typical, invented.
+id: template-city-bus
+name: City bus
+description: >-
+  A 12 m city bus with front and rear doors on the kerb side, 40 seats and
+  standing room in the aisle, ceiling vent rows and a front return. After the
+  Michigan bus; invented where that paper gives nothing.
+kind: bus
+footprint: [[0, 0], [12.1, 0], [12.1, 2.58], [0, 2.58]]
+height_m: 2.2
+section: [[0, 0], [2.58, 0], [2.58, 1.9], [2.38, 2.2], [0.2, 2.2], [0, 1.9]]
+scenario: {outdoor_air_fraction: 0.2}  # 20 % fresh air [ZhangZ20bus]
+supplies:  # 70.8 m³/min through vent rows along both sides of the ceiling
+  - {name: Vent row left, kind: slot, centre: [6.05, 0.5, 2.2], size: [11.1, 0.05, 0], flow_m3_h: 2124, temperature_c: 15, throw_m: 1.2}
+  - {name: Vent row right, kind: slot, centre: [6.05, 2.08, 2.2], size: [11.1, 0.05, 0], flow_m3_h: 2124, temperature_c: 15, throw_m: 1.2}
+returns:  # one front return, 1.22 x 0.46 m
+  - {name: Front return, centre: [0, 1.29, 1.6], size: [0, 1.22, 0.46]}
+obstacles:  # double seats either side of the aisle, clear of the doors
+  - {name: Seat 1L, centre: [2.4, 0.55, 0.35], size: [0.45, 0.9, 0.2]}
+  - {name: Seat 1R, centre: [2.4, 2.03, 0.35], size: [0.45, 0.9, 0.2]}
+  - {name: Seat 2L, centre: [3.15, 0.55, 0.35], size: [0.45, 0.9, 0.2]}
+  - {name: Seat 2R, centre: [3.15, 2.03, 0.35], size: [0.45, 0.9, 0.2]}
+  - {name: Seat 3L, centre: [3.9, 0.55, 0.35], size: [0.45, 0.9, 0.2]}
+  - {name: Seat 3R, centre: [3.9, 2.03, 0.35], size: [0.45, 0.9, 0.2]}
+  - {name: Seat 4L, centre: [4.65, 0.55, 0.35], size: [0.45, 0.9, 0.2]}
+  - {name: Seat 4R, centre: [4.65, 2.03, 0.35], size: [0.45, 0.9, 0.2]}
+  - {name: Seat 5L, centre: [5.4, 0.55, 0.35], size: [0.45, 0.9, 0.2]}
+  - {name: Seat 5R, centre: [5.4, 2.03, 0.35], size: [0.45, 0.9, 0.2]}
+  - {name: Seat 6L, centre: [6.15, 0.55, 0.35], size: [0.45, 0.9, 0.2]}
+  - {name: Seat 6R, centre: [6.15, 2.03, 0.35], size: [0.45, 0.9, 0.2]}
+  - {name: Seat 7L, centre: [6.9, 0.55, 0.35], size: [0.45, 0.9, 0.2]}
+  - {name: Seat 7R, centre: [6.9, 2.03, 0.35], size: [0.45, 0.9, 0.2]}
+  - {name: Seat 8L, centre: [9.4, 0.55, 0.35], size: [0.45, 0.9, 0.2]}
+  - {name: Seat 8R, centre: [9.4, 2.03, 0.35], size: [0.45, 0.9, 0.2]}
+  - {name: Seat 9L, centre: [10.15, 0.55, 0.35], size: [0.45, 0.9, 0.2]}
+  - {name: Seat 9R, centre: [10.15, 2.03, 0.35], size: [0.45, 0.9, 0.2]}
+  - {name: Seat 10L, centre: [10.9, 0.55, 0.35], size: [0.45, 0.9, 0.2]}
+  - {name: Seat 10R, centre: [10.9, 2.03, 0.35], size: [0.45, 0.9, 0.2]}
+people:  # 40 seated and about 23 standing in the aisle at 4 a square metre
+  - {name: Seated 1L, centre: [2.4, 0.55, 0.65], size: [0.4, 0.85, 1.3], count: 2, posture: seated}
+  - {name: Seated 1R, centre: [2.4, 2.03, 0.65], size: [0.4, 0.85, 1.3], count: 2, posture: seated}
+  - {name: Seated 2L, centre: [3.15, 0.55, 0.65], size: [0.4, 0.85, 1.3], count: 2, posture: seated}
+  - {name: Seated 2R, centre: [3.15, 2.03, 0.65], size: [0.4, 0.85, 1.3], count: 2, posture: seated}
+  - {name: Seated 3L, centre: [3.9, 0.55, 0.65], size: [0.4, 0.85, 1.3], count: 2, posture: seated}
+  - {name: Seated 3R, centre: [3.9, 2.03, 0.65], size: [0.4, 0.85, 1.3], count: 2, posture: seated}
+  - {name: Seated 4L, centre: [4.65, 0.55, 0.65], size: [0.4, 0.85, 1.3], count: 2, posture: seated}
+  - {name: Seated 4R, centre: [4.65, 2.03, 0.65], size: [0.4, 0.85, 1.3], count: 2, posture: seated}
+  - {name: Seated 5L, centre: [5.4, 0.55, 0.65], size: [0.4, 0.85, 1.3], count: 2, posture: seated}
+  - {name: Seated 5R, centre: [5.4, 2.03, 0.65], size: [0.4, 0.85, 1.3], count: 2, posture: seated}
+  - {name: Seated 6L, centre: [6.15, 0.55, 0.65], size: [0.4, 0.85, 1.3], count: 2, posture: seated}
+  - {name: Seated 6R, centre: [6.15, 2.03, 0.65], size: [0.4, 0.85, 1.3], count: 2, posture: seated}
+  - {name: Seated 7L, centre: [6.9, 0.55, 0.65], size: [0.4, 0.85, 1.3], count: 2, posture: seated}
+  - {name: Seated 7R, centre: [6.9, 2.03, 0.65], size: [0.4, 0.85, 1.3], count: 2, posture: seated}
+  - {name: Seated 8L, centre: [9.4, 0.55, 0.65], size: [0.4, 0.85, 1.3], count: 2, posture: seated}
+  - {name: Seated 8R, centre: [9.4, 2.03, 0.65], size: [0.4, 0.85, 1.3], count: 2, posture: seated}
+  - {name: Seated 9L, centre: [10.15, 0.55, 0.65], size: [0.4, 0.85, 1.3], count: 2, posture: seated}
+  - {name: Seated 9R, centre: [10.15, 2.03, 0.65], size: [0.4, 0.85, 1.3], count: 2, posture: seated}
+  - {name: Seated 10L, centre: [10.9, 0.55, 0.65], size: [0.4, 0.85, 1.3], count: 2, posture: seated}
+  - {name: Seated 10R, centre: [10.9, 2.03, 0.65], size: [0.4, 0.85, 1.3], count: 2, posture: seated}
+  - {name: Standing, centre: [6.75, 1.29, 0.85], size: [9.5, 0.6, 1.7], count: 0, model: crowd, posture: standing, density_per_m2: 4}
+heat_sources:
+  - {name: Lights, kind: lights, subtype: led, centre: [6, 1.29, 2.15], size: [11, 1.5, 0.1], watts: 300}
+external_walls:  # glazed sides; sun on the kerb side
+  - {edge: 0, window_fraction: 0.5, window_u_value: 5, solar_w: 2000}
+  - {edge: 2, window_fraction: 0.5, window_u_value: 5, solar_w: 500}
+openings:  # front and rear doors on the kerb side (y = 0), shut while moving
+  - {name: Front door, kind: door_sliding, centre: [1.1, 0, 0.95], size: [1.2, 0, 1.9], state: closed}
+  - {name: Rear door, kind: door_sliding, centre: [8.55, 0, 0.95], size: [1.2, 0, 1.9], state: closed}
+outdoor_c: 32
+rh_pct: 60
+met: 1.2
+clo: 0.5
+scenarios:
+  at-stop: {door_states: {Front door: open, Rear door: open}}

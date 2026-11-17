@@ -1,0 +1,5 @@
+# yaml-language-server: $schema=room.schema.json
+# A 12 m city bus (part 15): the template; `at-stop` opens both doors.
+extends: templates/city-bus.yaml
+id: city-bus
+name: City bus

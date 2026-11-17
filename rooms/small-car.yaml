@@ -1,0 +1,5 @@
+# yaml-language-server: $schema=room.schema.json
+# A small car's cabin (part 15): the template; `parked-sun` and `driving` set the sun and speed.
+extends: templates/small-car.yaml
+id: small-car
+name: Small car

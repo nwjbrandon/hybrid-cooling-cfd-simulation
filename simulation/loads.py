@@ -129,6 +129,10 @@ class Loads:
     """The duct network's result, when the room has one (`duct_flows`)."""
     air: AirProperties = SEA_LEVEL
     """The air's density, heat capacity, viscosity and expansion (cabins differ)."""
+    sun: tuple[float, float, float] = (180.0, 60.0, 0.0)
+    """Azimuth, altitude and direct beam (W/m²) on the glazing panels."""
+    glazing_w: float = 0.0
+    """The sun's beam through the glazing panels, W (traced in the CFD)."""
 
     def supply_flow_m3_s(self) -> float:
         """Return the total supply flow."""
@@ -261,8 +265,8 @@ def resolve_loads(room: Room, scenario: Scenario) -> Loads:
     for wall in room.external_walls:
         area = room.edge_length_m(wall.edge) * room.height_m
         glass = area * wall.window_fraction
-        opaque_ua = (area - glass) * wall.u_value
-        glass_ua = glass * wall.window_u_value
+        opaque_ua = (area - glass) * moving_u(wall.u_value, scenario.speed_kmh)
+        glass_ua = glass * moving_u(wall.window_u_value, scenario.speed_kmh)
         band = wall.window_fraction * room.height_m
         sill = min(wall.sill_m, room.height_m - band)
         walls.append(
@@ -311,7 +315,42 @@ def resolve_loads(room: Room, scenario: Scenario) -> Loads:
         met=scenario.met,
         clo=scenario.clo,
         air=air_at(scenario.cabin_pressure_kpa, CABIN_REFERENCE_C),
+        sun=(scenario.sun_azimuth_deg, scenario.sun_altitude_deg, scenario.sun_w_m2),
+        glazing_w=_glazing_w(room, scenario),
     )
+
+
+OUTSIDE_RESISTANCE_M2K_W = 0.04
+"""The outside surface resistance a wall's U-value includes (ISO 6946's R_se)."""
+
+
+def outside_h_w_m2k(speed_kmh: float) -> float:
+    """Return the outside surface coefficient of a moving vehicle, W/m²K.
+
+    The McAdams form 5.7 + 3.8 V (V in m/s): about 5.7 parked and 59 at 50 km/h
+    (part 15; the form and its constants are to verify).
+    """
+    return 5.7 + 3.8 * speed_kmh / 3.6
+
+
+def moving_u(u_value: float, speed_kmh: float | None) -> float:
+    """Return a wall's U-value with its outside film at the vehicle's speed."""
+    if speed_kmh is None:
+        return u_value
+    inside = 1 / u_value - OUTSIDE_RESISTANCE_M2K_W
+    return 1 / (inside + 1 / outside_h_w_m2k(speed_kmh))
+
+
+def _glazing_w(room: Room, scenario: Scenario) -> float:
+    """Return the sun's beam through the room's glazing panels, W."""
+    if not room.glazing or scenario.sun_w_m2 <= 0:
+        return 0.0
+    from simulation.solar import sun_direction, transmitted_w
+
+    beam = sun_direction(scenario.sun_azimuth_deg, scenario.sun_altitude_deg)
+    # A panel only lets the beam in from outside; which side that is the CFD's
+    # trace knows (it needs the cells); here every panel facing the sun counts.
+    return sum(transmitted_w(p, beam, scenario.sun_w_m2) for p in room.glazing)
 
 
 CABIN_REFERENCE_C = 22.0
@@ -413,7 +452,9 @@ def solve_target(room: Room, scenario: Scenario) -> Scenario:
         * (o.beyond_c(loads.outdoor_c) - target)
         for o in loads.openings
     )
-    gains = loads.internal_w() + loads.envelope_w(target) + rho_cp * doors
+    gains = (
+        loads.internal_w() + loads.envelope_w(target) + rho_cp * doors + loads.glazing_w
+    )
     mean_supply = sum(s.flow_m3_s * s.temperature_c for s in loads.supplies) / flow
     needed = target - gains / (rho_cp * flow)
     supply_c = min(max(base.supply_c + needed - mean_supply, 5.0), 30.0)

@@ -5,7 +5,7 @@ Plan written 2026-11-17. Building on branch `simulation-improvements` (one commi
 
 ## Where we stopped (2026-11-18)
 
-PRs 1 to 18 are committed. Next: PR 19 (bus and train cars: sections, doors at stops, routes; B2-B6). Still open from earlier PRs:
+PRs 1 to 20 are committed (19 and 20 in one commit). The plan's 20 PRs are built; what's left is the open items below and To verify. Still open from earlier PRs:
 
 1. The gate-holdroom `boarding` run was stopped at iteration ~2,900 (run folder
    `20261117-060534-f6b61d`, unfinished): re-run it (`simulate gate-holdroom --scenario
@@ -266,6 +266,33 @@ Record here any change to the plan made while building (what, why, which part wa
   hall's floor tiles were flagged for putting cold air low, which is their job.
 - 2026-11-17, PR 10: the office floor's 120 duct segments are written by
   `scripts/office_floor_room.py`, not by hand.
+- 2026-11-18, PR 19 and 20 share one commit: their changes interleave in the same files
+  (room kinds, checks, the summary's seats, the vehicle template script).
+- 2026-11-18, PR 20: **equivalent temperature without ISO 14505-2's constants**: each segment
+  is a virtual sensor at Rolle's 200 W/m², and its calibration is the model's own still-air
+  coefficient, so still uniform air is its own equivalent temperature. Votes and zones are
+  Rolle's published regressions [Rolle22], not Nilsson's diagrams (figures only). The
+  radiative coefficient 4.7 W/m²K and the McAdams outside coefficient are to verify.
+- 2026-11-18, PR 20: the sun through glazing panels is traced on the grid and given to the air
+  beside what it lights (decision 15, option a), not as `externalWallHeatFluxTemperature` on
+  patches; sun on an occupant heats their cells, not their segments' radiant temperature.
+  Glazing panels carry sun only; the car's glass conducts through its `external_walls`.
+- 2026-11-18, PR 20: **the vehicle pull-down isn't built**: a car's lumped model needs its
+  masses, areas and glazing, which no saved paper gives (the aircraft one has them); Vanos18's
+  soak values have no matching inputs to test against. Cars are scored steady, with the climate
+  control solving the supply temperature (`target_room_c`).
+- 2026-11-18, PR 20: rooms may be from 1.0 m tall (a car cabin is 1.2 m).
+- 2026-11-18, PR 19: buses and train cars reuse the cabin cross-section (`kind: bus`,
+  `train_car`) with near-vertical sides, so doors are ordinary openings; the car's height is
+  its crown, so ceiling vents sit on a face the grid has. Routes are a lumped model of the
+  car's air (`simulation/route.py`), with a door-cycle CFD run of one stop for detail, not a
+  transient CFD run over the whole route. Platform screen doors are a platform temperature,
+  not geometry. Underground runs (no sun) aren't modelled: the sun stays on.
+- 2026-11-18, PR 19: door cycles take several doors opening together (`--door` repeated).
+  Seat ankles fall back to the lowest air beside the legs where the floor layer under a seat
+  pan is a solid crevice.
+- 2026-11-18, PR 19: B2-B6 aren't built: the papers give few results as numbers in text
+  (recorded in how-it-works); the Michigan bus's geometry and air system shape the bus template.
 - 2026-11-18, PR 18: the pull-down model takes two inputs Zaparoli and de Andrade don't print:
   the crown's solar absorptivity (1.0) and the flow (their stated minimum, 0.012 kg/s a
   passenger). With them it reproduces the paper's statements (below 25 °C after 2,000 s;
@@ -479,6 +506,12 @@ Validation data in figures only (PR 7), to digitise into `validation/<case>/meas
   1.4 m³ per 8 s), 2.1 to 2.4 times the per-cycle formula for a sliding door (0.57 m³, with our
   40 % sliding reduction); which is nearer a real door needs measurements (PR 16)
 - [ ] Calibration against a real room's loggers (no data yet; the code is ready, PR 16)
+- [ ] Bus doors at a stop (PR 19): CFD exchange 1.4-1.5 times the buoyancy formula with a
+  0.3 m³/s through-flow the formula leaves out; the plan's 20 % isn't met
+- [ ] The linear radiative coefficient (4.7 W/m²K) of the equivalent-temperature sensor and
+  the McAdams outside coefficient 5.7 + 3.8 V, against their sources (PR 20)
+- [ ] Car glazing transmittances (0.5 windscreen, 0.6 side and rear) are typical, not a
+  product's (PR 20)
 - [ ] Drill-down with large through-flow: the arrival hall's second pass closed its energy
   balance to -23 % (first pass +8 %) with 13 m³/s passing through; check how opening heat is
   counted when an opening's net flow isn't zero (PR 14)
@@ -695,5 +728,16 @@ All 14 decided on 2026-11-17: follow the recommendations.
   - Checked: unit tests (the paper's cool-down, energy conserved, PCA sizing, snapshot
     scenarios, aircraft-bridge-gate network), lint; OpenFOAM: snapshots at 5 and 30 minutes
     (exhaust within 0.25 K of the model)
-- [ ] PR 19: buses and train cars; doors at stops; B2–B6
-- [ ] PR 20: cars; solar ray cast; equivalent temperature; B1
+- [x] PR 19: buses and train cars, doors at stops, routes (C98 bus/train, C99, C102-C104, C107; B2-B6 wait)
+  - `kind: bus` / `train_car`; city bus (Michigan bus) and MRT car templates from
+    `scripts/vehicle_templates.py`; vehicle checks (neutral 24.6 °C, 0.5 m/s);
+    `simulation/route.py` and sample routes; multi-door cycles
+  - Checked: unit tests (templates, route steady state and CO2, hot and cool platforms,
+    route files, vehicle checks), lint; OpenFOAM: bus at a stop (+0.2 %), a two-door cycle,
+    all OpenFOAM tests
+- [x] PR 20: cars, the sun through glass, speed, equivalent temperature (C98 car, C100, C101, C105, C106; B1 waits; vehicle pull-down not built)
+  - `kind: car` with `body` cuts and `glazing` panels; `simulation/solar.py` (ray trace);
+    speed-dependent outside coefficient; `simulation/equivalent_temperature.py` (virtual
+    sensor, Rolle's votes); per-segment results and checks; the small-car template
+  - Checked: unit tests (skylight beam, slanting sun, people, body cuts, car sun, speed,
+    equivalent temperature), lint; OpenFOAM: the car parked in the sun, all OpenFOAM tests

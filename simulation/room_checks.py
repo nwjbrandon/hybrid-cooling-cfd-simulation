@@ -97,6 +97,21 @@ def _on_surface(room: Room, item: Placed) -> bool:
         for i in range(len(points))
     ):
         return True
+    for cut in room.body:
+        # A car's dashboard, firewall and window rakes are surfaces too.
+        if cut.plane == "xz":
+            point, across = (x, z), y
+        else:
+            point, across = (y, z), x
+        if cut.extent is not None and not cut.extent[0] <= across <= cut.extent[1]:
+            continue
+        outline = cut.polygon
+        if any(
+            _distance_to_edge(point, outline[i], outline[(i + 1) % len(outline)])
+            <= SURFACE_TOLERANCE_M
+            for i in range(len(outline))
+        ):
+            return True
     section = room.section or []
     # A cabin's lining, bins and crown are its walls (part 14).
     if any(

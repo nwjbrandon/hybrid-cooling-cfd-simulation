@@ -288,6 +288,11 @@ def _key_lines(
         # A slab's faces, so a thin slab is at least one cell thick.
         for level in room.levels:
             keys.update((level.z_m - level.thickness_m, level.z_m))
+    for cut in room.body:
+        # A car's dashboard and firewall faces lie on grid lines (part 15).
+        plane_axes = (0, 2) if cut.plane == "xz" else (1, 2)
+        if axis in plane_axes:
+            keys.update(p[plane_axes.index(axis)] for p in cut.polygon)
     if room.section is not None and axis > 0:
         # The cabin lining's corners, so its faces lie on grid lines (part 14).
         keys.update(p[axis - 1] for p in room.section)

@@ -56,8 +56,14 @@ def run_checks(summary: dict) -> list[Check]:
     checks += [_fan(f, fans_controlled) for f in devices.get("fans", [])]
     spare = (summary.get("estimate") or {}).get("spare_w")
     checks += [_opening(o, spare) for o in summary.get("openings", [])]
-    if summary.get("cabin", {}).get("seats"):
-        checks += _cabin(summary["cabin"]["seats"])
+    cabin = summary.get("cabin") or {}
+    if cabin.get("seats"):
+        if cabin.get("kind", "cabin") == "cabin":
+            checks += _cabin(cabin["seats"])
+        elif cabin.get("kind") == "car":
+            checks += _car(cabin["seats"])
+        else:
+            checks += _vehicle(cabin["seats"], summary)
     checks.append(_run(summary))
     return checks
 
@@ -69,6 +75,63 @@ CABIN_SPEED_M_S = 0.36
 """ASHRAE 161-2023's cabin limits, as quoted by [NASEM26] (part 14): the target
 operative range, the in-flight maximum, head to ankle within a seat, and the
 seated air speed."""
+
+
+VEHICLE_NEUTRAL_C = 24.6
+"""Neutral temperature for Singapore buses and trains: 21.5 + 0.11 x 28 °C, the
+mean outdoor temperature [Stuke14] (part 15)."""
+VEHICLE_BAND_K = 1.5
+VEHICLE_SPEED_M_S = 0.5
+"""Main-flow speed limit for metro cars (part 15)."""
+
+
+def _vehicle(seats: list[dict], summary: dict) -> list[Check]:
+    """Return a bus's or train car's checks: neutral temperature and draught."""
+    operative = [s["operative_c"] for s in seats]
+    low, high = min(operative), max(operative)
+    far = max(abs(low - VEHICLE_NEUTRAL_C), abs(high - VEHICLE_NEUTRAL_C))
+    status: Status = "green" if far <= VEHICLE_BAND_K else "amber"
+    if high > VEHICLE_NEUTRAL_C + 2 * VEHICLE_BAND_K:
+        status = "red"
+    speed = summary["occupied"].get("speed_m_s", {}).get("mean", 0.0)
+    return [
+        Check(
+            "cabin",
+            "Seat temperature",
+            status,
+            f"seats {low:.1f} to {high:.1f} °C operative; neutral "
+            f"{VEHICLE_NEUTRAL_C:g} °C ± {VEHICLE_BAND_K:g} K for Singapore [Stuke14]",
+        ),
+        Check(
+            "cabin",
+            "Main air speed",
+            "green" if speed <= VEHICLE_SPEED_M_S else "amber",
+            f"occupied mean {speed:.2f} m/s; under {VEHICLE_SPEED_M_S:g} m/s for metro",
+        ),
+    ]
+
+
+def _car(seats: list[dict]) -> list[Check]:
+    """Return a car's checks: each occupant's equivalent-temperature votes [Rolle22]."""
+    checks = []
+    rank = {"comfortable": "green", "tolerable": "amber", "uncomfortable": "red"}
+    for seat in seats:
+        parts = seat.get("segments") or []
+        if not parts:
+            continue
+        worst = max(parts, key=lambda p: abs(p["vote"]))
+        whole = next(p for p in parts if p["segment"] == "whole body")
+        checks.append(
+            Check(
+                "cabin",
+                seat["name"],
+                rank[worst["zone"]],  # type: ignore[arg-type]
+                f"equivalent temperature {whole['teq_c']:.1f} °C (vote "
+                f"{whole['vote']:+.1f}); worst {worst['segment']} "
+                f"{worst['teq_c']:.1f} °C (vote {worst['vote']:+.1f}) [Rolle22]",
+            )
+        )
+    return checks
 
 
 def _cabin(seats: list[dict]) -> list[Check]:

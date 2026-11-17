@@ -1,0 +1,57 @@
+# yaml-language-server: $schema=../room.schema.json
+# Written by scripts/vehicle_templates.py: a small car's cabin (part 15).
+# Blower 0.12 m³/s at medium, recirculating, supply near 10 °C once settled
+# [Zhou19] (the same authors give 0.072 m³/s in 2020). Dimensions, glazing,
+# its transmittance are typical, invented: none of the papers gives them.
+id: template-small-car
+name: Small car
+description: >-
+  A small car's cabin, 2 x 1.4 x 1.2 m: dashboard, raked windscreen and rear
+  window cut from a box, four face vents, four occupants (driver on the
+  right). Invented for the demo.
+kind: car
+footprint: [[0, 0], [2, 0], [2, 1.4], [0, 1.4]]
+height_m: 1.2
+body:  # side view (x forward from the windscreen base to the back, z up)
+  - {name: Dashboard and windscreen, plane: xz, polygon: [[0, 0.5], [0.55, 0.5], [0.55, 0.85], [1, 1.2], [0, 1.2]]}
+  - {name: Firewall, plane: xz, polygon: [[0, 0], [0.15, 0], [0.15, 0.5], [0, 0.5]]}
+  - {name: Rear window, plane: xz, polygon: [[2, 0.75], [2, 1.2], [1.65, 1.2]]}
+glazing:  # the sun's beam through the windows (transmittance typical)
+  - {name: Windscreen, corners: [[0.55, 0.05, 0.85], [0.55, 1.35, 0.85], [1, 1.35, 1.2], [1, 0.05, 1.2]], transmittance: 0.5}
+  - {name: Left windows, corners: [[0.6, 0, 0.8], [1.7, 0, 0.8], [1.7, 0, 1.1], [0.6, 0, 1.1]], transmittance: 0.6}
+  - {name: Right windows, corners: [[0.6, 1.4, 0.8], [1.7, 1.4, 0.8], [1.7, 1.4, 1.1], [0.6, 1.4, 1.1]], transmittance: 0.6}
+  - {name: Rear window, corners: [[2, 0.1, 0.75], [2, 1.3, 0.75], [1.65, 1.3, 1.2], [1.65, 0.1, 1.2]], transmittance: 0.6}
+supplies:  # four face vents on the dashboard, 0.12 m³/s together [Zhou19]
+  - {name: Face vent 1, centre: [0.55, 0.2, 0.72], size: [0, 0.12, 0.06], flow_m3_h: 108, temperature_c: 10}
+  - {name: Face vent 2, centre: [0.55, 0.55, 0.72], size: [0, 0.12, 0.06], flow_m3_h: 108, temperature_c: 10}
+  - {name: Face vent 3, centre: [0.55, 0.85, 0.72], size: [0, 0.12, 0.06], flow_m3_h: 108, temperature_c: 10}
+  - {name: Face vent 4, centre: [0.55, 1.2, 0.72], size: [0, 0.12, 0.06], flow_m3_h: 108, temperature_c: 10}
+returns:  # the recirculation intake low in the passenger footwell
+  - {name: Recirculation intake, centre: [0.15, 0.4, 0.25], size: [0, 0.25, 0.12]}
+obstacles:  # seat pans and backs
+  - {name: Driver seat, centre: [0.95, 1, 0.3], size: [0.45, 0.45, 0.1]}
+  - {name: Driver back, centre: [1.2, 1, 0.65], size: [0.06, 0.45, 0.6]}
+  - {name: Front passenger seat, centre: [0.95, 0.4, 0.3], size: [0.45, 0.45, 0.1]}
+  - {name: Front passenger back, centre: [1.2, 0.4, 0.65], size: [0.06, 0.45, 0.6]}
+  - {name: Rear left seat, centre: [1.6, 0.35, 0.3], size: [0.45, 0.45, 0.1]}
+  - {name: Rear left back, centre: [1.85, 0.35, 0.65], size: [0.06, 0.45, 0.6]}
+  - {name: Rear right seat, centre: [1.6, 1.05, 0.3], size: [0.45, 0.45, 0.1]}
+  - {name: Rear right back, centre: [1.85, 1.05, 0.65], size: [0.06, 0.45, 0.6]}
+people:
+  - {name: Driver, centre: [0.95, 1, 0.6], size: [0.4, 0.4, 1], count: 1, posture: seated}
+  - {name: Front passenger, centre: [0.95, 0.4, 0.6], size: [0.4, 0.4, 1], count: 1, posture: seated}
+  - {name: Rear left, centre: [1.6, 0.35, 0.6], size: [0.4, 0.4, 1], count: 1, posture: seated}
+  - {name: Rear right, centre: [1.6, 1.05, 0.6], size: [0.4, 0.4, 1], count: 1, posture: seated}
+external_walls:  # the doors and roof, conduction only (the sun is traced)
+  - {edge: 0, u_value: 3, window_fraction: 0.3, window_u_value: 5.5}
+  - {edge: 2, u_value: 3, window_fraction: 0.3, window_u_value: 5.5}
+outdoor_c: 33
+rh_pct: 60
+met: 1.2
+clo: 0.5
+scenario: {outdoor_air_fraction: 0.1}  # recirculating [Zhou19]
+scenarios:  # the climate control holds 24 °C, solving the supply temperature
+  parked-sun: {sun_w_m2: 900, sun_altitude_deg: 60, sun_azimuth_deg: 270,
+               speed_kmh: 0, target_room_c: 24}
+  driving: {sun_w_m2: 700, sun_altitude_deg: 60, sun_azimuth_deg: 270,
+            speed_kmh: 50, target_room_c: 24}

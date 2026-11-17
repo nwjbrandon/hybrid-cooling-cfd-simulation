@@ -9,7 +9,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel, Field
 
 from simulation import rooms as rooms_module
@@ -23,6 +23,7 @@ from simulation.case.snapshots import (
     VOLUMES_FILE,
 )
 from simulation.estimate_room import estimate_room
+from simulation.report import build_report
 from simulation.room import Room, Scenario
 from simulation.room_checks import check_room as check_room_layout
 from simulation.room_edit import MAX_OPS, EditError, apply_edits
@@ -45,6 +46,7 @@ from simulation.runs import (
     read_status,
     read_summary,
     run_folder,
+    runs_dir_or_default,
 )
 
 PAGE = Path(__file__).resolve().parent / "index.html"
@@ -314,6 +316,14 @@ def runs() -> list[dict]:
     ]
 
 
+@app.get("/api/sweeps")
+def sweeps() -> list[dict]:
+    """Return the saved sweeps, minimum-supply and fan-first results, newest first."""
+    folder = runs_dir_or_default(None) / "sweeps"
+    files = sorted(folder.glob("*.json"), reverse=True) if folder.exists() else []
+    return [{"name": f.stem, **json.loads(f.read_text())} for f in files[:50]]
+
+
 @app.post("/api/runs", status_code=202)
 def start_run(request: RunRequest) -> RunStatus:
     """Queue a CFD run."""
@@ -331,6 +341,16 @@ def run(run_id: str) -> RunDetail:
         request=read_request(folder),
         summary=read_summary(folder),
     )
+
+
+@app.get("/api/runs/{run_id}/report")
+def report(run_id: str) -> HTMLResponse:
+    """Return a finished run's one-page report, printable to PDF (part 09)."""
+    folder = _folder(run_id)
+    try:
+        return HTMLResponse(build_report(folder))
+    except (ValueError, FileNotFoundError) as error:
+        raise HTTPException(404, "This run has no results yet") from error
 
 
 @app.get("/api/runs/{run_id}/slices")

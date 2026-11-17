@@ -145,7 +145,21 @@ docker compose exec simulation simulate office-level-6 --mesh fine --cores 8
 ```
 
 `simulate` takes a room id from `rooms/` or a path to a room file inside the container, and
-prints the run's summary when it finishes. The run also appears on the page.
+prints the run's summary when it finishes; `--scenario NAME` runs one of the file's named
+scenarios. The run also appears on the page.
+
+Design questions take several runs (results in `runs/sweeps/` and under **Sweeps** on the page):
+
+```bash
+docker compose exec simulation /app/.venv/bin/python -m simulation.sweep minimum office-level-6
+docker compose exec simulation /app/.venv/bin/python -m simulation.sweep fan-first office-level-6
+docker compose exec simulation /app/.venv/bin/python -m simulation.sweep run sweeps/office-flow.yaml
+```
+
+`minimum` finds the lowest supply flow that keeps the room at or below 26 °C and not warm (at
+most five CFD runs); `fan-first` compares 24 °C without fans against 26.5 °C with them; `run`
+runs every combination in a sweep file (see `simulation/sweep.py`). Every finished run has a
+printable report: **Open the report** under its results.
 
 ## Add a room
 
@@ -252,9 +266,10 @@ grille a size of 0 in the direction it faces, and put its centre on the surface.
 | `returns` | Return or exhaust grilles: `centre`, `size`; at least one |
 | `fans` | `centre`, `diameter_m`, `flow_m3_h`, `direction` (default straight down `[0, 0, -1]`), `power_w`, `kind` (`disc`, `ceiling`, `hvls`, `bladeless`), and `speeds`: `[{name, thrust_n, swirl_n, flow_m3_h, power_w, reverse}]`, the thrust per speed setting from a measured speed (`python -m simulation.fan_calibration SPEED DISTANCE`). Without `speeds` the thrust is uncalibrated. `fan_model: fixed_velocity` on the room keeps the first plan's fans |
 | `obstacles` | Solid blocks air can't pass: tables, counters, columns |
-| `people` | Zones people are spread over: `centre`, `size`, `count` |
+| `people` | Zones people are spread over: `centre`, `size`, `count`; `model` `box` (default), `bodies` (each person a block cut from the mesh, at `layout` or in a pattern; needs cells under 0.2 m) or `crowd` (`density_per_m2`, optional `crowd_drag`); `posture` `seated` or `standing`; `co2_l_s` and `moisture_g_h` per person |
 | `heat_sources` | `kind` (`lights` or `equipment`), `centre`, `size`, `watts` |
 | `external_walls` | Footprint edges facing outdoors: `edge` (edge from corner `edge` to the next), `u_value`, `window_fraction`, `window_u_value`, `solar_w` |
+| `openings` | Doors and open sides on a wall: `name`, `centre`, `size` (0 across the wall), `kind` (`door_hinged`, `door_sliding`, `open_side`, `transfer_grille`), `state` (`open`, `closed`), `model` (`O2` meshes outside air beyond a door, the default; `O1` puts the boundary on the opening, the default for open sides), optional `air_curtain` (`speed_m_s`, `angle_deg`). A scenario's `door_states: {Door: open}` opens or closes them |
 | `outdoor_c`, `rh_pct`, `met`, `clo` | Outdoor temperature, humidity, activity and clothing |
 
 Supplies and returns must sit on the floor, a wall or the ceiling, or the run stops and says

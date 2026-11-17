@@ -187,6 +187,13 @@ def summarise(
             if fields.openings
             else {}
         ),
+        "estimate": {
+            "room_c": round(plan.zone.room_c, 2),
+            "spare_w": round(plan.zone.spare_w),
+            "supply_c": round(plan.zone.supply_c, 2),
+            "target_room_c": plan.scenario.target_room_c,
+        },
+        "devices": _devices(plan, centres[occupied], occupied_values),
         "air_quality": _air_quality(plan, fields, occupied_values),
         "metrics": _metrics(
             plan, fields, centres, speed, occupied, occupied_values, surfaces
@@ -513,3 +520,64 @@ def _openings(
             }
         )
     return results
+
+
+DEVICE_REACH_M = 1.5
+"""How far in plan from a device its occupied cells count as "under it"."""
+DUMPING_COLD_K, DUMPING_SPEED_M_S, DUMPING_SHARE_PCT = 2.0, 0.3, 10.0
+
+
+def _devices(
+    plan: CasePlan, centres: NDArray[np.float64], values: dict[str, NDArray]
+) -> dict:
+    """Return, per diffuser and running fan, the comfort in the occupied cells near it.
+
+    Near means within 1.5 m in plan (or the device's own half-size plus 1 m, or
+    a fan's diameter, if larger). A diffuser "dumps" when over 10 % of those
+    cells are 2 K colder than the occupied mean and moving faster than 0.3 m/s
+    (our rule, part 09).
+    """
+    mean = float(np.mean(values["temp"])) if len(values["temp"]) else 0.0
+
+    def near(centre, reach: float) -> NDArray[np.bool_]:
+        offset = centres[:, :2] - np.asarray(centre[:2])
+        return np.hypot(offset[:, 0], offset[:, 1]) <= reach
+
+    supplies = []
+    for supply in plan.loads.supplies:
+        mask = near(supply.centre, max(DEVICE_REACH_M, max(supply.size[:2]) / 2 + 1.0))
+        if not mask.any():
+            continue
+        dr = values["dr"][mask]
+        cold = (values["temp"][mask] < mean - DUMPING_COLD_K) & (
+            values["speed"][mask] > DUMPING_SPEED_M_S
+        )
+        dumping_pct = 100 * float(cold.mean())
+        supplies.append(
+            {
+                "name": supply.name,
+                "draught_max_pct": round(float(np.nanmax(dr)), 1)
+                if np.isfinite(dr).any()
+                else None,
+                "speed_max_m_s": round(float(values["speed"][mask].max()), 2),
+                "air_min_c": round(float(values["temp"][mask].min()), 2),
+                "dumping_pct": round(dumping_pct, 1),
+                "dumping": dumping_pct > DUMPING_SHARE_PCT,
+            }
+        )
+    fans = []
+    for fan in plan.loads.fans:
+        mask = near(fan.centre, max(DEVICE_REACH_M, fan.diameter_m))
+        if not mask.any():
+            continue
+        adjusted = values["pmv_adjusted"][mask]
+        fans.append(
+            {
+                "name": fan.name,
+                "speed_max_m_s": round(float(values["speed"][mask].max()), 2),
+                "speed_mean_m_s": round(float(values["speed"][mask].mean()), 2),
+                "pct_within_0_5": _pct(np.abs(np.nan_to_num(adjusted, nan=9)) <= 0.5),
+                "pct_out_of_range": _pct(~np.isfinite(adjusted)),
+            }
+        )
+    return {"supplies": supplies, "fans": fans}

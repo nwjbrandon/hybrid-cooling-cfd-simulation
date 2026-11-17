@@ -1,0 +1,6 @@
+# Supply flow with and without the fans in the Level 6 office (part 09).
+room: office-level-6
+mesh: coarse
+vary:
+  supply_flow_m3_h: [1800, 2300, 2780]
+  fans_on: [0, 4]

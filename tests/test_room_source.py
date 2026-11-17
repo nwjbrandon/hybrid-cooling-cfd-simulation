@@ -2,7 +2,7 @@ import textwrap
 
 import pytest
 
-from simulation.room_source import RoomFileError, resolve_file, resolve_text
+from simulation.room_source import ROOMS_DIR, RoomFileError, resolve_file, resolve_text
 
 BASE = """\
 id: base
@@ -227,3 +227,23 @@ def test_text_without_a_file_has_positions_without_a_file_name():
         resolve_text("id: x\nname: X\nheight_m: 1\n")
     assert all(p["file"] is None for p in caught.value.problems)
     assert any(p["line"] == 3 for p in caught.value.problems)
+
+
+def test_matrix_expands_to_every_combination():
+    text = (ROOMS_DIR / "office-level-6.yaml").read_text() + (
+        "\nmatrix: {supply_flow_m3_h: [1800, 2780], fans_on: [0, 4]}\n"
+    )
+    resolved = resolve_text(text)
+    names = [s.name for s in resolved.scenarios]
+    assert "supply_flow_m3_h=1800, fans_on=0" in names
+    matrix = [s for s in resolved.scenarios if "=" in s.name]
+    assert len(matrix) == 4
+    one = resolved.find_scenario("supply_flow_m3_h=1800, fans_on=4").scenario
+    assert one.supply_flow_m3_h == 1800
+    assert one.fans_on == 4
+
+
+def test_matrix_must_be_lists():
+    text = (ROOMS_DIR / "office-level-6.yaml").read_text() + "\nmatrix: {fans_on: 4}\n"
+    with pytest.raises(RoomFileError, match="list of values"):
+        resolve_text(text)

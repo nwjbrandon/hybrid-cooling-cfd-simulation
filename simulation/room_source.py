@@ -21,6 +21,7 @@ that caused them, even inside a template.
 
 from __future__ import annotations
 
+import itertools
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -45,7 +46,7 @@ LIST_KEYS = {
     "heat_sources": "Heat source",
     "openings": "Opening",
 }
-SOURCE_KEYS = {"extends", "vars", "scenario", "scenarios", "remove"}
+SOURCE_KEYS = {"extends", "vars", "scenario", "scenarios", "matrix", "remove"}
 LIST_OPS = {"add", "remove", "set"}
 
 
@@ -374,6 +375,7 @@ def _resolve(document: SrcDict) -> ResolvedRoom:
         if not isinstance(spec, SrcDict):
             raise _Fail(f"scenario {name} must be a map of overrides", pos)
         named.append(_named(name, spec, room, room_doc, defaults, pos))
+    named += _matrix(document, room, room_doc, defaults, {n.name for n in named})
     sources = {
         (key, item.get("name")): ItemSource(
             getattr(item, "pos", None), getattr(item, "from_pattern", False)
@@ -588,6 +590,40 @@ def _scenario(
             )
             problems.append(problem(f"scenario: {detail['msg']}", pos, [*path, key]))
         raise _Invalid(problems) from error
+
+
+MAX_MATRIX = 64
+
+
+def _matrix(
+    document: SrcDict, room: Room, room_doc: SrcDict, defaults: dict, taken: set[str]
+) -> list[NamedScenario]:
+    """Return a named scenario for every combination in `matrix` (C83).
+
+    `matrix: {supply_flow_m3_h: [1800, 2780], fans_on: [0, 4]}` gives four,
+    named like `supply_flow_m3_h=1800, fans_on=0`.
+    """
+    spec = document.get("matrix")
+    if spec is None:
+        return []
+    pos = document.key_pos.get("matrix")
+    if not isinstance(spec, dict) or not spec:
+        raise _Fail("matrix must be a map of input: [values]", pos)
+    names = list(spec)
+    for key in names:
+        if not isinstance(spec[key], list) or not spec[key]:
+            raise _Fail(f"matrix {key} must be a list of values", pos)
+    combos = list(itertools.product(*(spec[k] for k in names)))
+    if len(combos) > MAX_MATRIX:
+        raise _Fail(f"matrix makes {len(combos)} scenarios; at most {MAX_MATRIX}", pos)
+    scenarios = []
+    for values in combos:
+        name = ", ".join(f"{k}={v}" for k, v in zip(names, values, strict=True))
+        if name in taken:
+            continue
+        overrides = SrcDict(dict(zip(names, values, strict=True)), pos=pos)
+        scenarios.append(_named(name, overrides, room, room_doc, defaults, pos))
+    return scenarios
 
 
 def _named(

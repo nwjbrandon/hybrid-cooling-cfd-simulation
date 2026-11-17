@@ -483,6 +483,64 @@ plan's fixed-velocity fans), and the heat balance closes to -0.6%. The room is s
 the study's, so its lowest PMV is lower: the study's heat gains and surfaces aren't published,
 and this demo still puts every source's heat straight into the air.
 
+## Design answers
+
+The consultant's real deliverable is a decision, "the supply could be reduced", so the tool
+answers design questions directly (part 09).
+
+**Traffic lights.** Every run gets a check per zone, diffuser, fan and opening, and one on the
+run itself, green, amber or red with the reason in words. They're listed under the results and
+colour the diffusers and fans in the 3D view.
+
+| Object | Green | Amber | Red |
+| --- | --- | --- | --- |
+| Occupied zone | Mean below 26 °C and at least 90 % of valid cells within ASHRAE PMV ±0.5 | 80–90 % | Below 80 %, or above 26 °C |
+| Diffuser | Draught rate under 20 % in the occupied cells within 1.5 m | 20–30 % | Over 30 %, or dumping |
+| Fan | Within ASHRAE 55's speed limit where people sit | Over 0.8 m/s without occupant control | No comfort model valid there |
+| Opening | The heat it brings in is within the spare capacity | — | It exceeds the spare capacity |
+| Run | Converged, energy within 1 % | Averaged (oscillating), or energy 1–5 % | Not converged, or energy over 5 % |
+
+"Dumping", a cold jet falling into the occupied zone, is our own rule: over 10 % of the occupied
+cells under a diffuser at least 2 K colder than the occupied mean and moving faster than 0.3 m/s.
+
+**A target room temperature.** A scenario can give `target_room_c` instead of a supply
+temperature. At the target the well-mixed heat balance is linear in the supply temperature, so
+the estimate solves for it (holding the flow), every diffuser moves by the same amount, and the
+CFD reports the occupied mean it actually got. The office needs 16.8 °C supply for 24 °C and
+19.4 °C for 26.5 °C.
+
+**Several runs at once** (`python -m simulation.sweep`, results in `runs/sweeps/` and on the
+page):
+
+- `run SWEEP.yaml`: one or two scenario inputs, every combination an ordinary run. A room file's
+  `matrix:` does the same as named scenarios, for **Run all scenarios**.
+- `minimum ROOM`: the lowest supply flow that still passes, which we define as occupied mean at
+  or below 26 °C, mean ASHRAE PMV at or below +0.5, and no diffuser or fan red. The estimate
+  gives the flow at which the mixed room reaches 26 °C; CFD then bisects between that and the
+  scenario's flow, at most five runs. The fan energy saved is `1 - (Q_min / Q)³` for a fixed duct
+  system.
+- `fan-first ROOM`: 24 °C with the fans off against 26.5 °C with them on, each with its supply
+  temperature solved for the target; in a Singapore office this saved 32 % of cooling energy
+  with no loss of satisfaction [Kent et al. 2023]. It reports the cooling each needs, the fans'
+  power and the difference in SET.
+- **Run with and without fans** on the page queues the same scenario with every fan on and off.
+
+The office's fan-first pair (coarse mesh, 2026-11-17) hit both targets: 23.7 °C with the fans
+off (supply solved at 16.9 °C) and 26.6 °C with them on (19.4 °C). The sensible cooling was
+almost the same, 6.7 kW against 6.5 kW: the heat to remove doesn't change much, and the saving
+a fan-first design gets comes from the chiller making warmer water, which the tool doesn't
+model. Averaged over the occupied zone, the four small fans didn't make up for 2.9 K: SET rose
+2.9 K and mean PMV from -0.14 to +0.63. Their jets cover little of the room; near them the
+cooling effect is there (draught and PMV maps), but this office would need more or bigger fans
+to run at 26.5 °C.
+
+**The report.** **Open the report** under a run's results gives one printable page laid out like
+the consultant's: the question and the answer, the inputs with the assumptions written as
+comments in the room file, the method (solver, turbulence model, mesh, convergence, energy
+balance, y+, validation), maps of temperature, speed and PMV at 0.6, 1.2 and 1.8 m and in the
+section, the local discomfort metrics, the checks and a conclusion. Print it to PDF from the
+browser.
+
 ## What the model leaves out
 
 - **Steady state only.** No pull-down after start-up, and no changes over a day.

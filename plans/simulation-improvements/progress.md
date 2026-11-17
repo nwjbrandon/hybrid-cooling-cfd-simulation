@@ -183,6 +183,21 @@ Record here any change to the plan made while building (what, why, which part wa
   `scenario:` section as the default.
 - 2026-11-17, PR 8: run format 7 (CO₂, age and RH slices; `air_quality` and `openings` in the
   summary; volume files include the buffer air).
+- 2026-11-17, PR 9: the report is server-side HTML (`GET /api/runs/<id>/report`, maps drawn
+  with matplotlib from the run's slices), not a print view of the page: it needs only the run
+  folder, renders runs of every format, and is tested without a browser. Print to PDF from
+  the browser.
+- 2026-11-17, PR 9: the minimum-supply finder's "keeps every check green" became: occupied mean
+  at most 26 °C, mean ASHRAE PMV at most +0.5, and no diffuser or fan red. The zone check's
+  ±0.5 PMV band is red for an over-cooled room (the office at design supply is mostly below
+  -0.5), so "all green" isn't monotonic in the supply and can't be bisected.
+- 2026-11-17, PR 9: dumping, and "near a device" (within 1.5 m in plan, or the device's half-size
+  plus 1 m, or a fan's diameter), are our rules; no source gives them.
+- 2026-11-17, PR 9: the fan-first comparison reports sensible cooling (heat the supply removes)
+  and fan power, not chiller energy: a chiller model (COP against supply temperature) isn't in
+  the tool.
+- 2026-11-17, PR 9: the sweep page is a table per sweep (inputs, occupied mean, PMV, SET, pass,
+  link to each run), not a plot.
 - 2026-11-17, PR 7: the smoke test holds an averaged run's exhaust to 3 % of the rise, the same
   check as its 3 % heat balance (the 1 % of the exhaust's °C value was stricter than the energy
   limit it duplicates, and failed when averaging started late in the plume's swing).
@@ -393,7 +408,15 @@ All 14 decided on 2026-11-17: follow the recommendations.
     age, RH maps, door and air chips, old runs hide the new fields
   - Runs made reproducible (solver stops at 300 and 500 and restarts): two sealed-box runs gave
     identical histories; the three OpenFOAM tests pass (308 unit tests)
-- [ ] PR 9: checks, sweeps, minimum supply, report
+- [x] PR 9: checks, sweeps, minimum supply, fan-first, report, scenario matrices (C49–C53, C73, rest of C83)
+  - Traffic lights per zone, diffuser, fan, opening and run, in the summary, a table and the 3D
+    view; `target_room_c`; `simulation.sweep` (sweep files, minimum supply, fan-first); room
+    file `matrix:`; **Run with and without fans**; sweeps panel; `GET /api/runs/<id>/report`
+  - Checked: 336 unit tests (checks from fixture summaries, bisection on a mocked response,
+    report for both fixture runs), lint, office fan-first pair in OpenFOAM (23.7 °C and 26.6 °C
+    against targets 24 and 26.5), page (headless): checks table, report opens, sweeps panel,
+    pair button for rooms with fans; report printed to PDF
+  - Minimum supply not run on the office in CFD yet (five runs, about 40 min on the laptop)
 - [ ] PR 10: duct network; room model; equipment library; mid-size rooms
 - [ ] PR 11: DXF import and editor
 - [ ] PR 12: performance; scaling

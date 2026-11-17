@@ -64,6 +64,7 @@ from simulation.case.write_case import (
     write_solution,
     write_system,
 )
+from simulation.checks import run_checks
 from simulation.runs import begin_stage, finish_stages, read_request, update_status
 
 POLL_SECONDS = 2.0
@@ -298,6 +299,7 @@ def _write_results(
         },
         "yplus": _yplus(time_dir),
     }
+    summary["checks"] = [c.as_dict() for c in run_checks(summary)]
     with gzip.open(run_dir / "slices.json.gz", "wt") as file:
         json.dump(slices, file, separators=(",", ":"))
     (run_dir / "summary.json").write_text(json.dumps(summary, indent=2))

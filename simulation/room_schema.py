@@ -1,7 +1,7 @@
 """Write the room-file JSON Schema that editors use to check and complete room files.
 
 The schema describes room files as written, not only the resolved `Room`: it
-adds `extends`, `vars`, `scenario`, `scenarios` and `remove`; lets any number
+adds `extends`, `vars`, `scenario`, `scenarios`, `matrix` and `remove`; lets any number
 be a `${...}` expression; lets any object list hold pattern items or be a map
 of `add`/`remove`/`set` operations; and requires nothing at the top level,
 because a file that extends a template may set only a few fields. Full
@@ -109,6 +109,12 @@ def room_schema() -> dict[str, Any]:
                 "type": "object",
                 "description": "Named scenarios: overrides on the default scenario",
                 "additionalProperties": named,
+            },
+            "matrix": {
+                "type": "object",
+                "description": "Scenario inputs and their values: a named scenario "
+                "for every combination",
+                "additionalProperties": {"type": "array", "minItems": 1},
             },
         }
     )

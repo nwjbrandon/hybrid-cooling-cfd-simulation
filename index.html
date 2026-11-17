@@ -76,6 +76,11 @@
   .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0 0; }
   .chip { font-size: 12px; border-radius: 999px; padding: 2px 8px; background: var(--chip); }
   .chip.ok { color: var(--ok); } .chip.warn { color: var(--warn); }
+  .checks table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
+  .checks td, .checks th { text-align: left; padding: 4px 6px; border-top: 1px solid var(--line); vertical-align: top; }
+  .checks th { font-weight: 600; color: var(--muted); font-size: 12px; }
+  .light { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+  .light.green { background: var(--ok); } .light.amber { background: var(--warn); } .light.red { background: var(--bad); }
   .runs { margin-top: 12px; }
   .run { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
   .run.active { background: var(--chip); border-radius: 6px; padding-left: 6px; }
@@ -216,6 +221,7 @@
         <span class="muted small" id="meshNote"></span>
         <button class="btn primary" id="runBtn">Run CFD</button>
         <button class="btn" id="runAllBtn" hidden title="Queue one run per scenario in the room file">Run all scenarios</button>
+        <button class="btn" id="runPairBtn" hidden title="The hybrid-cooling question: the same scenario with every fan on and with every fan off">Run with and without fans</button>
       </div>
     </aside>
 
@@ -277,9 +283,14 @@
       <canvas id="chart" hidden></canvas>
       <div class="cards" id="cards"></div>
       <div class="chips" id="chips"></div>
+      <div class="checks" id="checks"></div>
       <div class="runs">
         <h2 class="muted small">RUNS</h2>
         <div id="runList"><span class="muted small">No runs yet.</span></div>
+      </div>
+      <div class="runs checks" id="sweepPanel" hidden>
+        <h2 class="muted small">SWEEPS AND DESIGN ANSWERS</h2>
+        <div id="sweepList"></div>
       </div>
     </main>
   </div>
@@ -390,6 +401,7 @@ function pickEntry(entry, scenarioName = "") {
   pick.innerHTML = [`<option value="">Default</option>`, ...named.map((s) => `<option value="${escapeHtml(s.name)}">${escapeHtml(s.name)}</option>`)].join("");
   pick.disabled = !named.length;
   $("runAllBtn").hidden = !named.length;
+  $("runPairBtn").hidden = !(entry.room && entry.room.fans.length);
   pick.value = named.some((s) => s.name === scenarioName) ? scenarioName : "";
   applyScenario(pick.value);
 }
@@ -559,6 +571,19 @@ async function runAll() {
   } catch (error) { banner(`Couldn't queue every scenario: ${error.message}`); }
 }
 $("runAllBtn").addEventListener("click", runAll);
+/* With and without fans (part 09): always as a pair, the hybrid-cooling question. */
+async function runPair() {
+  const label = state.scenarioName || "default";
+  const pair = [[state.room.fans.length, "with fans"], [0, "without fans"]];
+  try {
+    for (const [fans, words] of pair) {
+      await api("/api/runs", { method: "POST", body: runBody(state.room, { ...state.scenario, fans_on: fans }, `${label}, ${words}`) });
+    }
+    banner("");
+    await refreshRuns();
+  } catch (error) { banner(`Couldn't queue the pair: ${error.message}`); }
+}
+$("runPairBtn").addEventListener("click", runPair);
 $("runBtn").addEventListener("click", startRun);
 $("runBtnMobile").addEventListener("click", startRun);
 $("sheetBtn").addEventListener("click", () => $("scenario").classList.toggle("open"));
@@ -575,11 +600,32 @@ async function refreshRuns() {
     return;
   }
   renderRuns();
+  refreshSweeps();
   const active = state.runs.some((r) => r.status.state === "queued" || r.status.state === "running");
   if (state.viewed && state.runStatus && !["succeeded", "failed", "stopped"].includes(state.runStatus.state)) {
     await loadRunSteps(state.viewed).catch(() => {});
   }
   pollTimer = setTimeout(refreshRuns, active ? 3000 : 15000);
+}
+
+/* Sweeps, minimum supply and fan-first results (part 09), from `python -m simulation.sweep`. */
+async function refreshSweeps() {
+  let items = [];
+  try { items = await api("/api/sweeps"); } catch { return; }
+  $("sweepPanel").hidden = !items.length;
+  const light = (passes) => `<span class="light ${passes ? "green" : "red"}"></span>`;
+  const runLink = (id) => (id ? `<a href="#run=${encodeURIComponent(id)}&step=comfort">${escapeHtml(id)}</a>` : "");
+  const pointRows = (points) => points.map((p) => `<tr><td>${light(p.passes)}${Object.entries(p.inputs).map(([k, v]) => `${escapeHtml(k)} ${escapeHtml(String(v))}`).join(", ")}</td><td>${fmt(p.occupied_c)} °C</td><td>${fmt(p.pmv_adjusted, 2)}</td><td>${p.set_c == null ? "" : fmt(p.set_c, 1) + " °C"}</td><td>${runLink(p.run)}</td></tr>`).join("");
+  $("sweepList").innerHTML = items.slice(0, 10).map((item) => {
+    if (item.difference) {
+      const row = (k) => `<tr><td>${k.replace("_", " ")}: ${fmt(item[k].target_room_c, 1)} °C target, supply ${fmt(item[k].supply_c, 1)} °C</td><td>${fmt(item[k].occupied_c)} °C</td><td>${fmt(item[k].pmv_adjusted, 2)}</td><td>${fmt(item[k].set_c, 1)} °C</td><td>${runLink(item[k].run)}</td></tr>`;
+      return `<p class="small"><b>${escapeHtml(item.name)}</b>: cooling ${kw(item.difference.cooling_saved_w)} less with fans (fans use ${kw(item.difference.fan_power_w)}); SET ${item.difference.set_c >= 0 ? "+" : ""}${fmt(item.difference.set_c, 1)} K</p><table><tr><th>Case</th><th>Occupied</th><th>PMV</th><th>SET</th><th>Run</th></tr>${row("fans_off")}${row("fans_on")}</table>`;
+    }
+    const head = item.current_m3_h !== undefined
+      ? `minimum supply ${item.minimum_m3_h == null ? "not found: the current supply doesn't pass" : `${item.minimum_m3_h} m³/h of ${item.current_m3_h} (fan energy −${fmt(item.fan_energy_saved_pct, 0)}%)`}`
+      : `${(item.points || []).length} points`;
+    return `<p class="small"><b>${escapeHtml(item.name)}</b>: ${head}</p><table><tr><th>Inputs</th><th>Occupied</th><th>PMV</th><th>SET</th><th>Run</th></tr>${pointRows(item.points || [])}</table>`;
+  }).join("");
 }
 
 function renderRuns() {
@@ -1029,12 +1075,12 @@ function renderCards() {
       ["Iteration", `${state.snapshot.iteration}`, `of up to ${state.meshPreview?.max_iterations ?? "?"}`],
       ["Snapshot", `${state.snapIndex + 1} of ${state.snapshotIterations.length}`, layer ? "temperature and speed only" : ""],
     ].map(([k, v, sub]) => `<div class="card"><span>${k}</span><b>${v}</b><span>${sub}</span></div>`).join("");
-    $("chips").innerHTML = "";
+    $("chips").innerHTML = ""; $("checks").innerHTML = "";
     return;
   }
-  if (step !== "comfort") { $("cards").innerHTML = ""; $("chips").innerHTML = ""; return; }
+  if (step !== "comfort") { $("cards").innerHTML = ""; $("chips").innerHTML = ""; $("checks").innerHTML = ""; return; }
   const s = state.summary;
-  if (!s) { $("cards").innerHTML = ""; $("chips").innerHTML = ""; return; }
+  if (!s) { $("cards").innerHTML = ""; $("chips").innerHTML = ""; $("checks").innerHTML = ""; return; }
   const h = s.heights[String(state.height)] || s.occupied;
   const where = state.view === "section" ? "occupied zone" : `${state.height} m`;
   const block = state.view === "section" ? s.occupied : h;
@@ -1078,7 +1124,23 @@ function renderCards() {
     s.comfort ? `<span class="chip">${fmt(s.comfort.clo, 1)} clo · ${fmt(s.comfort.met, 1)} met · ${fmt(s.comfort.rh_pct, 0)}% RH${s.comfort.fans_controlled ? "" : " · fans not occupant-controlled"}</span>` : "",
     s.comfort && s.comfort.ce_filled_cells ? `<span class="chip warn" title="pythermalcomfort's solver failed just above 0.1 m/s; the cooling effect was filled in from 0 at 0.1 m/s">Cooling effect filled in at ${s.comfort.ce_filled_cells} cells</span>` : "",
   ].join("");
+  $("checks").innerHTML = checksTable(s.checks) + `<p class="small"><a href="api/runs/${encodeURIComponent(state.viewed)}/report" target="_blank" rel="noopener">Open the report</a> · print it to PDF from the browser</p>`;
 }
+
+/* Traffic-light checks (part 09): one row per zone, device, opening and the run. */
+const CHECK_KINDS = { zone: "Zone", diffuser: "Diffuser", fan: "Fan", opening: "Opening", run: "Run" };
+function checksTable(checks) {
+  if (!checks || !checks.length) return "";
+  const rank = { red: 0, amber: 1, green: 2 };
+  const rows = [...checks].sort((a, b) => rank[a.status] - rank[b.status]);
+  return `<table><thead><tr><th>Check</th><th>What</th><th>Why</th></tr></thead><tbody>${rows.map((c) =>
+    `<tr><td><span class="light ${c.status}" aria-label="${c.status}"></span>${c.status}</td><td>${CHECK_KINDS[c.kind] || c.kind}: ${escapeHtml(c.name)}</td><td>${escapeHtml(c.reason)}</td></tr>`).join("")}</tbody></table>`;
+}
+function checkStatus(kind, name) {
+  const s = state.viewed && state.step === "comfort" ? state.summary : null;
+  return (s?.checks || []).find((c) => c.kind === kind && c.name === name)?.status || null;
+}
+const LIGHT_COLOURS = { green: 0x15803d, amber: 0xd97706, red: 0xdc2626 };
 
 /* Local discomfort and other metrics (run format 6): a chip each, amber outside category B. */
 function metricChips(m) {
@@ -1169,14 +1231,14 @@ function draw3d() {
     mesh.position.set(...item.centre); g.add(mesh);
   };
   room.obstacles.forEach((o) => box(o, 0x9aa3b2, 1));
-  room.supplies.forEach((s) => box(s, 0x1f6feb, 1));
+  room.supplies.forEach((s) => box(s, LIGHT_COLOURS[checkStatus("diffuser", s.name)] ?? 0x1f6feb, 1));
   room.returns.forEach((r) => box(r, 0x6b7280, 1));
   room.people.forEach((p) => box(p, 0xe76f51, 0.12));
   // Doors and open sides: amber when open, grey when closed.
   (room.openings || []).forEach((o) => box(o, o.state === "open" ? 0xf4a261 : 0x9aa3b2, o.state === "open" ? 0.45 : 0.8));
   room.heat_sources.forEach((h) => box(h, h.kind === "lights" ? 0xe9c46a : 0x8e7dbe, h.kind === "lights" ? 0.08 : 0.35));
   room.fans.forEach((f) => {
-    const disc = new THREE.Mesh(new THREE.CylinderGeometry(f.diameter_m / 2, f.diameter_m / 2, 0.08, 32), new THREE.MeshStandardMaterial({ color: 0x2a9d8f }));
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(f.diameter_m / 2, f.diameter_m / 2, 0.08, 32), new THREE.MeshStandardMaterial({ color: LIGHT_COLOURS[checkStatus("fan", f.name)] ?? 0x2a9d8f }));
     disc.position.set(...f.centre);
     disc.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(...f.direction).normalize());
     g.add(disc);

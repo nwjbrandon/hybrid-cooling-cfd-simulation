@@ -4754,6 +4754,29 @@
           "description": "A fan speed name; the fastest when not given",
           "title": "Fan Speed"
         },
+        "target_room_c": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "maximum": 30,
+                  "minimum": 18,
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Solve the supply temperature for this occupied mean (holding the flow); the CFD reports what it actually got",
+          "title": "Target Room C"
+        },
         "door_states": {
           "additionalProperties": {
             "enum": [
@@ -5010,6 +5033,29 @@
             "description": "A fan speed name; the fastest when not given",
             "title": "Fan Speed"
           },
+          "target_room_c": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "maximum": 30,
+                    "minimum": 18,
+                    "type": "number"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Solve the supply temperature for this occupied mean (holding the flow); the CFD reports what it actually got",
+            "title": "Target Room C"
+          },
           "door_states": {
             "additionalProperties": {
               "enum": [
@@ -5036,6 +5082,14 @@
         "title": "Scenario",
         "type": "object",
         "additionalProperties": false
+      }
+    },
+    "matrix": {
+      "type": "object",
+      "description": "Scenario inputs and their values: a named scenario for every combination",
+      "additionalProperties": {
+        "type": "array",
+        "minItems": 1
       }
     }
   },

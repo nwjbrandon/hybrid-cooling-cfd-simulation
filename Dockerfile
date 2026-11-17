@@ -22,6 +22,7 @@ RUN uv sync --frozen --no-dev --no-install-project
 COPY simulation ./simulation
 COPY rooms ./rooms
 COPY validation ./validation
+COPY sweeps ./sweeps
 COPY main.py index.html ./
 
 # `simulate ROOM` runs the command-line simulation with OpenFOAM's environment,

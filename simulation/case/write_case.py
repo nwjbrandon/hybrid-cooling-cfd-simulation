@@ -35,7 +35,13 @@ from simulation.constants import (
 )
 from simulation.energy_balance import ZoneEstimate, zone_energy_balance
 from simulation.humidity import humidity_ratio
-from simulation.loads import Loads, SupplyLoad, resolve_loads, return_flows
+from simulation.loads import (
+    Loads,
+    SupplyLoad,
+    resolve_loads,
+    return_flows,
+    solve_target,
+)
 from simulation.openings import OpeningGeometry, opening_geometry
 from simulation.room import Placed, Room, Scenario
 
@@ -160,6 +166,8 @@ def plan_case(
 ) -> CasePlan:
     """Resolve the loads, size the grid and pick the cells for a case."""
     room = room.with_door_states(scenario.door_states)
+    if scenario.target_room_c is not None:
+        scenario = solve_target(room, scenario)
     loads = resolve_loads(room, scenario)
     zone = zone_energy_balance(loads)
     grid = grid_for_room(room, preset)

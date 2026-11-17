@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field
 
+from simulation.constants import AIR_CP_J_KG_K, AIR_DENSITY_KG_M3
 from simulation.room import Room, Scenario, Vec3
 
 
@@ -139,8 +140,11 @@ def resolve_loads(room: Room, scenario: Scenario) -> Loads:
 
     Supply flow, people, lights and equipment are spread over the room's objects in
     proportion to their own values. The first `fans_on` fans run, each at
-    `fan_flow_m3_h`.
+    `fan_flow_m3_h`. With `target_room_c`, the supply temperature is solved for it
+    (`solve_target`).
     """
+    if scenario.target_room_c is not None:
+        scenario = solve_target(room, scenario)
     room = room.with_door_states(scenario.door_states)
     supply_scale = _scale(
         scenario.supply_flow_m3_h, [s.flow_m3_h for s in room.supplies]
@@ -357,3 +361,36 @@ def return_flows(room: Room, supply_m3_s: float) -> list[float | None]:
 def _face_area(size: Vec3) -> float:
     sides = sorted(size, reverse=True)
     return max(sides[0] * sides[1], 1e-6)
+
+
+def solve_target(room: Room, scenario: Scenario) -> Scenario:
+    """Return the scenario with the supply temperature that gives `target_room_c`.
+
+    The flow is held. At the target, the well-mixed heat balance is linear in
+    the supply temperature: rho cp Q (T_target - T_supply) equals the internal
+    gains, the envelope and the doors' exchange at T_target (part 09). Every
+    diffuser moves by the same amount; the result is held within the scenario's
+    5 to 30 °C range, so a target out of reach comes out warmer or cooler.
+    """
+    from simulation.openings import buoyancy_exchange_m3_s
+
+    target = scenario.target_room_c
+    base = scenario.model_copy(update={"target_room_c": None})
+    loads = resolve_loads(room, base)
+    flow = loads.supply_flow_m3_s()
+    if target is None or flow <= 0:
+        return base
+    rho_cp = AIR_DENSITY_KG_M3 * AIR_CP_J_KG_K
+    doors = sum(
+        buoyancy_exchange_m3_s(o.width_m, o.height_m, target, loads.outdoor_c)
+        for o in loads.openings
+    )
+    gains = (
+        loads.internal_w()
+        + loads.envelope_w(target)
+        + rho_cp * doors * (loads.outdoor_c - target)
+    )
+    mean_supply = sum(s.flow_m3_s * s.temperature_c for s in loads.supplies) / flow
+    needed = target - gains / (rho_cp * flow)
+    supply_c = min(max(base.supply_c + needed - mean_supply, 5.0), 30.0)
+    return scenario.model_copy(update={"supply_c": round(supply_c, 3)})

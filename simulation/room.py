@@ -378,6 +378,13 @@ class Scenario(BaseModel):
     fan_speed: str | None = Field(
         default=None, description="A fan speed name; the fastest when not given"
     )
+    target_room_c: float | None = Field(
+        default=None,
+        ge=18,
+        le=30,
+        description="Solve the supply temperature for this occupied mean (holding "
+        "the flow); the CFD reports what it actually got",
+    )
     door_states: dict[str, Literal["open", "closed"]] = Field(
         default_factory=dict,
         description="Open or close the room's doors and openings by name",

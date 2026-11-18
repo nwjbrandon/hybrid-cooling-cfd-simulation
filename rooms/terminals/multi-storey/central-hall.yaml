@@ -1,0 +1,39 @@
+# yaml-language-server: $schema=../../room.schema.json
+# Invented for the multi-storey terminal (part 08): sizes, loads and flows are typical values,
+# not measured. The escalator hall that runs through all three storeys between the landside
+# halls and the airside: open to each floor on both sides, a glazed south wall, LED lights
+# 8 W/m² and a roof gain. Cooled by four wall nozzles 4 m up at 14 °C; warm air from the lower
+# floors rises through it.
+id: ms-central-hall
+name: Central hall (all levels)
+description: >-
+  A 20 × 40 × 18 m escalator hall through the ground, first and second floors, open to the
+  arrival hall, reclaim, departure hall, security and lounge. Invented for the multi-storey
+  terminal.
+footprint: [[0, 0], [20, 0], [20, 40], [0, 40]]
+height_m: 18
+obstacles:
+  - {name: Escalators, centre: [10, 22, 1], size: [4, 16, 2]}
+people:
+  - {name: Passengers, centre: [10, 20, 0.85], size: [16, 30, 1.7], count: 0, model: crowd, posture: standing, density_per_m2: 0.1}
+heat_sources:
+  - {name: Escalator drives, kind: equipment, centre: [10, 22, 1], size: [3.8, 15.8, 1.8], watts: 6000}
+  - {name: Lights, kind: lights, subtype: led, centre: [10, 20, 17.8], size: [18, 38, 0.2], watts: 6400}
+  - {name: Roof gain, kind: equipment, subtype: no_fan, centre: [10, 20, 17.9], size: [20, 40, 0.2], watts: 6000}
+supplies:
+  - pattern: {line: 4, spacing: 5, origin: [2.5, 40, 4], direction: [1, 0, 0]}
+    item: {name: Nozzle, kind: nozzle, size: [0.4, 0, 0.4], flow_m3_h: 3000, temperature_c: 14, throw_m: 20, discharge_angle_deg: 10}
+returns:
+  - {name: Return, centre: [10, 40, 0.6], size: [4, 0, 1]}
+external_walls:
+  - {edge: 0, window_fraction: 0.9, window_u_value: 1.8, solar_w: 12000}
+  - {edge: 2, u_value: 0.5}
+openings:
+  - {name: Arrivals, kind: open_side, centre: [0, 20, 2.5], size: [0, 16, 5], connects_to: arrivals, outside_c: 24}
+  - {name: Departures, kind: open_side, centre: [0, 20, 9.5], size: [0, 16, 6], connects_to: departures, outside_c: 24}
+  - {name: Reclaim, kind: open_side, centre: [20, 20, 2.5], size: [0, 16, 5], connects_to: reclaim, outside_c: 24}
+  - {name: Security, kind: open_side, centre: [20, 20, 8.5], size: [0, 16, 4], connects_to: security, outside_c: 24}
+  - {name: Lounge, kind: open_side, centre: [20, 20, 14.5], size: [0, 16, 4], connects_to: lounge, outside_c: 24}
+outdoor_c: 33
+clo: 0.6
+met: 1.4

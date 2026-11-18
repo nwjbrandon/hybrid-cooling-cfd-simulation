@@ -1,0 +1,33 @@
+# yaml-language-server: $schema=../../room.schema.json
+# Invented for the multi-storey terminal (part 08) from typical layouts: sizes, loads and flows
+# are typical values, not measured. The ground floor's arrival hall, under the departure hall:
+# greeters at 0.2 a square metre, LED lights 8 W/m², a glazed kerb façade shaded by the
+# departures road above. Cooled by 24 ceiling diffusers at 14 °C.
+id: ms-arrivals
+name: Arrival hall (ground)
+description: >-
+  A 60 × 40 × 6 m arrival hall on the ground floor, under the departure hall, with two doors to
+  the kerb and an open side to the central hall. Invented for the multi-storey terminal.
+footprint: [[0, 0], [60, 0], [60, 40], [0, 40]]
+height_m: 6
+supplies:
+  - pattern: {grid: [6, 4], spacing: [10, 10], origin: [5, 5, 6]}
+    item: {name: Diffuser, kind: ceiling_4way, size: [0.6, 0.6, 0], flow_m3_h: 1050, temperature_c: 14}
+returns:
+  - pattern: {line: 4, spacing: 14, origin: [9, 20, 6], direction: [1, 0, 0]}
+    item: {name: Return, size: [1.2, 1.2, 0]}
+people:
+  - {name: Greeters, centre: [30, 30, 0.85], size: [30, 16, 1.7], count: 0, model: crowd, posture: standing, density_per_m2: 0.2}
+  - {name: Passing passengers, centre: [30, 10, 0.85], size: [50, 12, 1.7], count: 0, model: crowd, posture: standing, density_per_m2: 0.15}
+heat_sources:
+  - {name: Lights, kind: lights, subtype: led, centre: [30, 20, 5.8], size: [58, 38, 0.2], watts: 19200}
+external_walls:
+  - {edge: 0, window_fraction: 0.6, window_u_value: 1.8, solar_w: 8000}
+  - {edge: 3, u_value: 0.5}
+openings:
+  - {name: Exit 1, kind: door_sliding, centre: [20, 0, 1.5], size: [3, 0, 3]}
+  - {name: Exit 2, kind: door_sliding, centre: [40, 0, 1.5], size: [3, 0, 3]}
+  - {name: Central hall, kind: open_side, centre: [60, 20, 2.5], size: [0, 16, 5], connects_to: core, outside_c: 24}
+outdoor_c: 33
+clo: 0.6
+met: 1.4

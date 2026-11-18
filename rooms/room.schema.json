@@ -1737,7 +1737,7 @@
       "type": "object"
     },
     "Partition": {
-      "description": "A thin internal wall, meshed as a baffle, with gaps air passes through.\n\nIt runs along x or y, from the floor to the roof; joining spaces into one\ncase (the whole terminal, part 08) puts one on every shared wall, with a\ngap at each paired opening.",
+      "description": "A thin internal wall, meshed as a baffle, with gaps air passes through.\n\nIt runs along x or y, from the floor to the roof unless `z_m` limits it;\njoining spaces into one case (the whole terminal, part 08) puts one on every\nshared wall, over the heights both spaces have, with a gap at each paired\nopening.",
       "properties": {
         "name": {
           "title": "Name",
@@ -1802,6 +1802,45 @@
           ],
           "title": "End",
           "type": "array"
+        },
+        "z_m": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                    }
+                  ]
+                },
+                {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^\\s*\\$\\{.*\\}\\s*$"
+                    }
+                  ]
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Bottom and top; floor to roof if not given",
+          "title": "Z M"
         },
         "gaps": {
           "default": [],

@@ -125,6 +125,10 @@
         <span class="status" id="status" role="status"></span>
       </div>
       <div class="cards" id="cards"></div>
+      <div class="row" id="floorRow" style="margin:0 0 8px" hidden>
+        <div class="seg" role="group" aria-label="Floor" id="floors"></div>
+        <span class="muted small" id="floorNote"></span>
+      </div>
       <div class="plan">
         <svg id="plan" role="img" aria-label="Terminal plan coloured by the selected measure"></svg>
       </div>
@@ -141,7 +145,37 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-const state = { terminal: null, layout: null, network: null, metric: "room_c", selected: null, adjust: { open: {} }, timer: null, seq: 0 };
+const state = { terminal: null, layout: null, network: null, metric: "room_c", selected: null, adjust: { open: {} }, timer: null, seq: 0, floor: null };
+
+/* Storeys: the distinct floors spaces stand on. A space shows on every floor between its own and its top. */
+function floorLevels() {
+  return [...new Set(state.layout.spaces.map((s) => Math.round(s.origin[2] * 1000) / 1000))].sort((a, b) => a - b);
+}
+
+function onFloor(space, floor) {
+  if (floor === null) return true;
+  return space.origin[2] <= floor + 1e-3 && floor < space.origin[2] + space.height_m - 1e-3;
+}
+
+function floorName(z, k) {
+  return k === 0 ? `Ground${z ? ` (+${z} m)` : ""}` : `Level ${k} (+${z} m)`;
+}
+
+function drawFloors() {
+  const levels = floorLevels();
+  $("floorRow").hidden = levels.length < 2;
+  if (levels.length < 2) { state.floor = null; return; }
+  if (state.floor !== null && !levels.includes(state.floor)) state.floor = levels[0];
+  $("floors").innerHTML = levels.map((z, k) => `<button data-z="${z}" aria-pressed="${state.floor === z}">${floorName(z, k)}</button>`).join("")
+    + `<button data-z="" aria-pressed="${state.floor === null}" title="Every storey at once, upper floors over lower ones">All</button>`;
+  $("floors").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
+    state.floor = b.dataset.z === "" ? null : Number(b.dataset.z);
+    drawFloors();
+    drawPlan();
+  }));
+  const tall = state.layout.spaces.filter((s) => levels.filter((z) => onFloor(s, z)).length > 1).map((s) => s.id);
+  $("floorNote").textContent = tall.length ? `Through several floors: ${tall.join(", ")}` : "";
+}
 
 const METRICS = {
   room_c: { label: "Occupied air", unit: "°C", lo: 20, hi: 30, fmt: (v) => v.toFixed(1), ramp: ["#2c7bb6", "#abd9e9", "#ffffbf", "#fdae61", "#d7191c"] },
@@ -201,6 +235,8 @@ async function loadTerminal(id, scenario) {
     state.adjust.open[input.dataset.name] = Number(input.value);
     schedule();
   }));
+  state.floor = floorLevels().length > 1 ? floorLevels()[0] : null;
+  drawFloors();
   show(layout.network);
   whole(id, scenario);
 }
@@ -262,8 +298,12 @@ function show(network) {
 }
 
 function drawPlan() {
-  const { spaces, connections } = state.layout;
-  const xs = spaces.flatMap((s) => s.footprint.map((p) => p[0])), ys = spaces.flatMap((s) => s.footprint.map((p) => p[1]));
+  const { connections } = state.layout;
+  const spaces = state.layout.spaces.filter((s) => onFloor(s, state.floor)).sort((a, b) => a.origin[2] - b.origin[2]);
+  const shown = new Set(spaces.map((s) => s.id));
+  const levels = floorLevels();
+  const above = state.floor === null ? Infinity : (levels.find((z) => z > state.floor + 1e-3) ?? Infinity);
+  const all = state.layout.spaces, xs = all.flatMap((s) => s.footprint.map((p) => p[0])), ys = all.flatMap((s) => s.footprint.map((p) => p[1]));
   const pad = 8, minX = Math.min(...xs) - pad, maxX = Math.max(...xs) + pad, minY = Math.min(...ys) - pad, maxY = Math.max(...ys) + pad;
   const svg = $("plan");
   svg.setAttribute("viewBox", `${minX} ${-maxY} ${maxX - minX} ${maxY - minY}`);
@@ -283,6 +323,8 @@ function drawPlan() {
   }
   const flows = Object.fromEntries(state.network.links.map((l) => [l.name, l]));
   for (const c of connections) {
+    if (!shown.has(c.a) || (c.b !== "outdoors" && !shown.has(c.b))) continue;
+    if (state.floor !== null && (c.centre[2] < state.floor - 1e-3 || c.centre[2] >= above)) continue;
     const half = c.width_m / 2;
     const [x, y] = c.centre;
     const [x1, y1, x2, y2] = c.along_x ? [x - half, y, x + half, y] : [x, y - half, x, y + half];
@@ -305,6 +347,11 @@ function drawLegend() {
 
 function select(id) {
   state.selected = id;
+  const space = state.layout.spaces.find((s) => s.id === id);
+  if (space && !onFloor(space, state.floor)) {
+    state.floor = floorLevels().find((z) => onFloor(space, z)) ?? null;
+    drawFloors();
+  }
   drawPlan();
   detail(id);
 }

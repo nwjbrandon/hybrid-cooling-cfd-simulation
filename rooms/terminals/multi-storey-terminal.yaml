@@ -1,0 +1,39 @@
+# A multi-storey terminal (part 08): six spaces on three floors, invented like their rooms. On
+# the ground, the arrival hall and the baggage reclaim; on the first floor (+6.5 m), the
+# departure hall over arrivals and security over the reclaim; on the second (+12 m), the
+# airside lounge over security. A central escalator hall runs through all three floors between
+# them and is open to each. Floors are 0.5 m thick. Coordinates are metres; each room's origin
+# is its corner, and its z is the floor the space stands on.
+id: multi-storey-terminal
+name: Multi-storey terminal
+description: >-
+  Six spaces on three floors: arrivals and reclaim on the ground, departures and security on
+  the first floor, an airside lounge on the second, and a central escalator hall through all
+  three. Invented for the demo.
+outdoor_c: 33
+spaces:
+  - {id: arrivals, room: multi-storey/arrivals.yaml}
+  - {id: core, room: multi-storey/central-hall.yaml, origin: [60, 0, 0]}
+  - {id: reclaim, room: multi-storey/reclaim.yaml, origin: [80, 0, 0]}
+  - {id: departures, room: multi-storey/departures.yaml, origin: [0, 0, 6.5]}
+  - {id: security, room: multi-storey/security.yaml, origin: [80, 0, 6.5]}
+  - {id: lounge, room: multi-storey/lounge.yaml, origin: [80, 0, 12]}
+connections:
+  - {from: arrivals.Central hall, to: core.Arrivals}
+  - {from: reclaim.Central hall, to: core.Reclaim}
+  - {from: departures.Central hall, to: core.Departures}
+  - {from: security.Central hall, to: core.Security}
+  - {from: lounge.Central hall, to: core.Lounge}
+  # Kerb doors open about a third of the time.
+  - {from: arrivals.Exit 1, to: outdoors, state: {open_fraction: 0.3}}
+  - {from: arrivals.Exit 2, to: outdoors, state: {open_fraction: 0.3}}
+  - {from: departures.Entrance 1, to: outdoors, state: {open_fraction: 0.3}}
+  - {from: departures.Entrance 2, to: outdoors, state: {open_fraction: 0.3}}
+systems:
+  - {id: ahu-landside, supply_c: 14, serves: [arrivals, reclaim, departures, core]}
+  - {id: ahu-airside, supply_c: 15, serves: [security, lounge]}
+scenarios:
+  hot-afternoon: {outdoor_c: 35}
+  quiet-night: {outdoor_c: 27, people_scale: 0.2}
+  doors-shut:
+    open: {arrivals.Exit 1: 0, arrivals.Exit 2: 0, departures.Entrance 1: 0, departures.Entrance 2: 0}

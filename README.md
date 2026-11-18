@@ -251,6 +251,20 @@ for the spaces a unit serves) and `scenarios`. Paired openings must match in siz
 and meet within 0.5 m; an opening that says `connects_to` a space must be paired. The demo's
 twelve spaces are invented, like its rooms.
 
+**Several storeys.** A space's `origin` z is the floor it stands on, so spaces can stand over one
+another: `rooms/terminals/multi-storey-terminal.yaml` has arrivals and the baggage reclaim on the
+ground, departures and security on the first floor (+6.5 m), a lounge on the second (+12 m) and a
+central escalator hall through all three, open to each floor. Spaces may not overlap, and one
+over another must leave a floor of at least 0.2 m between them (the loader says which). Floors
+connect through a space that runs through them, like the escalator hall: an opening is a door
+or open side in a wall, at its own height, so the network's stack effect between floors comes
+out of each opening's absolute height. **Terminal view** shows one floor at a time (**All**
+draws every storey). In the whole-terminal case the floors between storeys and the volume over a
+low space are solid, and each wall between two spaces covers only the heights both have; stacked
+spaces' outlines must run along x and y. The multi-storey demo's whole case is 2.9 M air cells on
+the `facility` mesh, about 12 GB, more than Docker's default 8 GB on a laptop: drill into its
+spaces locally and run the whole case on the cluster or a bigger machine.
+
 ## Add a room
 
 Each room is one YAML file. Put it in `rooms/` to add it to the library (the folder is mounted

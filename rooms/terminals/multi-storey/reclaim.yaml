@@ -1,0 +1,35 @@
+# yaml-language-server: $schema=../../room.schema.json
+# Invented for the multi-storey terminal (part 08): sizes, loads and flows are typical values,
+# not measured. The ground floor's baggage reclaim, under security and the lounge: four
+# carousels (belt motors about 2 kW each), passengers waiting at 0.3 a square metre, LED
+# lights 8 W/m². Cooled by 24 ceiling diffusers at 14 °C.
+id: ms-reclaim
+name: Baggage reclaim (ground)
+description: >-
+  A 60 × 40 × 6 m baggage reclaim on the ground floor with four carousels, under security and
+  the lounge, open to the central hall. Invented for the multi-storey terminal.
+footprint: [[0, 0], [60, 0], [60, 40], [0, 40]]
+height_m: 6
+obstacles:
+  - pattern: {line: 4, spacing: 13, origin: [10.5, 22, 0.4], direction: [1, 0, 0]}
+    item: {name: Carousel, size: [3, 18, 0.8]}
+heat_sources:
+  - pattern: {line: 4, spacing: 13, origin: [10.5, 22, 0.4], direction: [1, 0, 0]}
+    item: {name: Belt motor, kind: equipment, size: [2.8, 17.8, 0.7], watts: 2000}
+  - {name: Lights, kind: lights, subtype: led, centre: [30, 20, 5.8], size: [58, 38, 0.2], watts: 19200}
+people:
+  - {name: Waiting passengers, centre: [30, 22, 0.85], size: [56, 26, 1.7], count: 0, model: crowd, posture: standing, density_per_m2: 0.3}
+supplies:
+  - pattern: {grid: [6, 4], spacing: [10, 10], origin: [5, 5, 6]}
+    item: {name: Diffuser, kind: ceiling_4way, size: [0.6, 0.6, 0], flow_m3_h: 1300, temperature_c: 14}
+returns:
+  - pattern: {line: 4, spacing: 14, origin: [9, 20, 6], direction: [1, 0, 0]}
+    item: {name: Return, size: [1.2, 1.2, 0]}
+external_walls:
+  - {edge: 0, window_fraction: 0.4, window_u_value: 1.8, solar_w: 6000}
+  - {edge: 1, u_value: 0.5}
+openings:
+  - {name: Central hall, kind: open_side, centre: [0, 20, 2.5], size: [0, 16, 5], connects_to: core, outside_c: 24}
+outdoor_c: 33
+clo: 0.6
+met: 1.4

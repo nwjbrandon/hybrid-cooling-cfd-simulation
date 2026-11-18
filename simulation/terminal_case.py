@@ -16,6 +16,13 @@ A space must use its room as the file sets it, apart from the supply
 temperature (its system), the people and the outdoor air; ducted rooms and
 rooms with systems wait for a later PR. Levels keep their own outline (the
 space's, when the room gives none).
+
+Spaces on several storeys (one standing over another) are joined over the plan
+cells of `terminal_levels`: the union of the cells is the footprint, each cell
+is solid at the heights no space stands at (the floors between storeys, and
+the volume over a low space or under a raised one), a partition stands on each
+cell edge between two spaces over the heights both have, and an outline edge
+with several spaces over it takes all their walls, by area.
 """
 
 import math
@@ -34,6 +41,13 @@ from simulation.room import (
     Room,
 )
 from simulation.terminal import ResolvedTerminal, TerminalError
+from simulation.terminal_levels import (
+    PlanCells,
+    Stack,
+    plan_cells,
+    rectilinear,
+    stacked,
+)
 
 NAMED_LISTS = ("supplies", "returns", "fans", "obstacles", "people", "heat_sources")
 SCENARIO_FIXED = (
@@ -58,7 +72,9 @@ def terminal_room(terminal: ResolvedTerminal) -> Room:
     tops = {s.id: s.origin[2] + terminal.rooms[s.id].height_m for s in spaces}
     height = max(tops.values())
     outlines = {s.id: _world_outline(terminal.rooms[s.id], s.origin) for s in spaces}
-    footprint, shared, owners = union_outline(outlines)
+    cells = plan_cells(
+        [Stack(s.id, outlines[s.id], s.origin[2], tops[s.id]) for s in spaces]
+    )
     data: dict[str, list] = {key: [] for key in NAMED_LISTS}
     levels: list[Level] = []
     for space in spaces:
@@ -68,24 +84,42 @@ def terminal_room(terminal: ResolvedTerminal) -> Room:
         for key in NAMED_LISTS:
             data[key].extend(moved[key])
         levels.extend(_moved_levels(room, space.origin, space.id, outlines[space.id]))
-        z0, top = space.origin[2], tops[space.id]
-        if top < height - 1e-6:
-            data["obstacles"].append(
-                Obstacle(
-                    name=f"{space.id}: above",
-                    polygon=outlines[space.id],
-                    z_m=(top, height),
-                )
+    if stacked(cells):
+        crooked = [i for i, o in outlines.items() if not rectilinear(o)]
+        if crooked:
+            raise TerminalError(
+                [
+                    "spaces stand on one another, so every outline must run along x "
+                    f"and y: {', '.join(crooked)} doesn't"
+                ]
             )
-        if z0 > 1e-6:
-            data["obstacles"].append(
-                Obstacle(
-                    name=f"{space.id}: below",
-                    polygon=outlines[space.id],
-                    z_m=(0.0, z0),
-                    walkable=True,
+        footprint, owners = stacked_outline(cells)
+        data["obstacles"].extend(stacked_solids(cells, height))
+        partitions = _stacked_partitions(terminal, cells)
+        walls = _stacked_external_walls(terminal, footprint, owners, height)
+    else:
+        footprint, shared, single = union_outline(outlines)
+        for space in spaces:
+            z0, top = space.origin[2], tops[space.id]
+            if top < height - 1e-6:
+                data["obstacles"].append(
+                    Obstacle(
+                        name=f"{space.id}: above",
+                        polygon=outlines[space.id],
+                        z_m=(top, height),
+                    )
                 )
-            )
+            if z0 > 1e-6:
+                data["obstacles"].append(
+                    Obstacle(
+                        name=f"{space.id}: below",
+                        polygon=outlines[space.id],
+                        z_m=(0.0, z0),
+                        walkable=True,
+                    )
+                )
+        partitions = _partitions(terminal, shared)
+        walls = _external_walls(terminal, footprint, single, height, tops)
     if problems:
         raise TerminalError(problems)
     rooms = [terminal.rooms[s.id] for s in spaces]
@@ -98,9 +132,9 @@ def terminal_room(terminal: ResolvedTerminal) -> Room:
         height_m=height,
         **data,
         levels=levels,
-        external_walls=_external_walls(terminal, footprint, owners, height, tops),
+        external_walls=walls,
         openings=_outdoor_openings(terminal),
-        partitions=_partitions(terminal, shared),
+        partitions=partitions,
         regions=[
             Region(name=s.id, polygon=outlines[s.id], z_m=(s.origin[2], tops[s.id]))
             for s in spaces
@@ -357,22 +391,7 @@ def _partitions(
     terminal: ResolvedTerminal, shared: list[tuple[Point, Point, str, str]]
 ) -> list[Partition]:
     """Return a partition on each shared wall, gapped at its open paired openings."""
-    origins = {s.id: s.origin for s in terminal.terminal.spaces}
-    gaps_by_pair: dict[frozenset, list[tuple]] = defaultdict(list)
-    for link in terminal.links:
-        if link.b is None or link.open_fraction <= 0:
-            continue
-        opening = link.a.opening
-        o = origins[link.a.space]
-        centre = (
-            opening.centre[0] + o[0],
-            opening.centre[1] + o[1],
-            opening.centre[2] + o[2],
-        )
-        size = tuple(
-            v * link.open_fraction if i < 2 else v for i, v in enumerate(opening.size)
-        )
-        gaps_by_pair[frozenset((link.a.space, link.b.space))].append((centre, size))
+    gaps_by_pair = _gaps_by_pair(terminal)
     partitions = []
     for index, (p, q, a, b) in enumerate(_merge_shared(shared)):
         gaps = [
@@ -401,6 +420,273 @@ def _merge_shared(shared):
                 continue
         merged.append([p, q, a, b])
     return [tuple(m) for m in merged]
+
+
+def stacked_outline(cells: PlanCells) -> tuple[list[Point], list[tuple[str, ...]]]:
+    """Return the covered cells' outline and the spaces over each of its edges.
+
+    Raises:
+        TerminalError: The cells form more than one outline, a hole, or touch
+            only at a corner.
+    """
+    xs, ys = cells.xs.tolist(), cells.ys.tolist()
+    cov = cells.covered()
+    nx, ny = cov.shape
+    starts: dict[Point, tuple[Point, tuple[str, ...]]] = {}
+
+    def add(p: Point, q: Point, owners: tuple[str, ...]) -> None:
+        if p in starts:
+            raise TerminalError(
+                [
+                    "the spaces touch only at a corner: the whole-terminal case needs "
+                    "them joined along walls"
+                ]
+            )
+        starts[p] = (q, owners)
+
+    for i in range(nx):
+        for j in range(ny):
+            if not cov[i, j]:
+                continue
+            owners = tuple(sorted(s.id for s in cells.spaces(i, j)))
+            x0, x1, y0, y1 = xs[i], xs[i + 1], ys[j], ys[j + 1]
+            if j == 0 or not cov[i, j - 1]:
+                add((x0, y0), (x1, y0), owners)
+            if i == nx - 1 or not cov[i + 1, j]:
+                add((x1, y0), (x1, y1), owners)
+            if j == ny - 1 or not cov[i, j + 1]:
+                add((x1, y1), (x0, y1), owners)
+            if i == 0 or not cov[i - 1, j]:
+                add((x0, y1), (x0, y0), owners)
+    start = min(starts)
+    points, owner_list, point = [], [], start
+    while True:
+        points.append(point)
+        point, owners = starts.pop(point)
+        owner_list.append(owners)
+        if point == start:
+            break
+    if starts:
+        raise TerminalError(
+            [
+                "the spaces don't join into one outline (separate groups, or a "
+                "courtyard enclosed by spaces): the whole-terminal case needs one"
+            ]
+        )
+    # Join straight runs with the same spaces over them.
+    count = len(points)
+    keep = []
+    for k in range(count):
+        prev, here, nxt = points[k - 1], points[k], points[(k + 1) % count]
+        straight = (prev[0] == here[0] == nxt[0]) or (prev[1] == here[1] == nxt[1])
+        if not (straight and owner_list[k - 1] == owner_list[k]):
+            keep.append(k)
+    ring = [points[k] for k in keep]
+    owners_out = [owner_list[k] for k in keep]
+    return ring, owners_out
+
+
+def stacked_solids(cells: PlanCells, height: float) -> list[Obstacle]:
+    """Return the solid over the covered cells where no space stands.
+
+    The floors between storeys, the volume over a low space and under a raised
+    one, as few boxes as rows of equal cells allow. A solid with a space on it
+    is a floor (walkable).
+    """
+    cov = cells.covered()
+    nx, ny = cov.shape
+    gaps: dict[tuple[int, int], tuple] = {}
+    for i in range(nx):
+        for j in range(ny):
+            if not cov[i, j]:
+                continue
+            solid, z = [], 0.0
+            for space in cells.spaces(i, j):
+                if space.z0 > z + 1e-6:
+                    solid.append((round(z, 6), round(space.z0, 6)))
+                z = max(z, space.top)
+            if z < height - 1e-6:
+                solid.append((round(z, 6), round(height, 6)))
+            if solid:
+                gaps[i, j] = tuple(solid)
+    runs: list[list] = []
+    for j in range(ny):
+        i = 0
+        while i < nx:
+            if (i, j) not in gaps:
+                i += 1
+                continue
+            end = i
+            while end + 1 < nx and gaps.get((end + 1, j)) == gaps[i, j]:
+                end += 1
+            runs.append([i, end, j, j, gaps[i, j]])
+            i = end + 1
+    merged: list[list] = []
+    for run in runs:
+        for box in merged:
+            if box[:2] == run[:2] and box[4] == run[4] and box[3] == run[2] - 1:
+                box[3] = run[3]
+                break
+        else:
+            merged.append(run)
+    xs, ys = cells.xs.tolist(), cells.ys.tolist()
+    solids = []
+    for n, (i0, i1, j0, j1, intervals) in enumerate(merged):
+        x0, x1, y0, y1 = xs[i0], xs[i1 + 1], ys[j0], ys[j1 + 1]
+        for low, high in intervals:
+            solids.append(
+                Obstacle(
+                    name=f"solid {n} ({low:g}-{high:g} m)",
+                    polygon=[(x0, y0), (x1, y0), (x1, y1), (x0, y1)],
+                    z_m=(low, high),
+                    walkable=high < height - 1e-6,
+                )
+            )
+    return solids
+
+
+def _gaps_by_pair(terminal: ResolvedTerminal) -> dict[frozenset, list[tuple]]:
+    """Return each open paired opening's centre and size, by its two spaces."""
+    origins = {s.id: s.origin for s in terminal.terminal.spaces}
+    gaps_by_pair: dict[frozenset, list[tuple]] = defaultdict(list)
+    for link in terminal.links:
+        if link.b is None or link.open_fraction <= 0:
+            continue
+        opening = link.a.opening
+        o = origins[link.a.space]
+        centre = (
+            opening.centre[0] + o[0],
+            opening.centre[1] + o[1],
+            opening.centre[2] + o[2],
+        )
+        size = tuple(
+            v * link.open_fraction if i < 2 else v for i, v in enumerate(opening.size)
+        )
+        gaps_by_pair[frozenset((link.a.space, link.b.space))].append((centre, size))
+    return gaps_by_pair
+
+
+def _stacked_partitions(
+    terminal: ResolvedTerminal, cells: PlanCells
+) -> list[Partition]:
+    """Return a partition on each wall between two spaces, over both their heights."""
+    cov = cells.covered()
+    nx, ny = cov.shape
+    xs, ys = cells.xs.tolist(), cells.ys.tolist()
+    runs: dict[tuple, list[tuple[float, float]]] = defaultdict(list)
+    for i in range(nx):
+        for j in range(ny):
+            if not cov[i, j]:
+                continue
+            here = cells.spaces(i, j)
+            for di, dj in ((1, 0), (0, 1)):
+                ni, nj = i + di, j + dj
+                if ni >= nx or nj >= ny or not cov[ni, nj]:
+                    continue
+                there = cells.spaces(ni, nj)
+                ids_here = {s.id for s in here}
+                ids_there = {s.id for s in there}
+                for a in here:
+                    for b in there:
+                        if a.id in ids_there or b.id in ids_here:
+                            continue
+                        low, high = max(a.z0, b.z0), min(a.top, b.top)
+                        if high - low <= 1e-6:
+                            continue
+                        if di:  # wall at x = xs[ni], along y
+                            key = ("y", xs[ni], *sorted((a.id, b.id)), low, high)
+                            runs[key].append((ys[j], ys[j + 1]))
+                        else:  # wall at y = ys[nj], along x
+                            key = ("x", ys[nj], *sorted((a.id, b.id)), low, high)
+                            runs[key].append((xs[i], xs[i + 1]))
+    gaps_by_pair = _gaps_by_pair(terminal)
+    partitions = []
+    for (along, at, a, b, low, high), spans in sorted(runs.items()):
+        spans.sort()
+        joined = [list(spans[0])]
+        for start, end in spans[1:]:
+            if abs(start - joined[-1][1]) < 1e-9:
+                joined[-1][1] = end
+            else:
+                joined.append([start, end])
+        for start, end in joined:
+            if along == "x":
+                p, q = (start, at), (end, at)
+            else:
+                p, q = (at, start), (at, end)
+            gaps = [
+                Gap(centre=centre, size=size)
+                for centre, size in gaps_by_pair[frozenset((a, b))]
+                if _within((centre[0], centre[1]), p, q)
+                and low - 1e-6 <= centre[2] <= high + 1e-6
+            ]
+            partitions.append(
+                Partition(
+                    name=f"{a} | {b} ({len(partitions)})",
+                    start=p,
+                    end=q,
+                    z_m=(low, high),
+                    gaps=gaps,
+                )
+            )
+    return partitions
+
+
+def _stacked_external_walls(
+    terminal: ResolvedTerminal,
+    footprint: list[Point],
+    owners: list[tuple[str, ...]],
+    height: float,
+) -> list[ExternalWall]:
+    """Return each outline edge's external wall from every space over it, by area.
+
+    The merged wall is as tall as the terminal: its glazing is the spaces'
+    glazing areas, and its U-value gives their opaque walls' conductance.
+    """
+    origins = {s.id: s.origin for s in terminal.terminal.spaces}
+    walls = []
+    count = len(footprint)
+    for edge in range(count):
+        a, b = footprint[edge], footprint[(edge + 1) % count]
+        found = []
+        for space in owners[edge]:
+            room = terminal.rooms[space]
+            ox, oy, oz = origins[space]
+            for wall in room.external_walls:
+                p = room.footprint[wall.edge]
+                q = room.footprint[(wall.edge + 1) % len(room.footprint)]
+                p, q = (p[0] + ox, p[1] + oy), (q[0] + ox, q[1] + oy)
+                if _within(a, p, q) and _within(b, p, q):
+                    share = math.dist(a, b) / math.dist(p, q)
+                    found.append((room.height_m, oz, wall, share))
+                    break
+        if not found:
+            continue
+        glass_h = sum(h * w.window_fraction for h, _, w, _ in found)
+        opaque_ua = sum(h * (1 - w.window_fraction) * w.u_value for h, _, w, _ in found)
+        opaque_h = height - glass_h
+        first = found[0][2]
+        lowest = min(found, key=lambda f: f[1])
+        walls.append(
+            ExternalWall(
+                edge=edge,
+                u_value=opaque_ua / opaque_h if opaque_ua > 0 else first.u_value,
+                window_fraction=glass_h / height,
+                window_u_value=(
+                    sum(
+                        h * w.window_fraction * w.window_u_value
+                        for h, _z, w, _s in found
+                    )
+                    / glass_h
+                    if glass_h > 0
+                    else first.window_u_value
+                ),
+                solar_w=sum(w.solar_w * share for _, _, w, share in found),
+                sill_m=lowest[1] + lowest[2].sill_m,
+                sun_altitude_deg=first.sun_altitude_deg,
+            )
+        )
+    return walls
 
 
 def air_cells(room: Room, grid) -> int:

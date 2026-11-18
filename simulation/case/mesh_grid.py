@@ -299,6 +299,8 @@ def _key_lines(
     for partition in room.partitions:
         if axis < 2:
             keys.update((partition.start[axis], partition.end[axis]))
+        elif partition.z_m is not None:
+            keys.update(partition.z_m)
         for gap in partition.gaps:
             keys.update(
                 (

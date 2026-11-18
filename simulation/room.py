@@ -496,14 +496,18 @@ class Gap(BaseModel):
 class Partition(BaseModel):
     """A thin internal wall, meshed as a baffle, with gaps air passes through.
 
-    It runs along x or y, from the floor to the roof; joining spaces into one
-    case (the whole terminal, part 08) puts one on every shared wall, with a
-    gap at each paired opening.
+    It runs along x or y, from the floor to the roof unless `z_m` limits it;
+    joining spaces into one case (the whole terminal, part 08) puts one on every
+    shared wall, over the heights both spaces have, with a gap at each paired
+    opening.
     """
 
     name: str
     start: Point
     end: Point
+    z_m: tuple[float, float] | None = Field(
+        default=None, description="Bottom and top; floor to roof if not given"
+    )
     gaps: list[Gap] = []
 
     @model_validator(mode="after")

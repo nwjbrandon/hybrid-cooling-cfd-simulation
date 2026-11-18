@@ -3,9 +3,10 @@
 Openings are defined once, in the room files; the terminal file places each
 room (`origin`, in metres) and pairs openings, `space.Opening name` to
 `space.Opening name` or `outdoors`. Two paired openings must have the same size
-within 5 cm and sit at the same place within 0.5 m. A terminal scenario changes
-the outdoor temperature, how far each connection is open, the people and the
-systems' supply temperatures.
+within 5 cm and sit at the same place within 0.5 m. Spaces may stand on one
+another (`origin` z), with a floor between them, but may not overlap. A
+terminal scenario changes the outdoor temperature, how far each connection is
+open, the people and the systems' supply temperatures.
 `simulation.terminal_network` solves it (level A) and `simulation.terminal_drill`
 runs CFD of one space inside it (level B).
 """
@@ -18,6 +19,7 @@ from ruamel.yaml import YAML
 
 from simulation.room import Opening, Room, Scenario, Vec3
 from simulation.room_source import ROOMS_DIR, RoomFileError, resolve_file
+from simulation.terminal_levels import Stack, overlap_problems
 
 TERMINALS_DIR = ROOMS_DIR / "terminals"
 SIZE_TOLERANCE_M = 0.05
@@ -236,6 +238,7 @@ def load_terminal(
         rooms[space.id] = room
         scenarios[space.id] = base.model_copy(update=update)
     links = _pair(terminal, rooms, what, problems) if rooms else []
+    problems.extend(overlap_problems(stacks(terminal, rooms)))
     if problems:
         raise TerminalError(problems)
     return ResolvedTerminal(
@@ -389,6 +392,25 @@ def _check_pair(
                 f"{side.space}.{side.opening.name} says it connects to "
                 f"{side.opening.connects_to}, but is paired with {other.space}"
             )
+
+
+def stacks(terminal: Terminal, rooms: dict[str, Room]) -> list[Stack]:
+    """Return each resolved space's outline and heights in terminal coordinates."""
+    found = []
+    for space in terminal.spaces:
+        room = rooms.get(space.id)
+        if room is None:
+            continue
+        ox, oy, oz = space.origin
+        found.append(
+            Stack(
+                space.id,
+                [(round(x + ox, 6), round(y + oy, 6)) for x, y in room.footprint],
+                oz,
+                oz + room.height_m,
+            )
+        )
+    return found
 
 
 def world(point: Vec3, origin: Vec3) -> Vec3:

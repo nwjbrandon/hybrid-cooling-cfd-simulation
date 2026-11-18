@@ -46,3 +46,28 @@ def test_two_rooms_run_as_one_case(tmp_path):
     assert abs(summary["energy"]["error_pct"]) <= 3
     assert summary["solver"]["openfoam"]
     assert summary["convergence"]["speed_limited_cells"] == 0
+
+
+def test_stacked_rooms_run_as_one_case(tmp_path):
+    """A room over a room and a well beside both: a floor between, each reported."""
+    from tests.test_terminal_levels import stacked_rooms
+
+    library = tmp_path / "rooms"
+    library.mkdir()
+    terminal = load_terminal(stacked_rooms(library), library=library)
+    room = terminal_room(terminal)
+    runs = tmp_path / "runs"
+    status = create_run(
+        RunRequest(room=room, scenario=room.default_scenario(), mesh="coarse"), runs
+    )
+    folder = run_folder(status.id, runs)
+    run_simulation(folder, cores=2)
+    assert read_status(folder).state == "succeeded", read_status(folder).error
+    summary = read_summary(folder)
+    boundary = patch_sizes(folder / "case/constant/polyMesh/boundary")
+    assert boundary.get("baffle_p0_in", 0) > 0
+    assert boundary.get("baffle_p1_in", 0) > 0
+    regions = summary["regions"]
+    assert set(regions) == {"low", "high", "well"}
+    assert abs(summary["energy"]["error_pct"]) <= 3
+    assert summary["convergence"]["speed_limited_cells"] == 0

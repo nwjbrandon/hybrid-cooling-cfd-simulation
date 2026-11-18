@@ -97,6 +97,19 @@ you type; spaces flagged too warm, over-cooled or short of capacity (the traffic
 - **Check.** Each space's CFD result against the network and any drill-down; a large gap points to
   an opening the network got wrong and recalibrates level A.
 
+## Storeys
+
+A terminal stands on several floors. A space's `origin` z is its floor; spaces stand over one
+another with a floor of at least 0.2 m between them, and must not overlap (the loader checks
+both). Floors connect through a space that runs through them (an escalator hall or atrium), at
+wall openings at each floor's height; floor openings between two stacked spaces are not modelled
+(a well is a space). The network needs nothing new: zones and openings are already at absolute
+heights. The whole-terminal case cuts the plan into rectangles at every outline corner
+(`terminal_levels.py`): each is solid where no space stands, each wall between two spaces is a
+partition over the heights both have (`Partition.z_m`), and an outline edge with several spaces
+over it takes all their walls by area. Stacked spaces' outlines run along x and y. Terminal view
+shows a floor at a time.
+
 ## Library
 
 One invented terminal of about 12 spaces from the facility rooms in [07](07-facilities.md). A real

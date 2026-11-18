@@ -1,0 +1,42 @@
+# yaml-language-server: $schema=../../room.schema.json
+# Invented for the multi-storey terminal (part 08): sizes, loads and flows are typical values,
+# not measured. The first floor's departure hall, over the arrival hall, under the roof: three
+# check-in islands (3 kW each), queues at 0.4 a square metre, LED lights 10 W/m², a glazed
+# curtain wall onto the departures road and a roof gain. Cooled by twelve wall nozzles 4 m up
+# at 14 °C, returns low on the north wall.
+id: ms-departures
+name: Departure hall (level 1)
+description: >-
+  A 60 × 40 × 11.5 m departure hall on the first floor, over the arrival hall: check-in islands,
+  two doors to the departures road and an open side to the central hall. Invented for the
+  multi-storey terminal.
+footprint: [[0, 0], [60, 0], [60, 40], [0, 40]]
+height_m: 11.5
+obstacles:
+  - pattern: {line: 3, spacing: 18, origin: [12, 24, 0.55], direction: [1, 0, 0]}
+    item: {name: Check-in island, size: [2, 18, 1.1]}
+heat_sources:
+  - pattern: {line: 3, spacing: 18, origin: [12, 24, 0.55], direction: [1, 0, 0]}
+    item: {name: Check-in desks, kind: equipment, size: [1.8, 17.8, 1], watts: 3000}
+  - {name: Lights, kind: lights, subtype: led, centre: [30, 20, 11.2], size: [58, 38, 0.2], watts: 24000}
+  - {name: Roof gain, kind: equipment, subtype: no_fan, centre: [30, 20, 11.4], size: [60, 40, 0.2], watts: 18000}
+people:
+  - pattern: {line: 3, spacing: 18, origin: [16, 24, 0.85], direction: [1, 0, 0]}
+    item: {name: Check-in queue, centre: [0, 0, 0], size: [4, 18, 1.7], count: 0, model: crowd, posture: standing, density_per_m2: 0.4}
+  - {name: Passengers, centre: [30, 8, 0.85], size: [56, 12, 1.7], count: 0, model: crowd, posture: standing, density_per_m2: 0.15}
+supplies:
+  - pattern: {line: 12, spacing: 5, origin: [2.5, 40, 4], direction: [1, 0, 0]}
+    item: {name: Nozzle, kind: nozzle, size: [0.4, 0, 0.4], flow_m3_h: 3500, temperature_c: 14, throw_m: 20, discharge_angle_deg: 10}
+returns:
+  - pattern: {line: 4, spacing: 14, origin: [9, 40, 0.6], direction: [1, 0, 0]}
+    item: {name: Return, size: [4, 0, 1]}
+external_walls:
+  - {edge: 0, window_fraction: 0.8, window_u_value: 1.8, solar_w: 25000}
+  - {edge: 3, window_fraction: 0.3, window_u_value: 1.8, solar_w: 5000}
+openings:
+  - {name: Entrance 1, kind: door_sliding, centre: [20, 0, 1.5], size: [3, 0, 3]}
+  - {name: Entrance 2, kind: door_sliding, centre: [40, 0, 1.5], size: [3, 0, 3]}
+  - {name: Central hall, kind: open_side, centre: [60, 20, 3], size: [0, 16, 6], connects_to: core, outside_c: 24}
+outdoor_c: 33
+clo: 0.6
+met: 1.4

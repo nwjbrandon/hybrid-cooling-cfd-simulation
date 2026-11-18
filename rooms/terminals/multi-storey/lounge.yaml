@@ -1,0 +1,34 @@
+# yaml-language-server: $schema=../../room.schema.json
+# Invented for the multi-storey terminal (part 08): sizes, loads and flows are typical values,
+# not measured. The second floor's airside lounge and food court, over security, under the
+# roof: seated passengers at 0.3 a square metre, kitchens and shops (20 kW), LED lights 12 W/m²,
+# glazing to the south and east and a roof gain. Cooled by 24 ceiling diffusers at 14 °C.
+id: ms-lounge
+name: Airside lounge (level 2)
+description: >-
+  A 60 × 40 × 6 m lounge and food court on the second floor, over security, open to the central
+  hall. Invented for the multi-storey terminal.
+footprint: [[0, 0], [60, 0], [60, 40], [0, 40]]
+height_m: 6
+obstacles:
+  - {name: Food counters, centre: [30, 37, 0.55], size: [40, 3, 1.1]}
+heat_sources:
+  - {name: Kitchens and shops, kind: equipment, centre: [30, 37, 0.55], size: [39.8, 2.8, 1], watts: 20000}
+  - {name: Lights, kind: lights, subtype: led, centre: [30, 20, 5.8], size: [58, 38, 0.2], watts: 28800}
+  - {name: Roof gain, kind: equipment, subtype: no_fan, centre: [30, 20, 5.9], size: [60, 40, 0.2], watts: 18000}
+people:
+  - {name: Seated passengers, centre: [32, 17, 0.6], size: [50, 30, 1.2], count: 0, model: crowd, posture: seated, density_per_m2: 0.3}
+supplies:
+  - pattern: {grid: [6, 4], spacing: [10, 10], origin: [5, 5, 6]}
+    item: {name: Diffuser, kind: ceiling_4way, size: [0.6, 0.6, 0], flow_m3_h: 1500, temperature_c: 14}
+returns:
+  - pattern: {line: 4, spacing: 14, origin: [9, 20, 6], direction: [1, 0, 0]}
+    item: {name: Return, size: [1.2, 1.2, 0]}
+external_walls:
+  - {edge: 0, window_fraction: 0.7, window_u_value: 1.8, solar_w: 15000}
+  - {edge: 1, window_fraction: 0.5, window_u_value: 1.8, solar_w: 8000}
+openings:
+  - {name: Central hall, kind: open_side, centre: [0, 20, 2.5], size: [0, 16, 4], connects_to: core, outside_c: 24}
+outdoor_c: 33
+clo: 0.6
+met: 1.3

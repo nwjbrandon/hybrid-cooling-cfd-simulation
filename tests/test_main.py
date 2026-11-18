@@ -311,7 +311,7 @@ def test_import_dxf_plan(client):
 
 def test_terminal_routes(client):
     listed = client.get("/api/terminals").json()
-    assert [t["id"] for t in listed] == ["demo-terminal"]
+    assert [t["id"] for t in listed] == ["demo-terminal", "multi-storey-terminal"]
     layout = client.get("/api/terminals/demo-terminal").json()
     assert len(layout["spaces"]) == 14
     assert layout["network"]["converged"]
@@ -320,6 +320,12 @@ def test_terminal_routes(client):
     concourse = next(s for s in layout["spaces"] if s["id"] == "concourse")
     assert concourse["footprint"][0] == [290, 20]
     assert client.get("/terminal").status_code == 200
+    stacked = client.get("/api/terminals/multi-storey-terminal").json()
+    assert stacked["network"]["converged"]
+    floors = sorted({s["origin"][2] for s in stacked["spaces"]})
+    assert floors == [0, 6.5, 12]
+    whole = client.get("/api/terminals/multi-storey-terminal/whole").json()
+    assert whole["partitions"] == 5
 
 
 def test_terminal_what_if_resolves_the_network(client):

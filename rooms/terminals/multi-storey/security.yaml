@@ -1,0 +1,36 @@
+# yaml-language-server: $schema=../../room.schema.json
+# Invented for the multi-storey terminal (part 08): sizes, loads and flows are typical values,
+# not measured. The first floor's screening hall, over the baggage reclaim and under the
+# lounge: eight lanes (X-ray machines about 1.5 kW each), a queue at 0.5 a square metre and the
+# staff; LED lights 10 W/m². Cooled by 24 ceiling diffusers at 15 °C.
+id: ms-security
+name: Security screening (level 1)
+description: >-
+  A 60 × 40 × 5 m screening hall on the first floor, between the reclaim below and the lounge
+  above, open to the central hall. Invented for the multi-storey terminal.
+footprint: [[0, 0], [60, 0], [60, 40], [0, 40]]
+height_m: 5
+obstacles:
+  - pattern: {line: 8, spacing: 6, origin: [9, 24, 0.75], direction: [1, 0, 0]}
+    item: {name: Lane, size: [1, 4, 1.5]}
+heat_sources:
+  - pattern: {line: 8, spacing: 6, origin: [9, 24, 0.75], direction: [1, 0, 0]}
+    item: {name: X-ray machine, kind: equipment, size: [0.9, 3.8, 1.4], watts: 1500}
+  - {name: Lights, kind: lights, subtype: led, centre: [30, 20, 4.8], size: [58, 38, 0.2], watts: 24000}
+people:
+  - {name: Queue, centre: [30, 10, 0.85], size: [50, 12, 1.7], count: 0, model: crowd, posture: standing, density_per_m2: 0.5}
+  - {name: Staff, centre: [30, 30, 0.9], size: [50, 3, 1.8], count: 40}
+supplies:
+  - pattern: {grid: [6, 4], spacing: [10, 10], origin: [5, 5, 5]}
+    item: {name: Diffuser, kind: ceiling_4way, size: [0.6, 0.6, 0], flow_m3_h: 1100, temperature_c: 15}
+returns:
+  - pattern: {line: 4, spacing: 14, origin: [9, 20, 5], direction: [1, 0, 0]}
+    item: {name: Return, size: [1.2, 1.2, 0]}
+external_walls:
+  - {edge: 0, window_fraction: 0.4, window_u_value: 1.8, solar_w: 6000}
+  - {edge: 1, u_value: 0.5}
+openings:
+  - {name: Central hall, kind: open_side, centre: [0, 20, 2], size: [0, 16, 4], connects_to: core, outside_c: 24}
+outdoor_c: 33
+clo: 0.6
+met: 1.3

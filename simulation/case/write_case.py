@@ -993,8 +993,9 @@ def _partition_sets(plan: CasePlan, index: int, partition: Partition) -> list[di
     along = 1 - across
     lines = plan.grid.lines(across)
     plane = float(lines[np.argmin(np.abs(lines - partition.start[across]))])
-    low = [0.0, 0.0, -TOLERANCE_M]
-    high = [0.0, 0.0, plan.room.height_m + TOLERANCE_M]
+    bottom, top = partition.z_m or (0.0, plan.room.height_m)
+    low = [0.0, 0.0, bottom - TOLERANCE_M]
+    high = [0.0, 0.0, top + TOLERANCE_M]
     low[across], high[across] = plane - TOLERANCE_M, plane + TOLERANCE_M
     ends = sorted((partition.start[along], partition.end[along]))
     low[along], high[along] = ends[0] - TOLERANCE_M, ends[1] + TOLERANCE_M

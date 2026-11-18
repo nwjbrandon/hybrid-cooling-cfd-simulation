@@ -5,7 +5,7 @@ Plan written 2026-11-17. Building on branch `simulation-improvements` (one commi
 
 ## Where we stopped (2026-11-18)
 
-PRs 1 to 20 are committed (19 and 20 in one commit). The plan's 20 PRs are built; what's left is the open items below and To verify. After them, on branch `stacked-terminal`: terminals on several storeys (08, Storeys) and the multi-storey demo terminal; its whole case (2.9 M air cells, about 12 GB) waits for the cluster or a bigger machine. Still open from earlier PRs:
+PRs 1 to 20 are committed (19 and 20 in one commit). The plan's 20 PRs are built; what's left is the open items below and To verify. After them, on branch `stacked-terminal`: terminals on several storeys (08, Storeys) and the multi-storey demo terminal; its whole case (2.9 M air cells, about 12 GB) waits for the cluster or a bigger machine. First drill-downs (facility mesh, one pass): the departure hall closes to −0.7 % but is 1.7 K cooler than the network (22.7 against 24.4 °C; its door to the central hall exchanges 13.6 m³/s against the formula's 5.3); the central hall, with five pressure openings at three heights, has 53 m³/s through-flow at the lounge door and a 12.6 % energy imbalance, unsteady: the drill-down through-flow item below, worse with openings at several heights. Still open from earlier PRs:
 
 1. The gate-holdroom `boarding` run was stopped at iteration ~2,900 (run folder
    `20261117-060534-f6b61d`, unfinished): re-run it (`simulate gate-holdroom --scenario

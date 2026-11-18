@@ -31,15 +31,15 @@ resources/simulation/
 ```python
 class RoomScene(BaseModel):
     name: str
-    footprint_m: list[tuple[float, float]]   # polygon, metres, x-y plane, z up
+    footprint_m: list[tuple[float, float]]  # polygon, metres, x-y plane, z up
     height_m: float
-    supplies: list[Supply]          # centre, size_m, flow_m3_h, temperature_c, direction
-    returns: list[Opening]          # centre, size_m
-    fans: list[Fan]                 # centre, diameter_m, flow_m3_h, direction, power_w, on
-    obstacles: list[Box]            # tables, cabinets: min and max corners
-    people: list[Person]            # position, posture: seated | standing, met
+    supplies: list[Supply]  # centre, size_m, flow_m3_h, temperature_c, direction
+    returns: list[Opening]  # centre, size_m
+    fans: list[Fan]  # centre, diameter_m, flow_m3_h, direction, power_w, on
+    obstacles: list[Box]  # tables, cabinets: min and max corners
+    people: list[Person]  # position, posture: seated | standing, met
     heat_sources: list[HeatSource]  # lights and equipment: centre, size_m, watts
-    walls: list[Wall]               # footprint edge, external, u_value, window_area_m2, window_u
+    walls: list[Wall]  # footprint edge, external, u_value, window_area_m2, window_u
     outdoor_c: float = 33.0
     rh_pct: float = 60.0
     clo: float = 0.5
@@ -61,8 +61,14 @@ capacity in W.
 
 ```python
 supply_w_per_k = flow_m3_s * AIR_DENSITY_KG_M3 * AIR_CP_J_KG_K
-gains_w = people * SENSIBLE_PER_PERSON_W + lights_w + equipment_w + fans_w + envelope_w(room_c)
-room_c = supply_c + gains_w / supply_w_per_k   # fixed-point: envelope depends on room_c
+gains_w = (
+    people * SENSIBLE_PER_PERSON_W
+    + lights_w
+    + equipment_w
+    + fans_w
+    + envelope_w(room_c)
+)
+room_c = supply_c + gains_w / supply_w_per_k  # fixed-point: envelope depends on room_c
 ```
 
 `envelope_w` sums `u_value * area * (outdoor_c - room_c)` over the external walls and windows. The
